@@ -1,4 +1,4 @@
-import { Duration, Stack, StackProps } from "aws-cdk-lib";
+import { Stack, StackProps } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as cognito from "aws-cdk-lib/aws-cognito";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
@@ -41,19 +41,6 @@ export class IdpStack extends Stack {
       target: route53.RecordTarget.fromAlias(
         new route53Targets.UserPoolDomainTarget(personalUserPoolDomain),
       ),
-    });
-    personalUserPool.addClient("endurance-app-client-base", {
-      generateSecret: true,
-      oAuth: {
-        flows: {
-          authorizationCodeGrant: true,
-        },
-        scopes: [cognito.OAuthScope.OPENID],
-        callbackUrls: [
-          "https://endurance.thonbecker.solutions/login/oauth2/code/endurance",
-        ],
-        logoutUrls: ["https://endurance.thonbecker.solutions/logout"],
-      },
     });
     personalUserPool.addClient("endurance-app-client-global", {
       generateSecret: true,
