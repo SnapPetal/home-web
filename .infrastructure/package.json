@@ -14,7 +14,7 @@
   "devDependencies": {
     "@types/jest": "29.5.14",
     "@types/node": "^22.9.0",
-    "aws-cdk": "2.166.0",
+    "aws-cdk": "2.167.1",
     "esbuild": "0.24.0",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-prettier": "^5.2.1",
@@ -26,8 +26,8 @@
   },
   "dependencies": {
     "@aws-solutions-constructs/core": "^2.74.0",
-    "aws-cdk-lib": "2.166.0",
-    "cdk-simplewebsite-deploy": "2.0.84",
+    "aws-cdk-lib": "2.167.1",
+    "cdk-simplewebsite-deploy": "2.0.86",
     "constructs": "10.4.2"
   }
 }
