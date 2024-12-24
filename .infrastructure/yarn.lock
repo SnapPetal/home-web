@@ -33,17 +33,11 @@
     jsonschema "^1.4.1"
     semver "^7.6.3"
 
-"@aws-cdk/integ-tests-alpha@2.161.0-alpha.0":
-  version "2.161.0-alpha.0"
-  resolved "https://registry.yarnpkg.com/@aws-cdk/integ-tests-alpha/-/integ-tests-alpha-2.161.0-alpha.0.tgz#ffc9c67e25fa457eb7893b1a594582f653dbca48"
-  integrity sha512-rh96A4pVExmCaHkYJwET5QTta2fyntMfqE/UOR3kb4MXYbbAvqHL1T4+/k0nODKSdqUfzanVy2jc4cCe2k8mOg==
-
-"@aws-solutions-constructs/core@^2.74.0":
-  version "2.74.0"
-  resolved "https://registry.yarnpkg.com/@aws-solutions-constructs/core/-/core-2.74.0.tgz#1947176cdacbf90317da19980b7c3b5012a5064e"
-  integrity sha512-SoXcoXQgA33rhgG8LMhznQO3QZWad3PBgMPvpDAI2CAB8sNMyfWlKsBwIbKzfifeoM+LpQy4oJMhhgsTtJ156Q==
+"@aws-solutions-constructs/core@^2.75.0":
+  version "2.75.0"
+  resolved "https://registry.yarnpkg.com/@aws-solutions-constructs/core/-/core-2.75.0.tgz#efa2d5be6c3b2142d96bac4663608b95b3a14ab7"
+  integrity sha512-osfu91Tn0l5N+miD/dUDA5XT7HylQPLkNq3FZnOiHTwtkFhFRFlRghATobxOgo4bq+n0L05cmarYRIYttKee+w==
   dependencies:
-    "@aws-cdk/integ-tests-alpha" "2.161.0-alpha.0"
     constructs "^10.0.0"
     deep-diff "^1.0.2"
     deepmerge "^4.0.0"
