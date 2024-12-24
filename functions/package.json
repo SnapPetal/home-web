@@ -9,7 +9,7 @@
   "author": "",
   "dependencies": {
     "aws-sdk": "^2.1692.0",
-    "mime": "^4.0.4",
+    "mime": "4.0.6",
     "source-map-support": "^0.5.16"
   },
   "devDependencies": {
@@ -18,9 +18,9 @@
     "@types/node": "^22.10.2",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-prettier": "^5.2.1",
-    "globals": "^15.13.0",
+    "globals": "15.14.0",
     "prettier": "^3.4.2",
     "typescript": "5.7.2",
-    "typescript-eslint": "^8.18.1"
+    "typescript-eslint": "8.18.2"
   }
 }
