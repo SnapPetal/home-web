@@ -30,6 +30,7 @@ jobs:
         working-directory: .infrastructure
         run: | 
           yarn
+          yarn cdk bootstrap aws://123456789012/us-east-1
           yarn cdk synth
           yarn cdk deploy --all --require-approval never
           
