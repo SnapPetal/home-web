@@ -22,7 +22,7 @@ jobs:
         working-directory: functions
         run: yarn
       - name: Build website
-        working-directory: my-personal-app
+        working-directory: personal
         run: | 
           yarn
           yarn build
