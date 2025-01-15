@@ -1709,10 +1709,10 @@
     "@mui/utils" "^6.3.1"
     prop-types "^15.8.1"
 
-"@mui/styled-engine-sc@6.3.1":
-  version "6.3.1"
-  resolved "https://registry.yarnpkg.com/@mui/styled-engine-sc/-/styled-engine-sc-6.3.1.tgz#3f8b1d243d3da75b96a6fff60443286ac7cf9f3e"
-  integrity sha512-MWbs3xUGzpMKSLrkxwjo5SjU6hg5BfmSJX2C/oe2bIkLhGr47p5rf4CAysT4diiZgUh9opJ4oO6lZF6xlG+7UA==
+"@mui/styled-engine-sc@6.4.0":
+  version "6.4.0"
+  resolved "https://registry.yarnpkg.com/@mui/styled-engine-sc/-/styled-engine-sc-6.4.0.tgz#70503295703c350c1b4ac7c97b844757049a6804"
+  integrity sha512-DkR/10Zn+/uL9mqZS+YA/vyWuz/zpnBGSDv8IWE7kqdFHRAnVSzz70tBffAiBNMuHKr+0r5dLnvOW9xfz6u6/g==
   dependencies:
     "@babel/runtime" "^7.26.0"
     "@types/hoist-non-react-statics" "^3.3.6"
