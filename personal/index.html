@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" xmlns:hx-on="http://www.w3.org/1999/xhtml">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -214,7 +214,9 @@
              hx-get="https://bibleverse.thonbecker.com/"
              hx-trigger="load"
              hx-swap="outerHTML"
-             hx-indicator=".verse-placeholder">
+             hx-headers='{"Accept": "application/json"}'
+             hx-indicator=".verse-placeholder"
+             hx-on:error="this.innerHTML = '<div>Unable to load verse at this time</div>'">
             <div class="verse-placeholder">Loading daily verse...</div>
         </div>
     </div>
