@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HTMX Demo Page</title>
+  <!-- Include HTMX from CDN -->
+  <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 2rem;
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+    .button {
+      padding: 8px 16px;
+      background-color: #007bff;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .button:hover {
+      background-color: #0056b3;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>Welcome to HTMX Demo</h1>
+
+  <!-- Simple HTMX example with GET request -->
+  <div>
+    <button class="button"
+            hx-get="/api/greeting"
+            hx-trigger="click"
+            hx-target="#result"
+            hx-swap="innerHTML">
+      Click me for greeting
+    </button>
+    <div id="result"></div>
+  </div>
+
+  <!-- Form example with POST request -->
+  <div style="margin-top: 2rem;">
+    <h2>Submit Form Example</h2>
+    <form hx-post="/api/submit"
+          hx-target="#form-result"
+          hx-swap="innerHTML">
+      <div style="margin-bottom: 1rem;">
+        <label for="name">Name:</label>
+        <input type="text" id="name" name="name" required>
+      </div>
+      <div style="margin-bottom: 1rem;">
+        <label for="email">Email:</label>
+        <input type="email" id="email" name="email" required>
+      </div>
+      <button type="submit" class="button">Submit</button>
+    </form>
+    <div id="form-result"></div>
+  </div>
+
+  <!-- Dynamic content loading example -->
+  <div style="margin-top: 2rem;">
+    <h2>Dynamic Content</h2>
+    <div hx-get="/api/content"
+         hx-trigger="load"
+         hx-swap="innerHTML">
+      Loading content...
+    </div>
+  </div>
+</div>
+</body>
+</html>
