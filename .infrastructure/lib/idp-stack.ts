@@ -50,9 +50,9 @@ export class IdpStack extends Stack {
         },
         scopes: [cognito.OAuthScope.OPENID],
         callbackUrls: [
-          "https://global.thonbecker.solutions/login/oauth2/code/global",
+          "https://endurannce.thonbecker.biz/login/oauth2/code/global",
         ],
-        logoutUrls: ["https://global.thonbecker.solutions/logout"],
+        logoutUrls: ["https://endurance.thonbecker.biz/logout"],
       },
     });
     personalUserPool.addClient("endurance-app-client-local", {
