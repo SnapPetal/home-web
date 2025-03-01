@@ -19,12 +19,12 @@ export class DadJokeStack extends Stack {
       "PollyJokeHandler",
       {
         entry: "../functions/src/createJokeMediaFile.ts",
-        runtime: Runtime.NODEJS_20_X,
+        runtime: Runtime.NODEJS_22_X,
       },
     );
 
     const pollyMediaLambda = new lambda.NodejsFunction(this, "PollyHandler", {
-      runtime: Runtime.NODEJS_20_X,
+      runtime: Runtime.NODEJS_22_X,
       entry: "../functions/src/createMediaFile.ts",
     });
 
