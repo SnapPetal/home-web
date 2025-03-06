@@ -48,7 +48,7 @@ export class DadJokeStack extends Stack {
 
     const api = new HttpApi(this, "	HttpApiPolly", {
       corsPreflight: {
-        allowOrigins: ["https://thonbecker.com", "https://www.thonbecker.com"],
+        allowOrigins: ["https://thonbecker.biz", "https://www.thonbecker.biz"],
         allowMethods: [CorsHttpMethod.POST, CorsHttpMethod.OPTIONS],
         allowHeaders: [
           "Content-Type",
