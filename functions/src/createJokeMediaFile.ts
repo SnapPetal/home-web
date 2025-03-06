@@ -72,7 +72,7 @@ const sendVoiceRes = (status: number, body: string): SendVoiceResponse => {
       "Access-Control-Allow-Headers":
         "Content-Type,Access-Control-Allow-Headers,Access-Control-Allow-Origin,Access-Control-Allow-Methods",
       "Access-Control-Allow-Origin":
-        "https://www.thonbecker.com,https://thonbecker.com",
+        "https://www.thonbecker.biz,https://thonbecker.biz",
       "Access-Control-Allow-Methods": "OPTIONS,GET",
     },
     body,
