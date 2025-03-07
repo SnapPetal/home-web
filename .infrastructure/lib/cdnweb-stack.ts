@@ -48,7 +48,7 @@ export class CdnWebStack extends Stack {
 
     const websiteDist = new cloudfront.Distribution(this, "WebsiteDist", {
       defaultBehavior: {
-        origin: new origins.S3StaticWebsiteOrigin(processedMediaBucket),
+        origin: origins.S3BucketOrigin.withOriginAccessControl(processedMediaBucket),
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
