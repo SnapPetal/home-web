@@ -33,28 +33,10 @@ export class CdnWebStack extends Stack {
       lifecycleRules: [
         {
           prefix: "DadJokes/",
-          abortIncompleteMultipartUploadAfter: Duration.days(90),
-          expiration: Duration.days(365),
-          transitions: [
-            {
-              storageClass: s3.StorageClass.INFREQUENT_ACCESS,
-              transitionAfter: Duration.days(30),
-            },
-            {
-              storageClass: s3.StorageClass.INTELLIGENT_TIERING,
-              transitionAfter: Duration.days(60),
-            },
-            {
-              storageClass: s3.StorageClass.GLACIER,
-              transitionAfter: Duration.days(90),
-            },
-            {
-              storageClass: s3.StorageClass.DEEP_ARCHIVE,
-              transitionAfter: Duration.days(180),
-            },
-          ],
-        },
-      ],
+          abortIncompleteMultipartUploadAfter: Duration.days(7),
+          expiration: Duration.days(30)
+        }
+      ]
     });
 
     new s3.Bucket(this, "MediaBucket", {
@@ -66,7 +48,7 @@ export class CdnWebStack extends Stack {
 
     const websiteDist = new cloudfront.Distribution(this, "WebsiteDist", {
       defaultBehavior: {
-        origin: new origins.S3Origin(processedMediaBucket),
+        origin: new origins.S3StaticWebsiteOrigin(processedMediaBucket),
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
