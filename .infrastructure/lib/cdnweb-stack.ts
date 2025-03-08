@@ -17,7 +17,8 @@ export class CdnWebStack extends Stack {
             domainName: hostedZone,
         },);
         const websiteCert = new acm.Certificate(this, "WebsiteCert", {
-            domainName: domainName, validation: acm.CertificateValidation.fromDns(hostedZoneLookup),
+            domainName: domainName,
+            validation: acm.CertificateValidation.fromDns(hostedZoneLookup),
         });
 
         new s3.Bucket(this, "MediaBucket", {
@@ -28,7 +29,11 @@ export class CdnWebStack extends Stack {
         });
 
         const processedMediaBucket = new s3.Bucket(this, "ProcessedMediaBucket", {
-            removalPolicy: RemovalPolicy.DESTROY, autoDeleteObjects: true, lifecycleRules: [{
+            removalPolicy: RemovalPolicy.DESTROY,
+            autoDeleteObjects: true,
+            objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+            blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+            lifecycleRules: [{
                 prefix: "DadJokes/",
                 abortIncompleteMultipartUploadAfter: Duration.days(7),
                 expiration: Duration.days(30)
@@ -37,7 +42,9 @@ export class CdnWebStack extends Stack {
 
         const websiteDist = new cloudfront.Distribution(this, "WebsiteDist", {
             defaultBehavior: {
-                origin: origins.S3BucketOrigin.withOriginAccessControl(processedMediaBucket),
+                origin: origins.S3BucketOrigin.withOriginAccessControl(processedMediaBucket, {
+                    originAccessLevels: [cloudfront.AccessLevel.READ, cloudfront.AccessLevel.LIST],
+                }),
                 allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
                 viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
                 cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
@@ -49,10 +56,11 @@ export class CdnWebStack extends Stack {
             certificate: websiteCert,
         });
 
-        new route53.ARecord(this, "WebisteDomainAlias", {
+        // Create Route53 record
+        new route53.ARecord(this, "WebsiteDomainAlias", {
             zone: hostedZoneLookup,
             recordName: domainName,
-            target: route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(websiteDist),),
+            target: route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(websiteDist)),
         });
     }
 }
