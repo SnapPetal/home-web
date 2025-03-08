@@ -19,23 +19,21 @@ export class CdnWebStack extends Stack {
             domainName: domainName, validation: acm.CertificateValidation.fromDns(hostedZoneLookup),
         });
 
-        const processedMediaBucket = new s3.Bucket(this, "ProcessedMediaBucket", {
-            removalPolicy: RemovalPolicy.DESTROY,
-            autoDeleteObjects: true,
-            blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-            encryption: s3.BucketEncryption.S3_MANAGED,
-            lifecycleRules: [{
-                prefix: "DadJokes/",
-                abortIncompleteMultipartUploadAfter: Duration.days(7),
-                expiration: Duration.days(30)
-            }]
-        });
-
         new s3.Bucket(this, "MediaBucket", {
             removalPolicy: RemovalPolicy.RETAIN,
             autoDeleteObjects: false,
             blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
             encryption: s3.BucketEncryption.S3_MANAGED,
+        });
+
+        const processedMediaBucket = new s3.Bucket(this, "ProcessedMediaBucket", {
+            removalPolicy: RemovalPolicy.DESTROY,
+            autoDeleteObjects: true,
+            lifecycleRules: [{
+                prefix: "DadJokes/",
+                abortIncompleteMultipartUploadAfter: Duration.days(7),
+                expiration: Duration.days(30)
+            }]
         });
 
         const websiteDist = new cloudfront.Distribution(this, "WebsiteDist", {
