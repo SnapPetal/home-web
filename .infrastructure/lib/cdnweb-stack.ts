@@ -6,7 +6,6 @@ import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as route53 from "aws-cdk-lib/aws-route53";
 import * as targets from "aws-cdk-lib/aws-route53-targets";
 import * as s3 from "aws-cdk-lib/aws-s3";
-import * as iam from "aws-cdk-lib/aws-iam";
 
 
 export class CdnWebStack extends Stack {
@@ -49,20 +48,6 @@ export class CdnWebStack extends Stack {
             domainNames: [domainName],
             certificate: websiteCert,
         });
-
-        const oacBucketPolicyStatement = new iam.PolicyStatement({
-            effect: iam.Effect.ALLOW,
-            principals: [new iam.ServicePrincipal('cloudfront.amazonaws.com')],
-            actions: ['s3:GetObject'],
-            resources: [processedMediaBucket.arnForObjects('*')],
-            conditions: {
-                "StringEquals": {
-                    "AWS:SourceArn": websiteDist.distributionArn
-                }
-            }
-        })
-
-        processedMediaBucket.addToResourcePolicy(oacBucketPolicyStatement);
 
         new route53.ARecord(this, "WebisteDomainAlias", {
             zone: hostedZoneLookup,
