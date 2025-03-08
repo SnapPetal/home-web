@@ -9,13 +9,15 @@ export const handler = async (
   event: APIGatewayProxyEvent,
 ): Promise<APIGatewayProxyResult> => {
   // Parse the body if it exists
-  const bodyContent = event.body !== null && event.body !== undefined && event.body !== ''
+  const bodyContent =
+    event.body !== null && event.body !== undefined && event.body !== ""
       ? JSON.parse(event.body)
-      : {}
+      : {};
 
   // Default to Matthew voice and add some default text
-  let text = bodyContent?.text ??
-      'To hear your own script, you need to include text in the message body of your restful request to the API Gateway'
+  let text =
+    bodyContent?.text ??
+    "To hear your own script, you need to include text in the message body of your restful request to the API Gateway";
 
   const voice = event.queryStringParameters?.voice ?? "Matthew";
   const translateFrom = event.queryStringParameters?.translateFrom ?? "en";
