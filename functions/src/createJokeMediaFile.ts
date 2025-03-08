@@ -9,10 +9,7 @@ export const handler = async (
   event: APIGatewayProxyEvent,
 ): Promise<APIGatewayProxyResult> => {
   // Parse the body if it exists
-  const bodyContent =
-    event.body !== null && event.body !== undefined && event.body !== ""
-      ? JSON.parse(event.body)
-      : {};
+  const bodyContent = event.body ? JSON.parse(event.body) : {};
 
   // Default to Matthew voice and add some default text
   let text =
