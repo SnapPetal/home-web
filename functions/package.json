@@ -9,7 +9,7 @@
   "author": "",
   "dependencies": {
     "aws-sdk": "^2.1692.0",
-    "mime": "4.0.6",
+    "mime": "4.0.7",
     "source-map-support": "^0.5.16"
   },
   "devDependencies": {
