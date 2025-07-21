@@ -13,7 +13,7 @@
     "source-map-support": "^0.5.16"
   },
   "devDependencies": {
-    "@types/aws-lambda": "8.10.150",
+    "@types/aws-lambda": "8.10.152",
     "@types/imagemagick": "^0.0.35",
     "@types/node": "24.0.13",
     "eslint-config-prettier": "10.1.5",
