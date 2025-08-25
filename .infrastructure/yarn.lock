@@ -28,10 +28,10 @@
     jsonschema "~1.4.1"
     semver "^7.7.2"
 
-"@aws-solutions-constructs/core@2.85.6":
-  version "2.85.6"
-  resolved "https://registry.yarnpkg.com/@aws-solutions-constructs/core/-/core-2.85.6.tgz#ee6490b6be28fbb277bd40c2d25dd1333a306b28"
-  integrity sha512-0yPWq2SeKK3jGJZxmyoikLSGKt2/fj9qb350a6gp6AepaZAakBuiRDEnDLkTEMxMkJ/SCz0Kl9OuzSGc3bLnfQ==
+"@aws-solutions-constructs/core@2.92.1":
+  version "2.92.1"
+  resolved "https://registry.yarnpkg.com/@aws-solutions-constructs/core/-/core-2.92.1.tgz#7da8fa3cd1ec9295f15ec7fa6b92c725f05b30a2"
+  integrity sha512-qLWlGV+VcQ0BMzt0ADKz8T1burzBMEJvjY62JTTQaa9VhOkqxRqK8Yk9xtinS5mbf+d7EkV9OJCKpVJ7QcwngQ==
   dependencies:
     constructs "^10.0.0"
     deep-diff "^1.0.2"
