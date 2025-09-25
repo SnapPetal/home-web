@@ -13,21 +13,21 @@
   },
   "devDependencies": {
     "@types/jest": "30.0.0",
-    "@types/node": "24.3.0",
-    "aws-cdk": "2.1027.0",
-    "esbuild": "0.25.9",
+    "@types/node": "24.5.2",
+    "aws-cdk": "2.1029.3",
+    "esbuild": "0.25.10",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-prettier": "5.5.4",
-    "jest": "30.1.2",
+    "jest": "30.1.3",
     "prettier": "3.6.2",
-    "ts-jest": "29.4.1",
+    "ts-jest": "29.4.4",
     "ts-node": "^10.9.2",
     "typescript": "5.9.2"
   },
   "dependencies": {
-    "@aws-solutions-constructs/core": "2.92.1",
-    "aws-cdk-lib": "2.213.0",
-    "cdk-simplewebsite-deploy": "2.0.99",
+    "@aws-solutions-constructs/core": "2.93.0",
+    "aws-cdk-lib": "2.216.0",
+    "cdk-simplewebsite-deploy": "2.1.0",
     "constructs": "10.4.2",
     "global": "^4.4.0"
   }

@@ -22,9 +22,24 @@ export class IdpStack extends Stack {
       },
     });
 
+    // Add Resource Server for foosball API
+    const foosballAccessScope = new cognito.ResourceServerScope({
+      scopeName: "access",
+      scopeDescription: "Access to foosball API",
+    });
+
+    const foosballResourceServer = personalUserPool.addResourceServer(
+      "FoosballResourceServer",
+      {
+        identifier: "foosball.thonbecker.biz",
+        scopes: [foosballAccessScope],
+      },
+    );
+
     const zone = route53.HostedZone.fromLookup(this, "Zone", {
       domainName: "thonbecker.com",
     });
+
     const cert = new acm.Certificate(this, "Certificate", {
       domainName: "id.thonbecker.com",
       validation: acm.CertificateValidation.fromDns(zone),
@@ -35,6 +50,7 @@ export class IdpStack extends Stack {
         certificate: cert,
       },
     });
+
     new route53.ARecord(this, "AliasRecord", {
       zone: zone,
       recordName: "id.thonbecker.com",
@@ -42,29 +58,24 @@ export class IdpStack extends Stack {
         new route53Targets.UserPoolDomainTarget(personalUserPoolDomain),
       ),
     });
-    personalUserPool.addClient("endurance-app-client-global", {
+
+    // Add machine-to-machine client for thonbecker.biz
+    personalUserPool.addClient("thonbecker-biz-machine-client", {
       generateSecret: true,
       oAuth: {
         flows: {
-          authorizationCodeGrant: true,
+          clientCredentials: true,
         },
-        scopes: [cognito.OAuthScope.OPENID],
-        callbackUrls: [
-          "https://endurannce.thonbecker.biz/login/oauth2/code/global",
+        scopes: [
+          cognito.OAuthScope.resourceServer(
+            foosballResourceServer,
+            foosballAccessScope,
+          ),
         ],
-        logoutUrls: ["https://endurance.thonbecker.biz/logout"],
       },
-    });
-    personalUserPool.addClient("endurance-app-client-local", {
-      generateSecret: true,
-      oAuth: {
-        flows: {
-          authorizationCodeGrant: true,
-        },
-        scopes: [cognito.OAuthScope.OPENID],
-        callbackUrls: ["http://localhost:8080/login/oauth2/code/local"],
-        logoutUrls: ["https://localhost.solutions/logout"],
-      },
+      supportedIdentityProviders: [
+        cognito.UserPoolClientIdentityProvider.COGNITO,
+      ],
     });
   }
 }

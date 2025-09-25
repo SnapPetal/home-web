@@ -18,11 +18,14 @@ export const handler = async (
   const validVoices = ["Joanna", "Matthew", "Lupe"];
 
   if (!validVoices.includes(voice)) {
-    return sendRes(400, JSON.stringify({
-      error: "Invalid voice",
-      message: "Only Joanna, Matthew and Lupe support the newscaster style",
-      validVoices: validVoices
-    }));
+    return sendRes(
+      400,
+      JSON.stringify({
+        error: "Invalid voice",
+        message: "Only Joanna, Matthew and Lupe support the newscaster style",
+        validVoices: validVoices,
+      }),
+    );
   }
 
   // If we passed in a translation language, use translate to do the translation
@@ -65,17 +68,23 @@ export const handler = async (
 
   // call S3 to retrieve upload file to specified bucket
   const response = await s3.upload(uploadParams).promise();
-  return sendVoiceRes(200, JSON.stringify({
-    success: true,
-    message: "Joke audio file created successfully",
-    data: response,
-    text: text,
-    voice: voice,
-    translation: translateTo !== translateFrom ? {
-      from: translateFrom,
-      to: translateTo
-    } : null
-  }));
+  return sendVoiceRes(
+    200,
+    JSON.stringify({
+      success: true,
+      message: "Joke audio file created successfully",
+      data: response,
+      text: text,
+      voice: voice,
+      translation:
+        translateTo !== translateFrom
+          ? {
+              from: translateFrom,
+              to: translateTo,
+            }
+          : null,
+    }),
+  );
 };
 
 const sendVoiceRes = (status: number, body: string): SendVoiceResponse => {
