@@ -55,7 +55,7 @@ export class IdpStack extends Stack {
       zone: zone,
       recordName: "id.thonbecker.com",
       target: route53.RecordTarget.fromAlias(
-        new route53Targets.UserPoolDomainTarget(personalUserPoolDomain),
+        new route53Targets.CloudFrontTarget((personalUserPoolDomain as any)._distribution),
       ),
     });
 
