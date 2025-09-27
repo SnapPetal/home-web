@@ -32,22 +32,5 @@ export class IdpStack extends Stack {
         scopes: [foosballAccessScope],
       },
     );
-
-    // Add machine-to-machine client for thonbecker.biz
-    personalUserPool.addClient("thonbecker-biz-machine-client", {
-      generateSecret: true,
-      oAuth: {
-        flows: {
-          clientCredentials: true,
-        },
-        scopes: [
-          cognito.OAuthScope.resourceServer(
-            foosballResourceServer,
-            foosballAccessScope,
-          ),
-        ],
-      },
-      supportedIdentityProviders: [],
-    });
   }
 }
