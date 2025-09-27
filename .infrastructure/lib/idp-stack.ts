@@ -47,6 +47,7 @@ export class IdpStack extends Stack {
           ),
         ],
       },
+      supportedIdentityProviders: [],
     });
   }
 }
