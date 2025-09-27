@@ -47,9 +47,6 @@ export class IdpStack extends Stack {
           ),
         ],
       },
-      supportedIdentityProviders: [
-        cognito.UserPoolClientIdentityProvider.COGNITO,
-      ],
     });
   }
 }
