@@ -8,7 +8,9 @@
   },
   "author": "",
   "dependencies": {
-    "aws-sdk": "^2.1693.0",
+    "@aws-sdk/client-polly": "^3.716.0",
+    "@aws-sdk/client-s3": "^3.716.0",
+    "@aws-sdk/client-translate": "^3.716.0",
     "mime": "4.1.0",
     "source-map-support": "^0.5.16"
   },
