@@ -1,13 +1,16 @@
-import {type APIGatewayProxyEvent} from "aws-lambda";
+import { type APIGatewayProxyEvent } from "aws-lambda";
 import {
   PollyClient,
   SynthesizeSpeechCommand,
   type VoiceId,
 } from "@aws-sdk/client-polly";
-import {TranslateClient, TranslateTextCommand} from "@aws-sdk/client-translate";
-import {Buffer} from "buffer";
-import {Readable} from "stream";
-import {type SendVoiceResponse} from "../types/global";
+import {
+  TranslateClient,
+  TranslateTextCommand,
+} from "@aws-sdk/client-translate";
+import { Buffer } from "buffer";
+import { Readable } from "stream";
+import { type SendVoiceResponse } from "../types/global";
 
 const pollyClient = new PollyClient({});
 const translateClient = new TranslateClient({});
