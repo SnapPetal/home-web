@@ -153,21 +153,31 @@ export const handler = async (
   const audioBuffer = await streamToBuffer(synthesis.AudioStream);
 
   const now = new Date();
+  const bucket = "cdn-page-stack-processedmediabucket446d3976-oonhpdwdpfzq";
+  const key = `DadJokes/${now.getFullYear()}${now.getMonth()}${now.getDate()}.ogg`;
+
   const uploadCommand = new PutObjectCommand({
-    Bucket: "cdn-page-stack-processedmediabucket446d3976-oonhpdwdpfzq",
+    Bucket: bucket,
     Body: audioBuffer,
-    Key: `DadJokes/${now.getFullYear()}${now.getMonth()}${now.getDate()}.ogg`,
+    Key: key,
   });
 
   // Upload to S3
   const response = await s3Client.send(uploadCommand);
+
+  // Construct the S3 URL (SDK v3 doesn't return Location like v2 did)
+  const location = `https://${bucket}.s3.us-east-1.amazonaws.com/${key}`;
 
   return sendVoiceRes(
     200,
     JSON.stringify({
       success: true,
       message: "Joke audio file created successfully",
-      data: response,
+      data: {
+        ...response,
+        Location: location,
+        Bucket: bucket,
+      },
       text: text,
       voice: voice,
       translation:
