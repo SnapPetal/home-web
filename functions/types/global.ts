@@ -1,7 +1,3 @@
-import { AWSError } from "aws-sdk";
-import { SearchFacesByImageResponse } from "aws-sdk/clients/rekognition";
-import { PromiseResult } from "aws-sdk/lib/request";
-
 export interface SendVoiceResponse {
   statusCode: number;
   headers: {

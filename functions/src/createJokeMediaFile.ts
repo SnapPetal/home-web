@@ -2,8 +2,34 @@ import {
   type APIGatewayProxyEvent,
   type APIGatewayProxyResult,
 } from "aws-lambda";
-import { Polly, Translate, S3, config } from "aws-sdk";
+import {
+  PollyClient,
+  SynthesizeSpeechCommand,
+  type VoiceId,
+} from "@aws-sdk/client-polly";
+import {
+  TranslateClient,
+  TranslateTextCommand,
+} from "@aws-sdk/client-translate";
+import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { Readable } from "stream";
 import { type SendVoiceResponse, type SendResponse } from "../types/global";
+
+const pollyClient = new PollyClient({ region: "us-east-1" });
+const translateClient = new TranslateClient({ region: "us-east-1" });
+const s3Client = new S3Client({ region: "us-east-1" });
+
+// Voices that support conversational style
+const VALID_VOICES = new Set([
+  "Joanna",
+  "Matthew",
+  "Ivy",
+  "Kendra",
+  "Kimberly",
+  "Salli",
+  "Joey",
+  "Justin",
+]);
 
 /**
  * Formats joke text with SSML for natural conversational delivery
@@ -48,6 +74,26 @@ const formatJokeWithSSML = (text: string): string => {
   return `<speak>${escapedText}</speak>`;
 };
 
+const streamToBuffer = async (
+  stream: Readable | ReadableStream | Blob | Uint8Array,
+): Promise<Buffer> => {
+  // If it's already a Uint8Array, convert directly
+  if (stream instanceof Uint8Array) {
+    return Buffer.from(stream);
+  }
+
+  // If it's a Readable stream (Node.js), collect chunks
+  if (stream instanceof Readable) {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of stream) {
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  }
+
+  throw new Error("Unsupported stream type");
+};
+
 export const handler = async (
   event: APIGatewayProxyEvent,
 ): Promise<APIGatewayProxyResult> => {
@@ -55,75 +101,67 @@ export const handler = async (
     event.body ||
     "To hear your own script, you need to include text in the message body of your restful request to the API Gateway";
 
-  const voice = event.queryStringParameters?.voice ?? "Matthew";
+  const voiceParam = event.queryStringParameters?.voice ?? "Matthew";
   const translateFrom = event.queryStringParameters?.translateFrom ?? "en";
   const translateTo = event.queryStringParameters?.translateTo ?? "en";
-  // Voices that support conversational style
-  const validVoices = [
-    "Joanna",
-    "Matthew",
-    "Ivy",
-    "Kendra",
-    "Kimberly",
-    "Salli",
-    "Joey",
-    "Justin",
-  ];
 
-  if (!validVoices.includes(voice)) {
+  if (!VALID_VOICES.has(voiceParam)) {
     return sendRes(
       400,
       JSON.stringify({
         error: "Invalid voice",
         message: "Voice not supported for conversational style",
-        validVoices: validVoices,
+        validVoices: Array.from(VALID_VOICES),
       }),
     );
   }
 
+  // Type-safe voice ID after validation
+  const voice = voiceParam as VoiceId;
+
   // If we passed in a translation language, use translate to do the translation
   if (translateTo !== translateFrom) {
-    const translate = new Translate();
-
-    const translateParams = {
+    const command = new TranslateTextCommand({
       Text: text,
       SourceLanguageCode: translateFrom,
       TargetLanguageCode: translateTo,
-    };
+    });
 
-    const rawTranslation = await translate
-      .translateText(translateParams)
-      .promise();
-    text = rawTranslation.TranslatedText;
+    const rawTranslation = await translateClient.send(command);
+    text = rawTranslation.TranslatedText ?? text;
   }
 
   // Format joke with SSML for natural delivery
   const ssmlText = formatJokeWithSSML(text);
 
   // Use Polly to translate text into speech
-  const polly = new Polly();
-  const params = {
+  const pollyCommand = new SynthesizeSpeechCommand({
     OutputFormat: "ogg_vorbis",
     Engine: "neural",
     TextType: "ssml",
     Text: ssmlText,
     VoiceId: voice,
-  };
+  });
 
-  const synthesis = await polly.synthesizeSpeech(params).promise();
+  const synthesis = await pollyClient.send(pollyCommand);
+
+  if (!synthesis.AudioStream) {
+    throw new Error("AudioStream is not available.");
+  }
+
+  // Convert stream to buffer
+  const audioBuffer = await streamToBuffer(synthesis.AudioStream);
 
   const now = new Date();
-  config.update({ region: "us-east-1" });
-  const s3 = new S3({ apiVersion: "2006-03-01" });
-
-  const uploadParams = {
+  const uploadCommand = new PutObjectCommand({
     Bucket: "cdn-page-stack-processedmediabucket446d3976-oonhpdwdpfzq",
-    Body: synthesis.AudioStream,
+    Body: audioBuffer,
     Key: `DadJokes/${now.getFullYear()}${now.getMonth()}${now.getDate()}.ogg`,
-  };
+  });
 
-  // call S3 to retrieve an upload file to a specified bucket
-  const response = await s3.upload(uploadParams).promise();
+  // Upload to S3
+  const response = await s3Client.send(uploadCommand);
+
   return sendVoiceRes(
     200,
     JSON.stringify({
