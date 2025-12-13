@@ -31,7 +31,7 @@ const formatJokeWithSSML = (text: string): string => {
     const [, setup, punchline] = questionMatch;
     return `<speak>
       <prosody rate="medium">
-        ${setup.trim()}<prosody pitch="+5%">?</prosody>
+        ${setup.trim()}?
         <break time="1s"/>
         <emphasis level="moderate">${punchline.trim()}</emphasis>
       </prosody>
