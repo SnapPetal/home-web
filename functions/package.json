@@ -8,19 +8,19 @@
   },
   "author": "",
   "dependencies": {
-    "aws-sdk": "^2.1692.0",
+    "aws-sdk": "^2.1693.0",
     "mime": "4.1.0",
     "source-map-support": "^0.5.16"
   },
   "devDependencies": {
-    "@types/aws-lambda": "8.10.152",
+    "@types/aws-lambda": "8.10.159",
     "@types/imagemagick": "^0.0.35",
-    "@types/node": "24.5.2",
+    "@types/node": "25.0.1",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-prettier": "5.5.4",
-    "globals": "16.4.0",
-    "prettier": "3.6.2",
-    "typescript": "5.9.2",
-    "typescript-eslint": "8.44.1"
+    "globals": "16.5.0",
+    "prettier": "3.7.4",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.49.0"
   }
 }

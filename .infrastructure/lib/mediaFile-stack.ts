@@ -19,7 +19,7 @@ export class MediaFileStack extends Stack {
       "ProcessMediaFileHandler",
       {
         entry: "../functions/src/processMediaFile.ts",
-        runtime: Runtime.NODEJS_20_X,
+        runtime: Runtime.NODEJS_24_X,
       },
     );
 
