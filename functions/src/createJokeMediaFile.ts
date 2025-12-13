@@ -30,13 +30,11 @@ const formatJokeWithSSML = (text: string): string => {
   if (questionMatch) {
     const [, setup, punchline] = questionMatch;
     return `<speak>
-      <amazon:domain name="conversational">
-        <prosody rate="medium">
-          ${setup.trim()}<prosody pitch="+5%">?</prosody>
-          <break time="1s"/>
-          <emphasis level="moderate">${punchline.trim()}</emphasis>
-        </prosody>
-      </amazon:domain>
+      <prosody rate="medium">
+        ${setup.trim()}<prosody pitch="+5%">?</prosody>
+        <break time="1s"/>
+        <emphasis level="moderate">${punchline.trim()}</emphasis>
+      </prosody>
     </speak>`;
   }
 
@@ -45,13 +43,11 @@ const formatJokeWithSSML = (text: string): string => {
   if (newlineMatch) {
     const [, setup, punchline] = newlineMatch;
     return `<speak>
-      <amazon:domain name="conversational">
-        <prosody rate="medium">
-          ${setup.trim()}
-          <break time="800ms"/>
-          <emphasis level="moderate">${punchline.trim()}</emphasis>
-        </prosody>
-      </amazon:domain>
+      <prosody rate="medium">
+        ${setup.trim()}
+        <break time="800ms"/>
+        <emphasis level="moderate">${punchline.trim()}</emphasis>
+      </prosody>
     </speak>`;
   }
 
@@ -60,23 +56,19 @@ const formatJokeWithSSML = (text: string): string => {
   if (dashMatch) {
     const [, setup, punchline] = dashMatch;
     return `<speak>
-      <amazon:domain name="conversational">
-        <prosody rate="medium">
-          ${setup.trim()}
-          <break time="800ms"/>
-          <emphasis level="moderate">${punchline.trim()}</emphasis>
-        </prosody>
-      </amazon:domain>
+      <prosody rate="medium">
+        ${setup.trim()}
+        <break time="800ms"/>
+        <emphasis level="moderate">${punchline.trim()}</emphasis>
+      </prosody>
     </speak>`;
   }
 
-  // Default: Just wrap in conversational domain with medium pace
+  // Default: Just wrap with medium pace for natural delivery
   return `<speak>
-    <amazon:domain name="conversational">
-      <prosody rate="medium">
-        ${escapedText}
-      </prosody>
-    </amazon:domain>
+    <prosody rate="medium">
+      ${escapedText}
+    </prosody>
   </speak>`;
 };
 
