@@ -5,6 +5,81 @@ import {
 import { Polly, Translate, S3, config } from "aws-sdk";
 import { type SendVoiceResponse, type SendResponse } from "../types/global";
 
+/**
+ * Formats joke text with SSML for natural conversational delivery
+ * Adds pauses, emphasis, and prosody for better comedic timing
+ */
+const formatJokeWithSSML = (text: string): string => {
+  // Escape any existing SSML tags in the text
+  const escapedText = text.replace(/[<>&]/g, (char) => {
+    const escapeMap: { [key: string]: string } = {
+      "<": "&lt;",
+      ">": "&gt;",
+      "&": "&amp;",
+    };
+    return escapeMap[char];
+  });
+
+  // Try to detect joke structure - common patterns:
+  // 1. Question followed by answer (Why...? Because...)
+  // 2. Setup with a newline / break before punchline
+  // 3. Setup with dash or colon before punchline
+
+  // Pattern 1: Question mark followed by text (typical Q&A joke)
+  const questionMatch = escapedText.match(/^(.*?\?)\s*([\s\S]+)$/);
+  if (questionMatch) {
+    const [, setup, punchline] = questionMatch;
+    return `<speak>
+      <amazon:domain name="conversational">
+        <prosody rate="medium">
+          ${setup.trim()}<prosody pitch="+5%">?</prosody>
+          <break time="1s"/>
+          <emphasis level="moderate">${punchline.trim()}</emphasis>
+        </prosody>
+      </amazon:domain>
+    </speak>`;
+  }
+
+  // Pattern 2: Newline separating setup and punchline
+  const newlineMatch = escapedText.match(/^(.*?)\n+([\s\S]+)$/);
+  if (newlineMatch) {
+    const [, setup, punchline] = newlineMatch;
+    return `<speak>
+      <amazon:domain name="conversational">
+        <prosody rate="medium">
+          ${setup.trim()}
+          <break time="800ms"/>
+          <emphasis level="moderate">${punchline.trim()}</emphasis>
+        </prosody>
+      </amazon:domain>
+    </speak>`;
+  }
+
+  // Pattern 3: Dash or colon separating setup and punchline
+  const dashMatch = escapedText.match(/^(.*?)\s*[-–—:]\s*([\s\S]+)$/);
+  if (dashMatch) {
+    const [, setup, punchline] = dashMatch;
+    return `<speak>
+      <amazon:domain name="conversational">
+        <prosody rate="medium">
+          ${setup.trim()}
+          <break time="800ms"/>
+          <emphasis level="moderate">${punchline.trim()}</emphasis>
+        </prosody>
+      </amazon:domain>
+    </speak>`;
+  }
+
+  // Default: Just wrap in conversational domain with medium pace
+  return `<speak>
+    <amazon:domain name="conversational">
+      <prosody rate="medium">
+        ${escapedText}
+      </prosody>
+    </amazon:domain>
+  </speak>`;
+};
+
 export const handler = async (
   event: APIGatewayProxyEvent,
 ): Promise<APIGatewayProxyResult> => {
@@ -15,14 +90,24 @@ export const handler = async (
   const voice = event.queryStringParameters?.voice ?? "Matthew";
   const translateFrom = event.queryStringParameters?.translateFrom ?? "en";
   const translateTo = event.queryStringParameters?.translateTo ?? "en";
-  const validVoices = ["Joanna", "Matthew", "Lupe"];
+  // Voices that support conversational style
+  const validVoices = [
+    "Joanna",
+    "Matthew",
+    "Ivy",
+    "Kendra",
+    "Kimberly",
+    "Salli",
+    "Joey",
+    "Justin",
+  ];
 
   if (!validVoices.includes(voice)) {
     return sendRes(
       400,
       JSON.stringify({
         error: "Invalid voice",
-        message: "Only Joanna, Matthew and Lupe support the newscaster style",
+        message: "Voice not supported for conversational style",
         validVoices: validVoices,
       }),
     );
@@ -44,13 +129,16 @@ export const handler = async (
     text = rawTranslation.TranslatedText;
   }
 
+  // Format joke with SSML for natural delivery
+  const ssmlText = formatJokeWithSSML(text);
+
   // Use Polly to translate text into speech
   const polly = new Polly();
   const params = {
     OutputFormat: "ogg_vorbis",
     Engine: "neural",
     TextType: "ssml",
-    Text: `<speak><amazon:domain name="news">${text}</amazon:domain></speak>`,
+    Text: ssmlText,
     VoiceId: voice,
   };
 
@@ -66,7 +154,7 @@ export const handler = async (
     Key: `DadJokes/${now.getFullYear()}${now.getMonth()}${now.getDate()}.ogg`,
   };
 
-  // call S3 to retrieve upload file to specified bucket
+  // call S3 to retrieve an upload file to a specified bucket
   const response = await s3.upload(uploadParams).promise();
   return sendVoiceRes(
     200,
