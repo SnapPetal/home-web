@@ -20,56 +20,32 @@ const formatJokeWithSSML = (text: string): string => {
     return escapeMap[char];
   });
 
-  // Try to detect joke structure - common patterns:
-  // 1. Question followed by answer (Why...? Because...)
-  // 2. Setup with a newline / break before punchline
-  // 3. Setup with dash or colon before punchline
+  // Simplified SSML - just use breaks for pauses, no prosody or emphasis
+  // This ensures compatibility with neural voices
 
   // Pattern 1: Question mark followed by text (typical Q&A joke)
   const questionMatch = escapedText.match(/^(.*?\?)\s*([\s\S]+)$/);
   if (questionMatch) {
     const [, setup, punchline] = questionMatch;
-    return `<speak>
-      <prosody rate="medium">
-        ${setup.trim()}?
-        <break time="1s"/>
-        <emphasis level="moderate">${punchline.trim()}</emphasis>
-      </prosody>
-    </speak>`;
+    return `<speak>${setup.trim()}?<break time="1s"/>${punchline.trim()}</speak>`;
   }
 
   // Pattern 2: Newline separating setup and punchline
   const newlineMatch = escapedText.match(/^(.*?)\n+([\s\S]+)$/);
   if (newlineMatch) {
     const [, setup, punchline] = newlineMatch;
-    return `<speak>
-      <prosody rate="medium">
-        ${setup.trim()}
-        <break time="800ms"/>
-        <emphasis level="moderate">${punchline.trim()}</emphasis>
-      </prosody>
-    </speak>`;
+    return `<speak>${setup.trim()}<break time="800ms"/>${punchline.trim()}</speak>`;
   }
 
   // Pattern 3: Dash or colon separating setup and punchline
   const dashMatch = escapedText.match(/^(.*?)\s*[-–—:]\s*([\s\S]+)$/);
   if (dashMatch) {
     const [, setup, punchline] = dashMatch;
-    return `<speak>
-      <prosody rate="medium">
-        ${setup.trim()}
-        <break time="800ms"/>
-        <emphasis level="moderate">${punchline.trim()}</emphasis>
-      </prosody>
-    </speak>`;
+    return `<speak>${setup.trim()}<break time="800ms"/>${punchline.trim()}</speak>`;
   }
 
-  // Default: Just wrap with medium pace for natural delivery
-  return `<speak>
-    <prosody rate="medium">
-      ${escapedText}
-    </prosody>
-  </speak>`;
+  // Default: Just plain text in speak tags
+  return `<speak>${escapedText}</speak>`;
 };
 
 export const handler = async (
