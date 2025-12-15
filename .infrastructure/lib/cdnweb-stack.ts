@@ -24,13 +24,6 @@ export class CdnWebStack extends Stack {
       validation: acm.CertificateValidation.fromDns(hostedZoneLookup),
     });
 
-    new s3.Bucket(this, "MediaBucket", {
-      removalPolicy: RemovalPolicy.RETAIN,
-      autoDeleteObjects: false,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-    });
-
     const processedMediaBucket = new s3.Bucket(this, "ProcessedMediaBucket", {
       removalPolicy: RemovalPolicy.DESTROY,
       autoDeleteObjects: true,
