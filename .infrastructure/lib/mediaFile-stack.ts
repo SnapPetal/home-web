@@ -29,7 +29,7 @@ export class MediaFileStack extends Stack {
 
     const api = new HttpApi(this, "	HttpApiMediaFile", {
       corsPreflight: {
-        allowOrigins: ["https://thonbecker.com", "https://www.thonbecker.com"],
+        allowOrigins: ["https://thonbecker.biz", "https://www.thonbecker.biz"],
         allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.OPTIONS],
         allowHeaders: [
           "Content-Type",
