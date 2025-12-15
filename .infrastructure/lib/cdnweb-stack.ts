@@ -31,7 +31,7 @@ export class CdnWebStack extends Stack {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       lifecycleRules: [
         {
-          prefix: "DadJokes/",
+          prefix: "dadjokes/",
           abortIncompleteMultipartUploadAfter: Duration.days(7),
           expiration: Duration.days(30),
         },
