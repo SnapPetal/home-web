@@ -1,4 +1,10 @@
-import { Duration, RemovalPolicy, Stack, StackProps } from "aws-cdk-lib";
+import {
+  Duration,
+  RemovalPolicy,
+  Stack,
+  StackProps,
+  CfnOutput,
+} from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
@@ -8,6 +14,8 @@ import * as targets from "aws-cdk-lib/aws-route53-targets";
 import * as s3 from "aws-cdk-lib/aws-s3";
 
 export class CdnWebStack extends Stack {
+  public readonly processedMediaBucket: s3.Bucket;
+
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
     const hostedZone = "thonbecker.com";
@@ -24,7 +32,7 @@ export class CdnWebStack extends Stack {
       validation: acm.CertificateValidation.fromDns(hostedZoneLookup),
     });
 
-    const processedMediaBucket = new s3.Bucket(this, "ProcessedMediaBucket", {
+    this.processedMediaBucket = new s3.Bucket(this, "ProcessedMediaBucket", {
       removalPolicy: RemovalPolicy.DESTROY,
       autoDeleteObjects: true,
       objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
@@ -40,8 +48,9 @@ export class CdnWebStack extends Stack {
 
     const websiteDist = new cloudfront.Distribution(this, "WebsiteDist", {
       defaultBehavior: {
-        origin:
-          origins.S3BucketOrigin.withOriginAccessControl(processedMediaBucket),
+        origin: origins.S3BucketOrigin.withOriginAccessControl(
+          this.processedMediaBucket,
+        ),
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
@@ -60,6 +69,13 @@ export class CdnWebStack extends Stack {
       target: route53.RecordTarget.fromAlias(
         new targets.CloudFrontTarget(websiteDist),
       ),
+    });
+
+    // Export bucket ARN for use in other stacks
+    new CfnOutput(this, "ProcessedMediaBucketArn", {
+      value: this.processedMediaBucket.bucketArn,
+      description: "ARN of the processed media bucket",
+      exportName: "ProcessedMediaBucketArn",
     });
   }
 }

@@ -1,0 +1,94 @@
+import { Stack, StackProps, CfnOutput } from "aws-cdk-lib";
+import { Construct } from "constructs";
+import * as iam from "aws-cdk-lib/aws-iam";
+
+interface IamStackProps extends StackProps {
+  processedMediaBucketArn: string;
+}
+
+export class IamStack extends Stack {
+  constructor(scope: Construct, id: string, props: IamStackProps) {
+    super(scope, id, props);
+
+    // Create IAM Policy with the specified permissions
+    const policyDocument = new iam.PolicyDocument({
+      statements: [
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: [
+            "bedrock:InvokeModel",
+            "bedrock:InvokeModelWithResponseStream",
+            "bedrock:ListFoundationModels",
+            "bedrock:GetFoundationModel",
+          ],
+          resources: ["*"],
+        }),
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: ["polly:SynthesizeSpeech"],
+          resources: ["*"],
+        }),
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: ["s3:PutObject", "s3:PutObjectAcl", "s3:GetObject"],
+          resources: [`${props.processedMediaBucketArn}/*`],
+        }),
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: ["s3:ListBucket"],
+          resources: [props.processedMediaBucketArn],
+        }),
+      ],
+    });
+
+    // Create IAM Role
+    const serviceRole = new iam.Role(this, "BedrockPollyS3Role", {
+      assumedBy: new iam.CompositePrincipal(
+        new iam.ServicePrincipal("lambda.amazonaws.com"),
+        new iam.AccountPrincipal(this.account),
+      ),
+      description: "Role for Bedrock, Polly, and S3 access",
+      inlinePolicies: {
+        BedrockPollyS3Policy: policyDocument,
+      },
+    });
+
+    // Create IAM User
+    const user = new iam.User(this, "BedrockPollyS3User", {
+      userName: "bedrock-polly-s3-user",
+    });
+
+    // Attach the same policy to the user
+    user.attachInlinePolicy(
+      new iam.Policy(this, "BedrockPollyS3UserPolicy", {
+        document: policyDocument,
+      }),
+    );
+
+    // Create access key for the user
+    const accessKey = new iam.CfnAccessKey(this, "UserAccessKey", {
+      userName: user.userName,
+    });
+
+    // Output the role ARN, user ARN, and access credentials
+    new CfnOutput(this, "RoleArn", {
+      value: serviceRole.roleArn,
+      description: "ARN of the IAM role",
+    });
+
+    new CfnOutput(this, "UserArn", {
+      value: user.userArn,
+      description: "ARN of the IAM user",
+    });
+
+    new CfnOutput(this, "AccessKeyId", {
+      value: accessKey.ref,
+      description: "Access Key ID for the IAM user",
+    });
+
+    new CfnOutput(this, "SecretAccessKey", {
+      value: accessKey.attrSecretAccessKey,
+      description: "Secret Access Key for the IAM user (store securely)",
+    });
+  }
+}
