@@ -27,7 +27,7 @@
   "dependencies": {
     "@aws-solutions-constructs/core": "2.97.0",
     "aws-cdk-lib": "2.233.0",
-    "cdk-simplewebsite-deploy": "2.1.5",
+    "cdk-simplewebsite-deploy": "2.1.6",
     "constructs": "10.4.4",
     "global": "^4.4.0"
   }
