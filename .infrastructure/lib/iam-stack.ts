@@ -1,6 +1,7 @@
-import { Stack, StackProps, CfnOutput } from "aws-cdk-lib";
+import { Stack, StackProps, CfnOutput, SecretValue } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 
 interface IamStackProps extends StackProps {
   processedMediaBucketArn: string;
@@ -33,7 +34,7 @@ export class IamStack extends Stack {
         }),
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
-          actions: ["s3:PutObject", "s3:PutObjectAcl", "s3:GetObject"],
+          actions: ["s3:PutObject", "s3:GetObject"],
           resources: [`${props.processedMediaBucketArn}/*`],
         }),
         new iam.PolicyStatement({
@@ -46,10 +47,7 @@ export class IamStack extends Stack {
 
     // Create IAM Role
     const serviceRole = new iam.Role(this, "BedrockPollyS3Role", {
-      assumedBy: new iam.CompositePrincipal(
-        new iam.ServicePrincipal("lambda.amazonaws.com"),
-        new iam.AccountPrincipal(this.account),
-      ),
+      assumedBy: new iam.AccountPrincipal(this.account),
       description: "Role for Bedrock, Polly, and S3 access",
       inlinePolicies: {
         BedrockPollyS3Policy: policyDocument,
@@ -89,9 +87,11 @@ export class IamStack extends Stack {
       description: "Access Key ID for the IAM user",
     });
 
-    new CfnOutput(this, "SecretAccessKey", {
-      value: accessKey.attrSecretAccessKey,
-      description: "Secret Access Key for the IAM user (store securely)",
+    new secretsmanager.Secret(this, "UserSecretAccessKey", {
+      secretName: "bedrock-polly-s3-user-secret-key",
+      secretStringValue: SecretValue.resourceAttribute(
+        accessKey.attrSecretAccessKey,
+      ),
     });
   }
 }
