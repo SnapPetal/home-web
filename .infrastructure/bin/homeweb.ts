@@ -2,6 +2,7 @@
 import * as cdk from "aws-cdk-lib";
 import { CdnWebStack } from "../lib/cdnweb-stack";
 import { IamStack } from "../lib/iam-stack";
+import { NextcloudMonitoringStack } from "../lib/nextcloud-monitoring-stack";
 
 const app = new cdk.App();
 
@@ -18,4 +19,11 @@ new IamStack(app, "iam-stack", {
     region: "us-east-1",
   },
   processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
+});
+
+new NextcloudMonitoringStack(app, "nextcloud-monitoring-stack", {
+  env: {
+    account: "664759038511",
+    region: "us-east-1",
+  },
 });
