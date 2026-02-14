@@ -19,9 +19,7 @@ export class NextcloudMonitoringStack extends Stack {
     const topic = new sns.Topic(this, "NextcloudRecoveryTopic", {
       displayName: "Nextcloud Auto-Recovery Notifications",
     });
-    topic.addSubscription(
-      new subscriptions.EmailSubscription(alertEmail),
-    );
+    topic.addSubscription(new subscriptions.EmailSubscription(alertEmail));
 
     const monitorFn = new nodejs.NodejsFunction(this, "NextcloudMonitorFn", {
       entry: path.join(

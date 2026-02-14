@@ -74,7 +74,9 @@ export async function handler(): Promise<void> {
   }
 
   console.log("Stopping instance...");
-  await lightsail.send(new StopInstanceCommand({ instanceName: INSTANCE_NAME }));
+  await lightsail.send(
+    new StopInstanceCommand({ instanceName: INSTANCE_NAME }),
+  );
   await waitForState("stopped");
   console.log("Instance stopped.");
 
