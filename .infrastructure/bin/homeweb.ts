@@ -3,6 +3,7 @@ import * as cdk from "aws-cdk-lib";
 import { CdnWebStack } from "../lib/cdnweb-stack";
 import { IamStack } from "../lib/iam-stack";
 import { NextcloudMonitoringStack } from "../lib/nextcloud-monitoring-stack";
+import { EnteStack } from "../lib/ente-stack";
 
 const app = new cdk.App();
 
@@ -22,6 +23,13 @@ new IamStack(app, "iam-stack", {
 });
 
 new NextcloudMonitoringStack(app, "nextcloud-monitoring-stack", {
+  env: {
+    account: "664759038511",
+    region: "us-east-1",
+  },
+});
+
+new EnteStack(app, "ente-stack", {
   env: {
     account: "664759038511",
     region: "us-east-1",
