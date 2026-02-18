@@ -1,4 +1,4 @@
-import { Stack, StackProps, CfnOutput, SecretValue } from "aws-cdk-lib";
+import { Stack, StackProps, CfnOutput, SecretValue, RemovalPolicy } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
@@ -11,6 +11,8 @@ export class EnteStack extends Stack {
     const bucket = new s3.Bucket(this, "EntePhotosBucket", {
       bucketName: "ente-photos-thonbecker",
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      removalPolicy: RemovalPolicy.RETAIN,
+      versioned: true,
       cors: [
         {
           allowedHeaders: ["*"],
