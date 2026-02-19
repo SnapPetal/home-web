@@ -8,6 +8,9 @@ interface IamStackProps extends StackProps {
 }
 
 export class IamStack extends Stack {
+  public readonly role: iam.Role;
+  public readonly user: iam.User;
+
   constructor(scope: Construct, id: string, props: IamStackProps) {
     super(scope, id, props);
 
@@ -46,7 +49,7 @@ export class IamStack extends Stack {
     });
 
     // Create IAM Role
-    const serviceRole = new iam.Role(this, "BedrockPollyS3Role", {
+    this.role = new iam.Role(this, "BedrockPollyS3Role", {
       assumedBy: new iam.AccountPrincipal(this.account),
       description: "Role for Bedrock, Polly, and S3 access",
       inlinePolicies: {
@@ -55,12 +58,12 @@ export class IamStack extends Stack {
     });
 
     // Create IAM User
-    const user = new iam.User(this, "BedrockPollyS3User", {
+    this.user = new iam.User(this, "BedrockPollyS3User", {
       userName: "bedrock-polly-s3-user",
     });
 
     // Attach the same policy to the user
-    user.attachInlinePolicy(
+    this.user.attachInlinePolicy(
       new iam.Policy(this, "BedrockPollyS3UserPolicy", {
         document: policyDocument,
       }),
@@ -68,17 +71,17 @@ export class IamStack extends Stack {
 
     // Create access key for the user
     const accessKey = new iam.CfnAccessKey(this, "UserAccessKey", {
-      userName: user.userName,
+      userName: this.user.userName,
     });
 
     // Output the role ARN, user ARN, and access credentials
     new CfnOutput(this, "RoleArn", {
-      value: serviceRole.roleArn,
+      value: this.role.roleArn,
       description: "ARN of the IAM role",
     });
 
     new CfnOutput(this, "UserArn", {
-      value: user.userArn,
+      value: this.user.userArn,
       description: "ARN of the IAM user",
     });
 
