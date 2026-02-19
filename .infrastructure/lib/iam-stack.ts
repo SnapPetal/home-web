@@ -14,8 +14,8 @@ export class IamStack extends Stack {
   constructor(scope: Construct, id: string, props: IamStackProps) {
     super(scope, id, props);
 
-    // Create IAM Policy with the specified permissions
-    const policyDocument = new iam.PolicyDocument({
+    // Single managed policy shared by both the role and the user
+    const policy = new iam.ManagedPolicy(this, "BedrockPollyS3Policy", {
       statements: [
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -52,22 +52,14 @@ export class IamStack extends Stack {
     this.role = new iam.Role(this, "BedrockPollyS3Role", {
       assumedBy: new iam.AccountPrincipal(this.account),
       description: "Role for Bedrock, Polly, and S3 access",
-      inlinePolicies: {
-        BedrockPollyS3Policy: policyDocument,
-      },
+      managedPolicies: [policy],
     });
 
     // Create IAM User
     this.user = new iam.User(this, "BedrockPollyS3User", {
       userName: "bedrock-polly-s3-user",
+      managedPolicies: [policy],
     });
-
-    // Attach the same policy to the user
-    this.user.attachInlinePolicy(
-      new iam.Policy(this, "BedrockPollyS3UserPolicy", {
-        document: policyDocument,
-      }),
-    );
 
     // Create access key for the user
     const accessKey = new iam.CfnAccessKey(this, "UserAccessKey", {

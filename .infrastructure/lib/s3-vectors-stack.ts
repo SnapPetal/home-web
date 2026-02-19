@@ -45,7 +45,6 @@ export class S3VectorsStack extends Stack {
           effect: iam.Effect.ALLOW,
           actions: [
             "s3vectors:GetVectorBucket",
-            "s3vectors:ListVectorBuckets",
             "s3vectors:CreateIndex",
             "s3vectors:GetIndex",
             "s3vectors:ListIndexes",
