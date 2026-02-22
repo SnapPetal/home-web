@@ -30,6 +30,27 @@ There are no tests configured in this project.
 
 Deployment is automated via GitHub Actions on push to `main` (see `.github/workflows/aws-deploy.yml`). Target AWS account: `664759038511` (us-east-1).
 
+## AWS Credentials
+
+This project uses **aws-vault** for credential management. Before running AWS CLI or CDK commands locally, export credentials:
+
+```bash
+aws-vault export thonbecker
+```
+
+This will output environment variables that you can source:
+
+```bash
+eval $(aws-vault export thonbecker)
+```
+
+Or run commands directly with aws-vault:
+
+```bash
+aws-vault exec thonbecker -- npx cdk deploy
+aws-vault exec thonbecker -- aws cloudformation describe-stacks
+```
+
 ## Architecture
 
 The project is a multi-stack AWS CDK app. The entry point is `.infrastructure/bin/homeweb.ts`, which instantiates all stacks. Stack definitions live in `.infrastructure/lib/`.
