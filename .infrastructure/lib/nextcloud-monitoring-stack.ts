@@ -8,6 +8,7 @@ import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as path from "path";
+import { CONFIG } from "./config";
 
 export class NextcloudMonitoringStack extends Stack {
   public readonly alertTopic: sns.Topic;
@@ -15,14 +16,11 @@ export class NextcloudMonitoringStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
-    const instanceName = "nextcloud-prod";
-    const alertEmail = "thon.becker@gmail.com";
-
     this.alertTopic = new sns.Topic(this, "NextcloudRecoveryTopic", {
       displayName: "Nextcloud Auto-Recovery Notifications",
     });
     this.alertTopic.addSubscription(
-      new subscriptions.EmailSubscription(alertEmail),
+      new subscriptions.EmailSubscription(CONFIG.alertEmail),
     );
 
     const monitorFn = new nodejs.NodejsFunction(this, "NextcloudMonitorFn", {
@@ -35,12 +33,13 @@ export class NextcloudMonitoringStack extends Stack {
       ),
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
       timeout: Duration.seconds(120),
       memorySize: 128,
       environment: {
-        INSTANCE_NAME: instanceName,
+        INSTANCE_NAME: CONFIG.lightsailInstanceName,
         SNS_TOPIC_ARN: this.alertTopic.topicArn,
-        REGION: "us-east-1",
+        REGION: CONFIG.region,
       },
     });
 

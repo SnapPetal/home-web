@@ -7,13 +7,19 @@ import { EnteStack } from "../lib/ente-stack";
 import { DbBackupStack } from "../lib/db-backup-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { NetdataStack } from "../lib/netdata-stack";
+import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
 
 const env = {
-  account: "664759038511",
-  region: "us-east-1",
+  account: CONFIG.account,
+  region: CONFIG.region,
 };
+
+// Tag all resources for cost allocation and tracking
+cdk.Tags.of(app).add("Project", "HomeWeb");
+cdk.Tags.of(app).add("ManagedBy", "CDK");
+cdk.Tags.of(app).add("Environment", "Production");
 
 const cdnStack = new CdnWebStack(app, "cdn-page-stack", { env });
 
