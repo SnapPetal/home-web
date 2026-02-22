@@ -8,9 +8,12 @@ HomeWeb is an AWS CDK (TypeScript) project that manages personal cloud infrastru
 
 ## Commands
 
-All commands run from `.infrastructure/`. The CI pipeline uses `yarn`; locally either `yarn` or `npm` works.
+All commands run from `.infrastructure/`.
+
+**Package manager**: This project uses **yarn** exclusively. The lockfile is `yarn.lock`. Never use `npm install`, `npm update`, or other npm commands that create `package-lock.json`, as having multiple lockfiles causes CDK bundling to fail. Use `npx` for running CDK CLI commands (it won't create lockfiles).
 
 ```bash
+yarn install   # Install dependencies
 yarn build     # Compile TypeScript
 yarn watch     # Watch mode
 yarn format    # Format with Prettier
