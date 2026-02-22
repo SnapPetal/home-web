@@ -41,8 +41,6 @@ export class NextcloudMonitoringStack extends Stack {
         INSTANCE_NAME: instanceName,
         SNS_TOPIC_ARN: this.alertTopic.topicArn,
         REGION: "us-east-1",
-        KUMA_STATUS_URL:
-          "https://status.thonbecker.biz/api/status-page/heartbeat/nextcloud",
       },
     });
 

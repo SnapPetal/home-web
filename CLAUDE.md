@@ -37,9 +37,12 @@ The project is a multi-stack AWS CDK app. The entry point is `.infrastructure/bi
 
 **IamStack → S3VectorsStack**: `S3VectorsStack` receives the `IamStack` role and user as constructor props and attaches a managed policy granting full `s3vectors:*` access to the `thonbecker-vectors` vector bucket.
 
+**NextcloudMonitoringStack → NetdataStack**: `NextcloudMonitoringStack` creates an SNS topic and exposes it as `alertTopic`. `NetdataStack` receives this topic as a constructor prop and grants the `netdata-sns-user` publish permissions, enabling Netdata health alerts to use the same notification channel as Lambda auto-recovery alerts.
+
 ### Independent stacks
 
-- **NextcloudMonitoringStack**: Deploys a Node.js 22.x Lambda (`.infrastructure/functions/nextcloud-monitor/index.ts`) bundled via `aws-lambda-nodejs` (esbuild) on a 5-minute EventBridge schedule. It checks Lightsail instance health metrics and Uptime Kuma status, performs auto-recovery (stop/restart), and sends SNS alerts.
+- **NextcloudMonitoringStack**: Deploys a Node.js 22.x Lambda (`.infrastructure/functions/nextcloud-monitor/index.ts`) bundled via `aws-lambda-nodejs` (esbuild) on a 5-minute EventBridge schedule. It checks Lightsail instance health metrics, performs auto-recovery (stop/restart) when AWS health checks fail, and sends SNS alerts. Creates an SNS topic (`NextcloudRecoveryTopic`) subscribed to `thon.becker@gmail.com`.
+- **NetdataStack**: IAM user (`netdata-sns-user`) with SNS publish permissions for Netdata monitoring service running on Lightsail. Shares the `NextcloudRecoveryTopic` from NextcloudMonitoringStack. Credentials stored in Secrets Manager as `netdata-user-secret-key` for use in Netdata's `health_alarm_notify.conf`.
 - **EnteStack**: S3 bucket and IAM user for Ente Photos self-hosted service, with CORS and versioning configured.
 - **DbBackupStack**: S3 bucket (`nextcloud-db-backups-thonbecker`) with 7-day object expiration for MariaDB/PostgreSQL backups, plus a dedicated IAM user (`nextcloud-db-backup-user`) for the Lightsail server's `backup-to-s3.sh` script.
 
