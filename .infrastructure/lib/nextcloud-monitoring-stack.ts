@@ -10,16 +10,20 @@ import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as path from "path";
 
 export class NextcloudMonitoringStack extends Stack {
+  public readonly alertTopic: sns.Topic;
+
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
     const instanceName = "nextcloud-prod";
     const alertEmail = "thon.becker@gmail.com";
 
-    const topic = new sns.Topic(this, "NextcloudRecoveryTopic", {
+    this.alertTopic = new sns.Topic(this, "NextcloudRecoveryTopic", {
       displayName: "Nextcloud Auto-Recovery Notifications",
     });
-    topic.addSubscription(new subscriptions.EmailSubscription(alertEmail));
+    this.alertTopic.addSubscription(
+      new subscriptions.EmailSubscription(alertEmail),
+    );
 
     const monitorFn = new nodejs.NodejsFunction(this, "NextcloudMonitorFn", {
       entry: path.join(
@@ -35,7 +39,7 @@ export class NextcloudMonitoringStack extends Stack {
       memorySize: 128,
       environment: {
         INSTANCE_NAME: instanceName,
-        SNS_TOPIC_ARN: topic.topicArn,
+        SNS_TOPIC_ARN: this.alertTopic.topicArn,
         REGION: "us-east-1",
         KUMA_STATUS_URL:
           "https://status.thonbecker.biz/api/status-page/heartbeat/nextcloud",
@@ -54,7 +58,7 @@ export class NextcloudMonitoringStack extends Stack {
       }),
     );
 
-    topic.grantPublish(monitorFn);
+    this.alertTopic.grantPublish(monitorFn);
 
     new events.Rule(this, "NextcloudMonitorSchedule", {
       schedule: events.Schedule.rate(Duration.minutes(5)),

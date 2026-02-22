@@ -6,6 +6,7 @@ import { NextcloudMonitoringStack } from "../lib/nextcloud-monitoring-stack";
 import { EnteStack } from "../lib/ente-stack";
 import { DbBackupStack } from "../lib/db-backup-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
+import { NetdataStack } from "../lib/netdata-stack";
 
 const app = new cdk.App();
 
@@ -21,7 +22,16 @@ const iamStack = new IamStack(app, "iam-stack", {
   processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
 });
 
-new NextcloudMonitoringStack(app, "nextcloud-monitoring-stack", { env });
+const monitoringStack = new NextcloudMonitoringStack(
+  app,
+  "nextcloud-monitoring-stack",
+  { env },
+);
+
+new NetdataStack(app, "netdata-stack", {
+  env,
+  snsTopic: monitoringStack.alertTopic,
+});
 
 new EnteStack(app, "ente-stack", { env });
 
