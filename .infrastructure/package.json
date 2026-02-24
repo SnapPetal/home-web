@@ -12,7 +12,7 @@
     "format": "prettier . --write"
   },
   "devDependencies": {
-    "@aws-sdk/client-lightsail": "^3.993.0",
+    "@aws-sdk/client-lightsail": "^3.996.0",
     "@aws-sdk/client-sns": "^3.993.0",
     "@types/node": "25.3.0",
     "aws-cdk": "2.1106.1",
