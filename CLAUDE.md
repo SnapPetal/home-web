@@ -57,15 +57,15 @@ The project is a multi-stack AWS CDK app. The entry point is `.infrastructure/bi
 
 ### Stack dependencies
 
-**CdnWebStack → IamStack**: `CdnWebStack` creates an S3 bucket for processed media and a CloudFront distribution at `cdn.thonbecker.com`. It exports the bucket ARN, which `IamStack` imports to scope IAM permissions for Bedrock/Polly/S3 access. `IamStack` exposes `role` (BedrockPollyS3Role) and `user` (bedrock-polly-s3-user) as public properties.
+**CdnWebStack → IamStack**: `CdnWebStack` creates an S3 bucket for processed media and a CloudFront distribution at `cdn.thonbecker.com`. It exports the bucket ARN, which `IamStack` imports to scope IAM permissions for Bedrock/Polly/S3 access. `IamStack` exposes `user` (homeweb-services-user) as a public property. This IAM user provides long-lived credentials for the personal website to access AWS services.
 
-**IamStack → S3VectorsStack**: `S3VectorsStack` receives the `IamStack` role and user as constructor props and attaches a managed policy granting full `s3vectors:*` access to the `thonbecker-vectors` vector bucket.
+**IamStack → S3VectorsStack**: `S3VectorsStack` receives the `IamStack` user as a constructor prop and attaches a managed policy granting full `s3vectors:*` access to the `thonbecker-vectors` vector bucket.
 
 **NextcloudMonitoringStack → NetdataStack**: `NextcloudMonitoringStack` creates an SNS topic and exposes it as `alertTopic`. `NetdataStack` receives this topic as a constructor prop and grants the `netdata-sns-user` publish permissions, enabling Netdata health alerts to use the same notification channel as Lambda auto-recovery alerts.
 
 ### Independent stacks
 
-- **NextcloudMonitoringStack**: Deploys a Node.js 22.x Lambda (`.infrastructure/functions/nextcloud-monitor/index.ts`) bundled via `aws-lambda-nodejs` (esbuild) on a 5-minute EventBridge schedule. It checks Lightsail instance health metrics, performs auto-recovery (stop/restart) when AWS health checks fail, and sends SNS alerts. Creates an SNS topic (`NextcloudRecoveryTopic`) subscribed to `thon.becker@gmail.com`.
+- **NextcloudMonitoringStack**: Deploys a Node.js 22.x Lambda (`.infrastructure/functions/nextcloud-monitor/index.ts`) bundled via `aws-lambda-nodejs` (esbuild) on a 5-minute EventBridge schedule. It checks Lightsail instance health metrics, performs auto-recovery (stop/restart) when AWS health checks fail, and sends SNS alerts. The Lambda uses scoped IAM permissions targeting the specific Lightsail instance ARN (not wildcards). Creates an SNS topic (`NextcloudRecoveryTopic`) subscribed to `thon.becker@gmail.com`.
 - **NetdataStack**: IAM user (`netdata-sns-user`) with SNS publish permissions for Netdata monitoring service running on Lightsail. Shares the `NextcloudRecoveryTopic` from NextcloudMonitoringStack. Credentials stored in Secrets Manager as `netdata-user-secret-key` for use in Netdata's `health_alarm_notify.conf`.
 - **EnteStack**: S3 bucket and IAM user for Ente Photos self-hosted service, with CORS and versioning configured.
 - **DbBackupStack**: S3 bucket (`nextcloud-db-backups-thonbecker`) with 7-day object expiration for MariaDB/PostgreSQL backups, plus a dedicated IAM user (`nextcloud-db-backup-user`) for the Lightsail server's `backup-to-s3.sh` script.
@@ -74,4 +74,4 @@ The project is a multi-stack AWS CDK app. The entry point is `.infrastructure/bi
 
 **Cross-stack references**: Stacks pass data via CDK stack outputs/imports (not SSM or hardcoded values). When adding a new stack that needs resources from an existing stack, follow the `CdnWebStack` → `IamStack` pattern of exporting from the producing stack and accepting as a constructor prop in the consuming stack.
 
-**IAM access keys**: Each service stack that needs S3 access creates an IAM user, generates a `CfnAccessKey`, and stores the secret access key in AWS Secrets Manager (e.g., `bedrock-polly-s3-user-secret-key`, `nextcloud-db-backup-user-secret-key`, `ente-s3-user-secret-key`). Access key IDs are emitted as `CfnOutput`.
+**IAM access keys**: Each service stack that needs S3 access creates an IAM user, generates a `CfnAccessKey`, and stores the secret access key in AWS Secrets Manager (e.g., `homeweb-services-user-secret-key`, `netdata-user-secret-key`, `nextcloud-db-backup-user-secret-key`, `ente-s3-user-secret-key`). Access key IDs are emitted as `CfnOutput`. IAM users are preferred over roles for external services running on Lightsail or elsewhere that need long-lived credentials. AWS services (like Lambda) use IAM roles with temporary credentials instead.
