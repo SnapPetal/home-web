@@ -4,16 +4,14 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3vectors from "aws-cdk-lib/aws-s3vectors";
 
 interface S3VectorsStackProps extends StackProps {
-  /** Personal IAM role to grant s3vectors access (BedrockPollyS3Role) */
-  role: iam.IRole;
-  /** Personal IAM user to grant s3vectors access (bedrock-polly-s3-user) */
+  /** Personal IAM user to grant s3vectors access (homeweb-services-user) */
   user: iam.IUser;
 }
 
 /**
  * Amazon S3 Vectors bucket for storing and querying vector embeddings.
  *
- * Grants the personal IAM role and user full s3vectors access so they can
+ * Grants the personal IAM user full s3vectors access so they can
  * create indexes, put/get/query/delete vectors, and manage the bucket.
  *
  * Encryption defaults to AES-256 (SSE-S3) at the bucket level.
@@ -67,7 +65,6 @@ export class S3VectorsStack extends Stack {
       ],
     });
 
-    vectorsPolicy.attachToRole(props.role);
     vectorsPolicy.attachToUser(props.user);
 
     new CfnOutput(this, "VectorBucketArn", {

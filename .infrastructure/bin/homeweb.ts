@@ -45,6 +45,5 @@ new DbBackupStack(app, "db-backup-stack", { env });
 
 new S3VectorsStack(app, "s3-vectors-stack", {
   env,
-  role: iamStack.role,
   user: iamStack.user,
 });

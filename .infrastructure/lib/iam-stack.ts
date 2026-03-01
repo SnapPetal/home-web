@@ -8,14 +8,13 @@ interface IamStackProps extends StackProps {
 }
 
 export class IamStack extends Stack {
-  public readonly role: iam.Role;
   public readonly user: iam.User;
 
   constructor(scope: Construct, id: string, props: IamStackProps) {
     super(scope, id, props);
 
-    // Single managed policy shared by both the role and the user
-    const policy = new iam.ManagedPolicy(this, "BedrockPollyS3Policy", {
+    // Managed policy for website service integrations
+    const policy = new iam.ManagedPolicy(this, "HomeWebServicesPolicy", {
       statements: [
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -48,16 +47,9 @@ export class IamStack extends Stack {
       ],
     });
 
-    // Create IAM Role
-    this.role = new iam.Role(this, "BedrockPollyS3Role", {
-      assumedBy: new iam.AccountPrincipal(this.account),
-      description: "Role for Bedrock, Polly, and S3 access",
-      managedPolicies: [policy],
-    });
-
-    // Create IAM User
-    this.user = new iam.User(this, "BedrockPollyS3User", {
-      userName: "bedrock-polly-s3-user",
+    // Create IAM User for website service integrations
+    this.user = new iam.User(this, "HomeWebServicesUser", {
+      userName: "homeweb-services-user",
       managedPolicies: [policy],
     });
 
@@ -66,12 +58,7 @@ export class IamStack extends Stack {
       userName: this.user.userName,
     });
 
-    // Output the role ARN, user ARN, and access credentials
-    new CfnOutput(this, "RoleArn", {
-      value: this.role.roleArn,
-      description: "ARN of the IAM role",
-    });
-
+    // Output user ARN and access credentials
     new CfnOutput(this, "UserArn", {
       value: this.user.userArn,
       description: "ARN of the IAM user",
@@ -83,7 +70,7 @@ export class IamStack extends Stack {
     });
 
     new secretsmanager.Secret(this, "UserSecretAccessKey", {
-      secretName: "bedrock-polly-s3-user-secret-key",
+      secretName: "homeweb-services-user-secret-key",
       secretStringValue: SecretValue.resourceAttribute(
         accessKey.attrSecretAccessKey,
       ),

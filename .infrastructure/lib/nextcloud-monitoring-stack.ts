@@ -43,6 +43,8 @@ export class NextcloudMonitoringStack extends Stack {
       },
     });
 
+    const instanceArn = `arn:aws:lightsail:${CONFIG.region}:${this.account}:Instance/${CONFIG.lightsailInstanceName}`;
+
     monitorFn.addToRolePolicy(
       new iam.PolicyStatement({
         actions: [
@@ -51,7 +53,7 @@ export class NextcloudMonitoringStack extends Stack {
           "lightsail:StartInstance",
           "lightsail:GetInstanceState",
         ],
-        resources: ["*"],
+        resources: [instanceArn],
       }),
     );
 
