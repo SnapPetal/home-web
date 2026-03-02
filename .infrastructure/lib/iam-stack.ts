@@ -14,7 +14,7 @@ export class IamStack extends Stack {
     super(scope, id, props);
 
     // Managed policy for website service integrations
-    const policy = new iam.ManagedPolicy(this, "HomeWebServicesPolicy", {
+    const policy = new iam.ManagedPolicy(this, "BedrockPollyS3Policy", {
       statements: [
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -48,7 +48,7 @@ export class IamStack extends Stack {
     });
 
     // Create IAM User for website service integrations
-    this.user = new iam.User(this, "HomeWebServicesUser", {
+    this.user = new iam.User(this, "BedrockPollyS3User", {
       userName: "homeweb-services-user",
       managedPolicies: [policy],
     });
