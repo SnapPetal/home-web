@@ -1,4 +1,10 @@
-import { Stack, StackProps, CfnOutput, SecretValue, RemovalPolicy } from "aws-cdk-lib";
+import {
+  Stack,
+  StackProps,
+  CfnOutput,
+  SecretValue,
+  RemovalPolicy,
+} from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
@@ -51,10 +57,7 @@ export class EnteStack extends Stack {
     user.addToPolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          "s3:AbortMultipartUpload",
-          "s3:ListMultipartUploadParts",
-        ],
+        actions: ["s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
         resources: [`${bucket.bucketArn}/*`],
       }),
     );

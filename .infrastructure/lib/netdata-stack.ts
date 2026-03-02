@@ -1,9 +1,4 @@
-import {
-  SecretValue,
-  Stack,
-  StackProps,
-  CfnOutput,
-} from "aws-cdk-lib";
+import { SecretValue, Stack, StackProps, CfnOutput } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
