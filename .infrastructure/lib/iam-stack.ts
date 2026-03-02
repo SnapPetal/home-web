@@ -9,7 +9,6 @@ interface IamStackProps extends StackProps {
 
 export class IamStack extends Stack {
   public readonly user: iam.User;
-  public readonly role: iam.Role; // Temporary: will remove in stage 2
 
   constructor(scope: Construct, id: string, props: IamStackProps) {
     super(scope, id, props);
@@ -48,14 +47,6 @@ export class IamStack extends Stack {
       ],
     });
 
-    // Temporary: Keep role to avoid CloudFormation export deletion
-    // Will be removed in stage 2 after S3VectorsStack no longer imports it
-    this.role = new iam.Role(this, "BedrockPollyS3Role", {
-      assumedBy: new iam.AccountPrincipal(this.account),
-      description: "Temporary - will be removed after S3VectorsStack update",
-      managedPolicies: [policy],
-    });
-
     // Create IAM User for website service integrations
     this.user = new iam.User(this, "BedrockPollyS3User", {
       userName: "homeweb-services-user",
@@ -65,12 +56,6 @@ export class IamStack extends Stack {
     // Create access key for the user
     const accessKey = new iam.CfnAccessKey(this, "UserAccessKey", {
       userName: this.user.userName,
-    });
-
-    // Output role ARN (temporary - keeping export for Stage 1)
-    new CfnOutput(this, "RoleArn", {
-      value: this.role.roleArn,
-      description: "ARN of the IAM role (will be removed in Stage 2)",
     });
 
     // Output user ARN and access credentials

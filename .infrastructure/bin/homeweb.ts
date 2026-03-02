@@ -43,7 +43,6 @@ new EnteStack(app, "ente-stack", { env });
 
 new DbBackupStack(app, "db-backup-stack", { env });
 
-// Stage 1: Don't pass role to remove CloudFormation import dependency
 new S3VectorsStack(app, "s3-vectors-stack", {
   env,
   user: iamStack.user,
