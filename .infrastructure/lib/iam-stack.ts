@@ -9,6 +9,7 @@ interface IamStackProps extends StackProps {
 
 export class IamStack extends Stack {
   public readonly user: iam.User;
+  public readonly role: iam.Role; // Temporary: will remove in stage 2
 
   constructor(scope: Construct, id: string, props: IamStackProps) {
     super(scope, id, props);
@@ -45,6 +46,14 @@ export class IamStack extends Stack {
           resources: [props.processedMediaBucketArn],
         }),
       ],
+    });
+
+    // Temporary: Keep role to avoid CloudFormation export deletion
+    // Will be removed in stage 2 after S3VectorsStack no longer imports it
+    this.role = new iam.Role(this, "BedrockPollyS3Role", {
+      assumedBy: new iam.AccountPrincipal(this.account),
+      description: "Temporary - will be removed after S3VectorsStack update",
+      managedPolicies: [policy],
     });
 
     // Create IAM User for website service integrations
