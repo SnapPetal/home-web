@@ -20,9 +20,12 @@ jobs:
           aws-region: 'us-east-1'
       - name: Deploy cdk
         working-directory: .infrastructure
-        run: | 
+        run: |
           yarn
           yarn cdk bootstrap aws://664759038511/us-east-1
           yarn cdk synth
+          # Deploy s3-vectors-stack first to remove role import before iam-stack updates
+          yarn cdk deploy s3-vectors-stack --require-approval never
+          # Then deploy all remaining stacks
           yarn cdk deploy --all --require-approval never
           
