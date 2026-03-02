@@ -4,6 +4,8 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3vectors from "aws-cdk-lib/aws-s3vectors";
 
 interface S3VectorsStackProps extends StackProps {
+  /** Personal IAM role (deprecated, no longer used) */
+  role?: iam.IRole;
   /** Personal IAM user to grant s3vectors access (homeweb-services-user) */
   user: iam.IUser;
 }
@@ -13,6 +15,8 @@ interface S3VectorsStackProps extends StackProps {
  *
  * Grants the personal IAM user full s3vectors access so they can
  * create indexes, put/get/query/delete vectors, and manage the bucket.
+ *
+ * The role prop is deprecated and no longer used (will be removed in stage 2).
  *
  * Encryption defaults to AES-256 (SSE-S3) at the bucket level.
  * RemovalPolicy is RETAIN — the bucket must be emptied before it can be
@@ -65,6 +69,7 @@ export class S3VectorsStack extends Stack {
       ],
     });
 
+    // Only attach to user (role is deprecated and not passed anymore)
     vectorsPolicy.attachToUser(props.user);
 
     new CfnOutput(this, "VectorBucketArn", {
