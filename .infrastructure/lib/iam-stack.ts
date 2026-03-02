@@ -67,6 +67,12 @@ export class IamStack extends Stack {
       userName: this.user.userName,
     });
 
+    // Output role ARN (temporary - keeping export for Stage 1)
+    new CfnOutput(this, "RoleArn", {
+      value: this.role.roleArn,
+      description: "ARN of the IAM role (will be removed in Stage 2)",
+    });
+
     // Output user ARN and access credentials
     new CfnOutput(this, "UserArn", {
       value: this.user.userArn,
