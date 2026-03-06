@@ -7,6 +7,7 @@ import { EnteStack } from "../lib/ente-stack";
 import { DbBackupStack } from "../lib/db-backup-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { NetdataStack } from "../lib/netdata-stack";
+import { CognitoStack } from "../lib/cognito-stack";
 import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
@@ -47,3 +48,5 @@ new S3VectorsStack(app, "s3-vectors-stack", {
   env,
   user: iamStack.user,
 });
+
+new CognitoStack(app, "cognito-stack", { env });
