@@ -55,10 +55,7 @@ export class CognitoStack extends Stack {
             "https://thonbecker.biz/callback",
             "http://localhost:8080/callback",
           ],
-          logoutUrls: [
-            "https://thonbecker.biz",
-            "http://localhost:8080",
-          ],
+          logoutUrls: ["https://thonbecker.biz", "http://localhost:8080"],
         },
         generateSecret: false,
       },

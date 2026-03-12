@@ -2,6 +2,7 @@ import { Stack, StackProps, CfnOutput, SecretValue } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import * as ses from "aws-cdk-lib/aws-ses";
 
 interface IamStackProps extends StackProps {
   processedMediaBucketArn: string;
@@ -44,6 +45,11 @@ export class IamStack extends Stack {
           actions: ["s3:ListBucket"],
           resources: [props.processedMediaBucketArn],
         }),
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: ["ses:SendEmail", "ses:SendRawEmail"],
+          resources: ["*"],
+        }),
       ],
     });
 
@@ -74,6 +80,16 @@ export class IamStack extends Stack {
       secretStringValue: SecretValue.resourceAttribute(
         accessKey.attrSecretAccessKey,
       ),
+    });
+
+    // Create SES email identity for verified sender
+    const emailIdentity = new ses.EmailIdentity(this, "SenderEmailIdentity", {
+      identity: ses.Identity.email("thon.becker@gmail.com"),
+    });
+
+    new CfnOutput(this, "SESEmailIdentity", {
+      value: emailIdentity.emailIdentityName,
+      description: "SES verified email identity",
     });
   }
 }
