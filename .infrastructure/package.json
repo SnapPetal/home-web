@@ -12,11 +12,11 @@
     "format": "prettier . --write"
   },
   "devDependencies": {
-    "@aws-sdk/client-lightsail": "^3.1007.0",
-    "@aws-sdk/client-sns": "^3.1007.0",
-    "@types/node": "25.4.0",
+    "@aws-sdk/client-lightsail": "^3.1010.0",
+    "@aws-sdk/client-sns": "^3.1010.0",
+    "@types/node": "25.5.0",
     "aws-cdk": "2.1111.0",
-    "esbuild": "^0.27.3",
+    "esbuild": "^0.27.4",
     "prettier": "3.8.1",
     "ts-node": "^10.9.2",
     "typescript": "5.9.3"
