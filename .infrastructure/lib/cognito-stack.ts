@@ -57,7 +57,7 @@ export class CognitoStack extends Stack {
           ],
           logoutUrls: ["https://thonbecker.biz/", "http://localhost:8080/"],
         },
-        generateSecret: false,
+        generateSecret: true,
       },
     );
 
