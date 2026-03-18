@@ -111,10 +111,10 @@
     "@smithy/util-utf8" "^4.2.2"
     tslib "^2.6.2"
 
-"@aws-sdk/client-sns@^3.1010.0":
-  version "3.1010.0"
-  resolved "https://registry.yarnpkg.com/@aws-sdk/client-sns/-/client-sns-3.1010.0.tgz#72b3136d6780818f51f84015318dd28d2c577c8c"
-  integrity sha512-kkiHnPG3NO7Wd3X2iRAZlZvwXdhduS1r9IQIeGRVBfI6Ei5n9D3dVYcMbF4eFBrRYguIux0SrkPO9Vbgukk8nw==
+"@aws-sdk/client-sns@^3.1011.0":
+  version "3.1011.0"
+  resolved "https://registry.yarnpkg.com/@aws-sdk/client-sns/-/client-sns-3.1011.0.tgz#cc8383bdc8b28b25ff80ab87a821a9e39fe50e0b"
+  integrity sha512-av0AZRlJAflhro+51oZV1bTIBU4buiLZth8FdkRM0UCVV7gz66DE46wN/46FZjHbKx+QpWX9BuEeWYWvE5+zdQ==
   dependencies:
     "@aws-crypto/sha256-browser" "5.2.0"
     "@aws-crypto/sha256-js" "5.2.0"
