@@ -69,6 +69,7 @@ The project is a multi-stack AWS CDK app. The entry point is `.infrastructure/bi
 - **NetdataStack**: IAM user (`netdata-sns-user`) with SNS publish permissions for Netdata monitoring service running on Lightsail. Shares the `NextcloudRecoveryTopic` from NextcloudMonitoringStack. Credentials stored in Secrets Manager as `netdata-user-secret-key` for use in Netdata's `health_alarm_notify.conf`.
 - **EnteStack**: S3 bucket and IAM user for Ente Photos self-hosted service, with CORS and versioning configured.
 - **DbBackupStack**: S3 bucket (`nextcloud-db-backups-thonbecker`) with 7-day object expiration for MariaDB/PostgreSQL backups, plus a dedicated IAM user (`nextcloud-db-backup-user`) for the Lightsail server's `backup-to-s3.sh` script.
+- **CognitoStack**: Cognito User Pool (`thonbecker-biz-users`) for OAuth authentication on `thonbecker.biz`. Configured with email sign-in, authorization code grant flow, and a hosted UI at domain prefix `thonbecker-biz`. The app client (`thonbecker-biz-client`) has a generated secret for Spring Security confidential client authentication. Callback URLs support both production (`thonbecker.biz`) and local dev (`localhost:8080`).
 
 ### Patterns
 
