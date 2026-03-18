@@ -52,10 +52,10 @@ export class CognitoStack extends Stack {
             cognito.OAuthScope.PROFILE,
           ],
           callbackUrls: [
-            "https://thonbecker.biz/callback",
-            "http://localhost:8080/callback",
+            "https://thonbecker.biz/login/oauth2/code/cognito",
+            "http://localhost:8080/login/oauth2/code/cognito",
           ],
-          logoutUrls: ["https://thonbecker.biz", "http://localhost:8080"],
+          logoutUrls: ["https://thonbecker.biz/", "http://localhost:8080/"],
         },
         generateSecret: false,
       },
