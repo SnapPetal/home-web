@@ -19,5 +19,5 @@ export const CONFIG = {
   cdnDomain: "cdn.thonbecker.com",
 
   /** Lightsail instance name for monitoring */
-  lightsailInstanceName: "nextcloud-prod",
+  lightsailInstanceName: "selfhosted-stack",
 } as const;
