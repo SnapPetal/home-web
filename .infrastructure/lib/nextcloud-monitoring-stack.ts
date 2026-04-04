@@ -47,8 +47,14 @@ export class NextcloudMonitoringStack extends Stack {
 
     monitorFn.addToRolePolicy(
       new iam.PolicyStatement({
+        actions: ["lightsail:GetInstanceMetricData"],
+        resources: ["*"],
+      }),
+    );
+
+    monitorFn.addToRolePolicy(
+      new iam.PolicyStatement({
         actions: [
-          "lightsail:GetInstanceMetricData",
           "lightsail:StopInstance",
           "lightsail:StartInstance",
           "lightsail:GetInstanceState",
