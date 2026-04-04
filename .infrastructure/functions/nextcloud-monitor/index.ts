@@ -41,14 +41,14 @@ async function waitForState(
 
 export async function handler(): Promise<void> {
   const now = new Date();
-  const fiveMinAgo = new Date(now.getTime() - 5 * 60 * 1000);
+  const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
 
   const metricResp = await lightsail.send(
     new GetInstanceMetricDataCommand({
       instanceName: INSTANCE_NAME,
       metricName: MetricName.StatusCheckFailed,
       period: 300,
-      startTime: fiveMinAgo,
+      startTime: oneHourAgo,
       endTime: now,
       unit: MetricUnit.Count,
       statistics: [MetricStatistic.Sum],

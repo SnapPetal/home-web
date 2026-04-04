@@ -60,7 +60,7 @@ export class NextcloudMonitoringStack extends Stack {
     this.alertTopic.grantPublish(monitorFn);
 
     new events.Rule(this, "NextcloudMonitorSchedule", {
-      schedule: events.Schedule.rate(Duration.minutes(5)),
+      schedule: events.Schedule.rate(Duration.hours(1)),
       targets: [new targets.LambdaFunction(monitorFn)],
     });
   }
