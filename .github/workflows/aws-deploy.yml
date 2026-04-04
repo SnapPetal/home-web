@@ -21,7 +21,7 @@ jobs:
       - name: Deploy cdk
         working-directory: .infrastructure
         run: |
-          yarn
+          yarn install --frozen-lockfile
           yarn cdk bootstrap aws://664759038511/us-east-1
           yarn cdk synth
           yarn cdk deploy --all --require-approval never
