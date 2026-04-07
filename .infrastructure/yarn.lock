@@ -66,10 +66,10 @@
     "@smithy/util-utf8" "^2.0.0"
     tslib "^2.6.2"
 
-"@aws-sdk/client-lightsail@^3.1024.0":
-  version "3.1024.0"
-  resolved "https://registry.yarnpkg.com/@aws-sdk/client-lightsail/-/client-lightsail-3.1024.0.tgz#7b26b7faa8f93ff1219e5e15bd71d947dfa21c7e"
-  integrity sha512-EF5jI0N+fLPNmCBYU0nCGd0u6IhPLnzhwtVZKcYrNp4dop40AyZsjvDS6Zhwq3w7Uf6g6NZ4S31HbpKPh+xBgA==
+"@aws-sdk/client-lightsail@^3.1025.0":
+  version "3.1025.0"
+  resolved "https://registry.yarnpkg.com/@aws-sdk/client-lightsail/-/client-lightsail-3.1025.0.tgz#c67dc74ee1bb008ce76d4f2d08c3c49ee106eaee"
+  integrity sha512-P24mlDz8QsZ5qKPVGqxmyn/7q8ehm9utoJikD+YOkfjdsd64dXhU76uyZ8UItQGVSHnYKn0d4apEMluZPuabzQ==
   dependencies:
     "@aws-crypto/sha256-browser" "5.2.0"
     "@aws-crypto/sha256-js" "5.2.0"
