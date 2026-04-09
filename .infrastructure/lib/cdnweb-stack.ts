@@ -36,6 +36,19 @@ export class CdnWebStack extends Stack {
       autoDeleteObjects: true,
       objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      cors: [
+        {
+          allowedOrigins: [
+            "https://thonbecker.biz",
+            "https://www.thonbecker.biz",
+            "http://localhost:8080",
+          ],
+          allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET, s3.HttpMethods.HEAD],
+          allowedHeaders: ["*"],
+          exposedHeaders: ["ETag"],
+          maxAge: 3600,
+        },
+      ],
       lifecycleRules: [
         {
           prefix: "dadjokes/",
