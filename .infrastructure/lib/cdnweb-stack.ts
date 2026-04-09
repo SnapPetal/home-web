@@ -42,6 +42,16 @@ export class CdnWebStack extends Stack {
           abortIncompleteMultipartUploadAfter: Duration.days(7),
           expiration: Duration.days(30),
         },
+        {
+          prefix: "skatetricks/input/",
+          abortIncompleteMultipartUploadAfter: Duration.days(1),
+          expiration: Duration.days(1),
+        },
+        {
+          prefix: "skatetricks/output/",
+          abortIncompleteMultipartUploadAfter: Duration.days(7),
+          expiration: Duration.days(30),
+        },
       ],
     });
 
@@ -76,6 +86,12 @@ export class CdnWebStack extends Stack {
       value: this.processedMediaBucket.bucketArn,
       description: "ARN of the processed media bucket",
       exportName: "ProcessedMediaBucketArn",
+    });
+
+    new CfnOutput(this, "ProcessedMediaBucketName", {
+      value: this.processedMediaBucket.bucketName,
+      description: "Name of the processed media bucket",
+      exportName: "ProcessedMediaBucketName",
     });
   }
 }

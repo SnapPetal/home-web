@@ -10,9 +10,42 @@ interface IamStackProps extends StackProps {
 
 export class IamStack extends Stack {
   public readonly user: iam.User;
+  public readonly mediaConvertRole: iam.Role;
 
   constructor(scope: Construct, id: string, props: IamStackProps) {
     super(scope, id, props);
+
+    this.mediaConvertRole = new iam.Role(this, "SkateTricksMediaConvertRole", {
+      roleName: "homeweb-skatetricks-mediaconvert-role",
+      assumedBy: new iam.ServicePrincipal("mediaconvert.amazonaws.com"),
+      description: "MediaConvert execution role for PersonalWeb Skatetricks transcoding",
+      inlinePolicies: {
+        SkateTricksMediaAccess: new iam.PolicyDocument({
+          statements: [
+            new iam.PolicyStatement({
+              effect: iam.Effect.ALLOW,
+              actions: ["s3:GetObject", "s3:GetObjectVersion"],
+              resources: [`${props.processedMediaBucketArn}/skatetricks/input/*`],
+            }),
+            new iam.PolicyStatement({
+              effect: iam.Effect.ALLOW,
+              actions: ["s3:PutObject"],
+              resources: [`${props.processedMediaBucketArn}/skatetricks/output/*`],
+            }),
+            new iam.PolicyStatement({
+              effect: iam.Effect.ALLOW,
+              actions: ["s3:ListBucket"],
+              resources: [props.processedMediaBucketArn],
+              conditions: {
+                StringLike: {
+                  "s3:prefix": ["skatetricks/input/*", "skatetricks/output/*"],
+                },
+              },
+            }),
+          ],
+        }),
+      },
+    });
 
     // Managed policy for website service integrations
     const policy = new iam.ManagedPolicy(this, "BedrockPollyS3Policy", {
@@ -37,13 +70,27 @@ export class IamStack extends Stack {
         }),
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
-          actions: ["s3:PutObject", "s3:GetObject"],
+          actions: ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
           resources: [`${props.processedMediaBucketArn}/*`],
         }),
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
           actions: ["s3:ListBucket"],
           resources: [props.processedMediaBucketArn],
+        }),
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: [
+            "mediaconvert:DescribeEndpoints",
+            "mediaconvert:CreateJob",
+            "mediaconvert:GetJob",
+          ],
+          resources: ["*"],
+        }),
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: ["iam:PassRole"],
+          resources: [this.mediaConvertRole.roleArn],
         }),
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -90,6 +137,11 @@ export class IamStack extends Stack {
     new CfnOutput(this, "SESEmailIdentity", {
       value: emailIdentity.emailIdentityName,
       description: "SES verified email identity",
+    });
+
+    new CfnOutput(this, "MediaConvertRoleArn", {
+      value: this.mediaConvertRole.roleArn,
+      description: "MediaConvert execution role ARN for Skatetricks transcoding",
     });
   }
 }
