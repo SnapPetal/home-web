@@ -1,15 +1,14 @@
-# Welcome to your CDK TypeScript project
+# HomeWeb CDK
 
-You should explore the contents of this project. It demonstrates a CDK app with an instance of a stack (`InfrastructureStack`)
-which contains an Amazon SQS queue that is subscribed to an Amazon SNS topic.
+AWS CDK app for HomeWeb infrastructure. Stack definitions live in `lib/` and the app entry point is `bin/homeweb.ts`.
 
 The `cdk.json` file tells the CDK Toolkit how to execute your app.
 
 ## Useful commands
 
-- `npm run build` compile typescript to js
-- `npm run watch` watch for changes and compile
-- `npm run test` perform the jest unit tests
-- `cdk deploy` deploy this stack to your default AWS account/region
-- `cdk diff` compare deployed stack with current state
-- `cdk synth` emits the synthesized CloudFormation template
+- `yarn build` compile TypeScript to JavaScript
+- `yarn watch` watch for changes and compile
+- `yarn format` format source files
+- `yarn cdk diff` compare deployed stacks with current state
+- `yarn cdk synth` emit synthesized CloudFormation templates
+- `yarn cdk deploy` deploy stacks to the configured AWS account/region

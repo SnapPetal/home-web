@@ -18,19 +18,24 @@ export class IamStack extends Stack {
     this.mediaConvertRole = new iam.Role(this, "SkateTricksMediaConvertRole", {
       roleName: "homeweb-skatetricks-mediaconvert-role",
       assumedBy: new iam.ServicePrincipal("mediaconvert.amazonaws.com"),
-      description: "MediaConvert execution role for PersonalWeb Skatetricks transcoding",
+      description:
+        "MediaConvert execution role for PersonalWeb Skatetricks transcoding",
       inlinePolicies: {
         SkateTricksMediaAccess: new iam.PolicyDocument({
           statements: [
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
               actions: ["s3:GetObject", "s3:GetObjectVersion"],
-              resources: [`${props.processedMediaBucketArn}/skatetricks/input/*`],
+              resources: [
+                `${props.processedMediaBucketArn}/skatetricks/input/*`,
+              ],
             }),
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
               actions: ["s3:PutObject"],
-              resources: [`${props.processedMediaBucketArn}/skatetricks/output/*`],
+              resources: [
+                `${props.processedMediaBucketArn}/skatetricks/output/*`,
+              ],
             }),
             new iam.PolicyStatement({
               effect: iam.Effect.ALLOW,
@@ -47,21 +52,23 @@ export class IamStack extends Stack {
       },
     });
 
-    // Managed policy for website service integrations
-    const policy = new iam.ManagedPolicy(this, "BedrockPollyS3Policy", {
+    const openAiApiKeySecret = new secretsmanager.Secret(
+      this,
+      "PersonalWebOpenAiApiKey",
+      {
+        secretName: "personalweb/openai-api-key",
+        description:
+          "OpenAI API key for the PersonalWeb Spring AI runtime. Update this secret value after deployment.",
+      },
+    );
+
+    // Managed policy for PersonalWeb AWS service integrations.
+    const policy = new iam.ManagedPolicy(this, "PersonalWebServicesPolicy", {
       statements: [
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
-          actions: [
-            "bedrock:InvokeModel",
-            "bedrock:InvokeModelWithResponseStream",
-            "bedrock:ListFoundationModels",
-            "bedrock:GetFoundationModel",
-            "aws-marketplace:Subscribe",
-            "aws-marketplace:Unsubscribe",
-            "aws-marketplace:ViewSubscriptions",
-          ],
-          resources: ["*"],
+          actions: ["secretsmanager:GetSecretValue"],
+          resources: [openAiApiKeySecret.secretArn],
         }),
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -99,12 +106,16 @@ export class IamStack extends Stack {
         }),
       ],
     });
+    const policyResource = policy.node.defaultChild as iam.CfnManagedPolicy;
+    policyResource.overrideLogicalId("BedrockPollyS3Policy1EDF5540");
 
-    // Create IAM User for website service integrations
-    this.user = new iam.User(this, "BedrockPollyS3User", {
+    // Create IAM User for website service integrations.
+    this.user = new iam.User(this, "PersonalWebServicesUser", {
       userName: "homeweb-services-user",
       managedPolicies: [policy],
     });
+    const userResource = this.user.node.defaultChild as iam.CfnUser;
+    userResource.overrideLogicalId("BedrockPollyS3UserEEBCB033");
 
     // Create access key for the user
     const accessKey = new iam.CfnAccessKey(this, "UserAccessKey", {
@@ -141,7 +152,13 @@ export class IamStack extends Stack {
 
     new CfnOutput(this, "MediaConvertRoleArn", {
       value: this.mediaConvertRole.roleArn,
-      description: "MediaConvert execution role ARN for Skatetricks transcoding",
+      description:
+        "MediaConvert execution role ARN for Skatetricks transcoding",
+    });
+
+    new CfnOutput(this, "PersonalWebOpenAiApiKeySecretArn", {
+      value: openAiApiKeySecret.secretArn,
+      description: "Secrets Manager ARN for the PersonalWeb OpenAI API key",
     });
   }
 }
