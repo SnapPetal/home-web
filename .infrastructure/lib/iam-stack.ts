@@ -64,6 +64,7 @@ export class IamStack extends Stack {
 
     // Managed policy for PersonalWeb AWS service integrations.
     const policy = new iam.ManagedPolicy(this, "PersonalWebServicesPolicy", {
+      managedPolicyName: "homeweb-personalweb-services-policy",
       statements: [
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -106,8 +107,6 @@ export class IamStack extends Stack {
         }),
       ],
     });
-    const policyResource = policy.node.defaultChild as iam.CfnManagedPolicy;
-    policyResource.overrideLogicalId("BedrockPollyS3Policy1EDF5540");
 
     // Create IAM User for website service integrations.
     this.user = new iam.User(this, "PersonalWebServicesUser", {
