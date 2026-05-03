@@ -11,8 +11,8 @@ interface S3VectorsStackProps extends StackProps {
 /**
  * Amazon S3 Vectors bucket for storing and querying vector embeddings.
  *
- * Grants the personal IAM user full s3vectors access so they can
- * create indexes, put/get/query/delete vectors, and manage the bucket.
+ * Grants the PersonalWeb service user access to manage the Skatetricks
+ * vector index and read/write/query vectors.
  *
  * Encryption defaults to AES-256 (SSE-S3) at the bucket level.
  * RemovalPolicy is RETAIN — the bucket must be emptied before it can be
@@ -33,11 +33,11 @@ export class S3VectorsStack extends Stack {
 
     const bucketArn = vectorBucket.attrVectorBucketArn;
 
-    // IAM policy granting full s3vectors operations on this bucket
+    // IAM policy granting PersonalWeb vector store operations on this bucket.
     const vectorsPolicy = new iam.ManagedPolicy(this, "VectorsAccessPolicy", {
-      managedPolicyName: "S3VectorsFullAccess-thonbecker-vectors",
+      managedPolicyName: "homeweb-personalweb-s3vectors-policy",
       description:
-        "Full s3vectors access to the thonbecker-vectors bucket and its indexes",
+        "S3 Vectors access for the PersonalWeb Skatetricks vector store",
       statements: [
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
