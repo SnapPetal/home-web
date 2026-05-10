@@ -1,4 +1,4 @@
-import { Duration, Stack, StackProps } from "aws-cdk-lib";
+import { CfnOutput, Duration, Stack, StackProps } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
@@ -17,11 +17,29 @@ export class NextcloudMonitoringStack extends Stack {
     super(scope, id, props);
 
     this.alertTopic = new sns.Topic(this, "NextcloudRecoveryTopic", {
-      displayName: "Nextcloud Auto-Recovery Notifications",
+      displayName: "Operations Alerts",
     });
     this.alertTopic.addSubscription(
       new subscriptions.EmailSubscription(CONFIG.alertEmail),
     );
+    this.alertTopic.addToResourcePolicy(
+      new iam.PolicyStatement({
+        actions: ["sns:Publish"],
+        principals: [new iam.ServicePrincipal("budgets.amazonaws.com")],
+        resources: [this.alertTopic.topicArn],
+        conditions: {
+          StringEquals: {
+            "aws:SourceAccount": this.account,
+          },
+        },
+      }),
+    );
+
+    new CfnOutput(this, "OperationsAlertsTopicArn", {
+      value: this.alertTopic.topicArn,
+      description: "Shared operations alert SNS topic ARN",
+      exportName: "homeweb:OperationsAlertsTopicArn",
+    });
 
     const monitorFn = new nodejs.NodejsFunction(this, "NextcloudMonitorFn", {
       entry: path.join(
