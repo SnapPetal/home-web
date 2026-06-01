@@ -71,7 +71,7 @@ export class IamStack extends Stack {
           },
           StringLike: {
             "token.actions.githubusercontent.com:sub":
-              "repo:thonbecker/HomeWeb:ref:refs/heads/main",
+              "repo:SnapPetal/HomeWeb:ref:refs/heads/main",
           },
         }),
         managedPolicies: [
