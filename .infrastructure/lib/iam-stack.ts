@@ -52,6 +52,34 @@ export class IamStack extends Stack {
       },
     });
 
+    const githubActionsDeployRole = new iam.Role(
+      this,
+      "GitHubActionsDeployRole",
+      {
+        roleName: "GitHubActionsHomeWebDeploy",
+        description:
+          "OIDC role assumed by GitHub Actions for HomeWeb CDK deployments",
+        assumedBy: new iam.OpenIdConnectPrincipal(
+          iam.OpenIdConnectProvider.fromOpenIdConnectProviderArn(
+            this,
+            "GitHubOidcProvider",
+            `arn:aws:iam::${Stack.of(this).account}:oidc-provider/token.actions.githubusercontent.com`,
+          ),
+        ).withConditions({
+          StringEquals: {
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          },
+          StringLike: {
+            "token.actions.githubusercontent.com:sub":
+              "repo:thonbecker/HomeWeb:ref:refs/heads/main",
+          },
+        }),
+        managedPolicies: [
+          iam.ManagedPolicy.fromAwsManagedPolicyName("AdministratorAccess"),
+        ],
+      },
+    );
+
     const openAiApiKeySecret = new secretsmanager.Secret(
       this,
       "PersonalWebOpenAiApiKey",
@@ -158,6 +186,11 @@ export class IamStack extends Stack {
     new CfnOutput(this, "PersonalWebOpenAiApiKeySecretArn", {
       value: openAiApiKeySecret.secretArn,
       description: "Secrets Manager ARN for the PersonalWeb OpenAI API key",
+    });
+
+    new CfnOutput(this, "GitHubActionsDeployRoleArn", {
+      value: githubActionsDeployRole.roleArn,
+      description: "IAM role ARN assumed by GitHub Actions via OIDC",
     });
   }
 }

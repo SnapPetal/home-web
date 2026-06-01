@@ -10,7 +10,7 @@ HomeWeb is an AWS CDK project written in TypeScript. The infrastructure code liv
 
 - Run infrastructure commands from `.infrastructure/`.
 - Use `yarn` only. Do not use `npm install`, `npm update`, or any command that creates `package-lock.json`.
-- Use Node.js 24 to match `.tool-versions` and CI.
+- Use Node.js 24 to match `.mise.toml` and CI.
 - Prefer editing the TypeScript sources in `.infrastructure/lib/`, `.infrastructure/bin/`, and `.infrastructure/functions/`.
 - Do not hand-edit generated `.js` and `.d.ts` files under `.infrastructure/lib/` unless there is a specific reason to update build artifacts.
 
