@@ -90,6 +90,22 @@ export class IamStack extends Stack {
       },
     );
 
+    const personalWebAdminCredentials = new secretsmanager.Secret(
+      this,
+      "PersonalWebAdminCredentials",
+      {
+        secretName: "personalweb/admin-credentials",
+        description:
+          "HTTP Basic credentials for PersonalWeb booking administration.",
+        generateSecretString: {
+          secretStringTemplate: JSON.stringify({ username: "admin" }),
+          generateStringKey: "password",
+          passwordLength: 32,
+          excludePunctuation: true,
+        },
+      },
+    );
+
     // Managed policy for PersonalWeb AWS service integrations.
     const policy = new iam.ManagedPolicy(this, "PersonalWebServicesPolicy", {
       managedPolicyName: "homeweb-personalweb-services-policy",
@@ -97,7 +113,10 @@ export class IamStack extends Stack {
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
           actions: ["secretsmanager:GetSecretValue"],
-          resources: [openAiApiKeySecret.secretArn],
+          resources: [
+            openAiApiKeySecret.secretArn,
+            personalWebAdminCredentials.secretArn,
+          ],
         }),
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -186,6 +205,12 @@ export class IamStack extends Stack {
     new CfnOutput(this, "PersonalWebOpenAiApiKeySecretArn", {
       value: openAiApiKeySecret.secretArn,
       description: "Secrets Manager ARN for the PersonalWeb OpenAI API key",
+    });
+
+    new CfnOutput(this, "PersonalWebAdminCredentialsSecretArn", {
+      value: personalWebAdminCredentials.secretArn,
+      description:
+        "Secrets Manager ARN for the PersonalWeb booking administrator credentials",
     });
 
     new CfnOutput(this, "GitHubActionsDeployRoleArn", {

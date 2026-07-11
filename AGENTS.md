@@ -37,12 +37,12 @@ Deployment is automated by GitHub Actions on pushes to `main` using `.github/wor
 
 ## AWS Credentials
 
-Use `aws-vault` for local AWS and CDK access:
+Use the default AWS credential chain for local AWS and CDK access:
 
 ```bash
-eval $(aws-vault export thonbecker)
-aws-vault exec thonbecker -- npx cdk deploy
-aws-vault exec thonbecker -- aws cloudformation describe-stacks
+aws sts get-caller-identity
+yarn cdk deploy
+aws cloudformation describe-stacks
 ```
 
 ## Architecture
@@ -51,7 +51,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 
 ### Stack Dependencies
 
-- `CdnWebStack -> IamStack`: `CdnWebStack` exports the processed-media bucket ARN. `IamStack` imports it to scope access for Polly, S3, MediaConvert, and SES. `IamStack` exposes the `homeweb-services-user` IAM user and creates the `personalweb/openai-api-key` secret placeholder for the PersonalWeb runtime.
+- `CdnWebStack -> IamStack`: `CdnWebStack` exports the processed-media bucket ARN. `IamStack` imports it to scope access for Polly, S3, MediaConvert, and SES. `IamStack` exposes the `homeweb-services-user` IAM user and creates the `personalweb/openai-api-key` and `personalweb/admin-credentials` secrets for the PersonalWeb runtime.
 - `IamStack -> S3VectorsStack`: `S3VectorsStack` receives the IAM user and grants `s3vectors:*` access to the `thonbecker-vectors` vector bucket.
 - `NextcloudMonitoringStack -> NetdataStack`: `NextcloudMonitoringStack` creates and exposes the shared operations SNS topic. `NetdataStack` receives that topic and grants the `netdata-sns-user` permission to publish alarms to it.
 
@@ -61,7 +61,6 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `NetdataStack`: IAM user plus Secrets Manager secret for Netdata SNS publishing.
 - `EnteStack`: S3 bucket and IAM user for Ente Photos.
 - `DbBackupStack`: S3 backup bucket with 7-day expiration plus a dedicated IAM user for backup scripts.
-- `CognitoStack`: Cognito user pool and client for `thonbecker.biz`, including production and localhost callback URLs.
 
 ### Patterns
 
