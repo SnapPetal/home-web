@@ -16,7 +16,7 @@
     "@aws-sdk/client-sns": "^3.1057.0",
     "@types/node": "25.9.1",
     "aws-cdk": "2.1125.0",
-    "esbuild": "^0.28.0",
+    "esbuild": "^0.28.1",
     "prettier": "3.8.3",
     "ts-node": "^10.9.2",
     "typescript": "6.0.3"
