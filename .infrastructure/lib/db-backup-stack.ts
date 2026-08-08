@@ -61,9 +61,15 @@ export class DbBackupStack extends Stack {
 
     new secretsmanager.Secret(this, "DbBackupUserSecretKey", {
       secretName: "nextcloud-db-backup-user-secret-key",
-      secretStringValue: SecretValue.resourceAttribute(
-        accessKey.attrSecretAccessKey,
-      ),
+      secretObjectValue: {
+        service: SecretValue.unsafePlainText("nextcloud-db-backup"),
+        accessKeyId: SecretValue.resourceAttribute(accessKey.ref),
+        secretAccessKey: SecretValue.resourceAttribute(
+          accessKey.attrSecretAccessKey,
+        ),
+        region: SecretValue.unsafePlainText("us-east-1"),
+        bucket: SecretValue.unsafePlainText("nextcloud-db-backups-thonbecker"),
+      },
     });
 
     new CfnOutput(this, "BucketName", {

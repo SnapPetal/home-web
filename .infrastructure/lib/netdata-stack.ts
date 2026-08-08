@@ -42,9 +42,17 @@ export class NetdataStack extends Stack {
 
     new secretsmanager.Secret(this, "NetdataUserSecretKey", {
       secretName: "netdata-user-secret-key",
-      secretStringValue: SecretValue.resourceAttribute(
-        accessKey.attrSecretAccessKey,
-      ),
+      secretObjectValue: {
+        service: SecretValue.unsafePlainText("netdata-sns"),
+        accessKeyId: SecretValue.resourceAttribute(accessKey.ref),
+        secretAccessKey: SecretValue.resourceAttribute(
+          accessKey.attrSecretAccessKey,
+        ),
+        region: SecretValue.unsafePlainText("us-east-1"),
+        topicArn: props?.snsTopic
+          ? SecretValue.unsafePlainText(props.snsTopic.topicArn)
+          : SecretValue.unsafePlainText(""),
+      },
     });
 
     new CfnOutput(this, "AccessKeyId", {

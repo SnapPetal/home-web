@@ -186,9 +186,14 @@ export class IamStack extends Stack {
 
     new secretsmanager.Secret(this, "UserSecretAccessKey", {
       secretName: "homeweb-services-user-secret-key",
-      secretStringValue: SecretValue.resourceAttribute(
-        accessKey.attrSecretAccessKey,
-      ),
+      secretObjectValue: {
+        service: SecretValue.unsafePlainText("homeweb-services"),
+        accessKeyId: SecretValue.resourceAttribute(accessKey.ref),
+        secretAccessKey: SecretValue.resourceAttribute(
+          accessKey.attrSecretAccessKey,
+        ),
+        region: SecretValue.unsafePlainText("us-east-1"),
+      },
     });
 
     // Create SES email identity for verified sender

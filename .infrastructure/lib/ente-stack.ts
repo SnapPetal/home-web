@@ -78,9 +78,15 @@ export class EnteStack extends Stack {
 
     new secretsmanager.Secret(this, "EnteUserSecretKey", {
       secretName: "ente-s3-user-secret-key",
-      secretStringValue: SecretValue.resourceAttribute(
-        accessKey.attrSecretAccessKey,
-      ),
+      secretObjectValue: {
+        service: SecretValue.unsafePlainText("ente-s3"),
+        accessKeyId: SecretValue.resourceAttribute(accessKey.ref),
+        secretAccessKey: SecretValue.resourceAttribute(
+          accessKey.attrSecretAccessKey,
+        ),
+        region: SecretValue.unsafePlainText("us-east-1"),
+        bucket: SecretValue.unsafePlainText("ente-photos-thonbecker"),
+      },
     });
   }
 }
