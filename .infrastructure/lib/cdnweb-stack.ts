@@ -39,8 +39,7 @@ export class CdnWebStack extends Stack {
       cors: [
         {
           allowedOrigins: [
-            "https://thonbecker.biz",
-            "https://www.thonbecker.biz",
+            "https://app.thonbecker.biz",
             "http://localhost:8080",
           ],
           allowedMethods: [
