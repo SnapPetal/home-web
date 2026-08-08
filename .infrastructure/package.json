@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@aws-sdk/client-lightsail": "3.1057.0",
-    "@aws-sdk/client-sns": "3.1057.0",
+    "@aws-sdk/client-sns": "3.1103.0",
     "@types/node": "25.9.1",
     "aws-cdk": "2.1135.1",
     "prettier": "3.9.6",
