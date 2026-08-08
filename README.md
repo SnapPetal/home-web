@@ -37,3 +37,9 @@ PersonalWeb no longer uses Cognito. Retire the old stack and its retained user p
 ```bash
 CONFIRM_DELETE_COGNITO=yes ./scripts/retire-cognito.sh
 ```
+
+## Cloudflare S3V Explorer credentials
+
+The `s3-vectors-stack` creates a dedicated `cloudflare-s3v-explorer` IAM user for the Cloudflare-hosted vector explorer. It is limited to the `thonbecker-vectors` bucket and can read, query, and delete individual vectors; it cannot create indexes, write vectors, or list other vector buckets.
+
+Its generated credentials are retained in the Secrets Manager secret `cloudflare/s3v-explorer/credentials`. Copy them into the Cloudflare Worker secrets only through a controlled local operation. After rotating the Worker secrets and verifying the explorer, disable and delete the previous IAM access key.

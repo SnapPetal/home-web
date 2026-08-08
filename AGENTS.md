@@ -9,7 +9,7 @@ HomeWeb is an AWS CDK project written in TypeScript. The infrastructure code liv
 ## Working Rules
 
 - Run infrastructure commands from `.infrastructure/`.
-- Use `yarn` only. Do not use `npm install`, `npm update`, or any command that creates `package-lock.json`.
+- Use `pnpm` only. Do not use `npm install`, `npm update`, or any command that creates `package-lock.json`.
 - Use Node.js 24 to match `.mise.toml` and CI.
 - Prefer editing the TypeScript sources in `.infrastructure/lib/`, `.infrastructure/bin/`, and `.infrastructure/functions/`.
 - Do not hand-edit generated `.js` and `.d.ts` files under `.infrastructure/lib/` unless there is a specific reason to update build artifacts.
@@ -19,16 +19,16 @@ HomeWeb is an AWS CDK project written in TypeScript. The infrastructure code liv
 Run these from `.infrastructure/`:
 
 ```bash
-yarn install
-yarn build
-yarn watch
-yarn format
-yarn cdk
+pnpm install
+pnpm build
+pnpm watch
+pnpm format
+pnpm cdk
 
-npx cdk synth
-npx cdk diff
-npx cdk deploy --all
-npx cdk deploy StackName
+pnpm cdk synth
+pnpm cdk diff
+pnpm cdk deploy --all
+pnpm cdk deploy StackName
 ```
 
 There are no tests configured in this project.
@@ -41,7 +41,7 @@ Use the default AWS credential chain for local AWS and CDK access:
 
 ```bash
 aws sts get-caller-identity
-yarn cdk deploy
+pnpm cdk deploy
 aws cloudformation describe-stacks
 ```
 
@@ -52,7 +52,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 ### Stack Dependencies
 
 - `CdnWebStack -> IamStack`: `CdnWebStack` exports the processed-media bucket ARN. `IamStack` imports it to scope access for Polly, S3, MediaConvert, and SES. `IamStack` exposes the `homeweb-services-user` IAM user and creates the `personalweb/openai-api-key` and `personalweb/admin-credentials` secrets for the PersonalWeb runtime.
-- `IamStack -> S3VectorsStack`: `S3VectorsStack` receives the IAM user and grants `s3vectors:*` access to the `thonbecker-vectors` vector bucket.
+- `IamStack -> S3VectorsStack`: `S3VectorsStack` grants the PersonalWeb service user vector-store management access and creates the separate `cloudflare-s3v-explorer` IAM user with scoped read/query/delete-vector access. Its generated credentials are retained in the `cloudflare/s3v-explorer/credentials` Secrets Manager secret for controlled handoff to the Cloudflare Worker.
 - `NextcloudMonitoringStack -> NetdataStack`: `NextcloudMonitoringStack` creates and exposes the shared operations SNS topic. `NetdataStack` receives that topic and grants the `netdata-sns-user` permission to publish alarms to it.
 
 ### Independent Stacks
@@ -66,4 +66,5 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 
 - Prefer CDK cross-stack outputs/imports for stack integration.
 - Use IAM users with access keys for external services that need long-lived credentials.
+- Rotate the Cloudflare explorer access key by creating the replacement key, updating the Cloudflare Worker secrets, verifying access, then disabling and deleting the old key.
 - Use IAM roles for AWS-managed workloads such as Lambda.

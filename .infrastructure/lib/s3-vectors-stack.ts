@@ -1,7 +1,15 @@
-import { RemovalPolicy, Stack, StackProps, CfnOutput } from "aws-cdk-lib";
+import {
+  RemovalPolicy,
+  Stack,
+  StackProps,
+  CfnOutput,
+  CfnDeletionPolicy,
+  Fn,
+} from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3vectors from "aws-cdk-lib/aws-s3vectors";
+import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 
 interface S3VectorsStackProps extends StackProps {
   /** Personal IAM user to grant s3vectors access (homeweb-services-user) */
@@ -33,6 +41,12 @@ export class S3VectorsStack extends Stack {
 
     const bucketArn = vectorBucket.attrVectorBucketArn;
 
+    // Dedicated external-service identity for the read/query/delete Cloudflare UI.
+    // This must not reuse homeweb-services-user, which has unrelated application access.
+    const cloudflareExplorerUser = new iam.User(this, "CloudflareExplorerUser", {
+      userName: "cloudflare-s3v-explorer",
+    });
+
     // IAM policy granting PersonalWeb vector store operations on this bucket.
     const vectorsPolicy = new iam.ManagedPolicy(this, "VectorsAccessPolicy", {
       managedPolicyName: "homeweb-personalweb-s3vectors-policy",
@@ -56,16 +70,50 @@ export class S3VectorsStack extends Stack {
           // Bucket-level and index-level resources
           resources: [bucketArn, `${bucketArn}/index/*`],
         }),
-        // Allow listing all vector buckets (required by some SDK calls)
-        new iam.PolicyStatement({
-          effect: iam.Effect.ALLOW,
-          actions: ["s3vectors:ListVectorBuckets"],
-          resources: ["*"],
-        }),
       ],
     });
 
     vectorsPolicy.attachToUser(props.user);
+
+    const explorerPolicy = new iam.ManagedPolicy(this, "CloudflareExplorerPolicy", {
+      managedPolicyName: "cloudflare-s3v-explorer-policy",
+      description: "Read, query, and delete-vector access for the Cloudflare S3V Explorer",
+      statements: [
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: [
+            "s3vectors:GetVectorBucket",
+            "s3vectors:ListIndexes",
+            "s3vectors:ListVectors",
+            "s3vectors:GetVectors",
+            "s3vectors:QueryVectors",
+            "s3vectors:DeleteVectors",
+          ],
+          resources: [bucketArn, `${bucketArn}/index/*`],
+        }),
+      ],
+    });
+    explorerPolicy.attachToUser(cloudflareExplorerUser);
+
+    const explorerAccessKey = new iam.CfnAccessKey(this, "CloudflareExplorerAccessKey", {
+      userName: cloudflareExplorerUser.userName,
+    });
+
+    // CloudFormation assembles the generated key values into Secrets Manager;
+    // no key value is written to source control or emitted as an output.
+    const explorerCredentials = new secretsmanager.CfnSecret(this, "CloudflareExplorerCredentials", {
+      name: "cloudflare/s3v-explorer/credentials",
+      description: "Generated AWS credentials for the private Cloudflare S3V Explorer",
+      secretString: Fn.sub(
+        '{"accessKeyId":"${AccessKeyId}","secretAccessKey":"${SecretAccessKey}","region":"${AWS::Region}","vectorBucket":"thonbecker-vectors"}',
+        {
+          AccessKeyId: explorerAccessKey.ref,
+          SecretAccessKey: explorerAccessKey.attrSecretAccessKey,
+        },
+      ),
+    });
+    explorerCredentials.cfnOptions.deletionPolicy = CfnDeletionPolicy.RETAIN;
+    explorerCredentials.cfnOptions.updateReplacePolicy = CfnDeletionPolicy.RETAIN;
 
     new CfnOutput(this, "VectorBucketArn", {
       value: bucketArn,
@@ -80,6 +128,11 @@ export class S3VectorsStack extends Stack {
     new CfnOutput(this, "AccessPolicyArn", {
       value: vectorsPolicy.managedPolicyArn,
       description: "ARN of the IAM managed policy granting s3vectors access",
+    });
+
+    new CfnOutput(this, "CloudflareExplorerCredentialsSecretName", {
+      value: "cloudflare/s3v-explorer/credentials",
+      description: "Secrets Manager secret to copy into the Cloudflare Worker secrets",
     });
   }
 }

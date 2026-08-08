@@ -52,6 +52,12 @@ export class NextcloudMonitoringStack extends Stack {
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
+      bundling: {
+        // CDK invokes esbuild inside its pinned Docker bundling image. This
+        // avoids package-manager-specific native binary shims in CI.
+        forceDockerBundling: true,
+        esbuildVersion: "0.28",
+      },
       timeout: Duration.seconds(120),
       memorySize: 128,
       environment: {
