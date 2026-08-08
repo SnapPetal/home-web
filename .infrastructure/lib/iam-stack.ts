@@ -75,7 +75,7 @@ export class IamStack extends Stack {
             // transferring the repository does not invalidate this role. The
             // named subject remains temporarily for migration compatibility.
             "token.actions.githubusercontent.com:sub": [
-              "repo:SnapPetal@6395602/home-web@323208810:ref:refs/heads/main",
+              "repo:SnapPetal@6395602/home-web@323208810",
               "repo:SnapPetal/home-web:ref:refs/heads/main",
             ],
           },
