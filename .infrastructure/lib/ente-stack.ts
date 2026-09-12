@@ -1,4 +1,5 @@
 import {
+  Duration,
   Stack,
   StackProps,
   CfnOutput,
@@ -17,8 +18,16 @@ export class EnteStack extends Stack {
     const bucket = new s3.Bucket(this, "EntePhotosBucket", {
       bucketName: "ente-photos-thonbecker",
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
       removalPolicy: RemovalPolicy.RETAIN,
       versioned: true,
+      lifecycleRules: [
+        {
+          id: "abort-incomplete-uploads",
+          enabled: true,
+          abortIncompleteMultipartUploadAfter: Duration.days(1),
+        },
+      ],
       cors: [
         {
           allowedHeaders: ["*"],
@@ -28,7 +37,7 @@ export class EnteStack extends Stack {
             s3.HttpMethods.POST,
             s3.HttpMethods.DELETE,
           ],
-          allowedOrigins: ["*"],
+          allowedOrigins: ["https://photos.thonbecker.biz"],
           exposedHeaders: ["ETag"],
           maxAge: 3600,
         },
