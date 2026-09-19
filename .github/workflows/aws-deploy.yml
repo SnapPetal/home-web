@@ -15,7 +15,7 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 11.9.0
+          version: 12
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -26,7 +26,7 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           role-session-name: github-actions-homeweb-deploy
-          aws-region: 'us-east-1'
+          aws-region: "us-east-1"
       - name: Deploy cdk
         working-directory: .infrastructure
         run: |
@@ -34,4 +34,3 @@ jobs:
           pnpm cdk bootstrap aws://664759038511/us-east-1
           pnpm cdk synth
           pnpm cdk deploy --all --require-approval never
-          

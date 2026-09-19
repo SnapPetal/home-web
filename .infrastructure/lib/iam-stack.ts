@@ -85,16 +85,6 @@ export class IamStack extends Stack {
       },
     );
 
-    const openAiApiKeySecret = new secretsmanager.Secret(
-      this,
-      "PersonalWebOpenAiApiKey",
-      {
-        secretName: "personalweb/openai-api-key",
-        description:
-          "OpenAI API key for the PersonalWeb Spring AI runtime. Update this secret value after deployment.",
-      },
-    );
-
     const personalWebAdminCredentials = new secretsmanager.Secret(
       this,
       "PersonalWebAdminCredentials",
@@ -117,11 +107,18 @@ export class IamStack extends Stack {
       statements: [
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
-          actions: ["secretsmanager:GetSecretValue"],
-          resources: [
-            openAiApiKeySecret.secretArn,
-            personalWebAdminCredentials.secretArn,
+          actions: [
+            "bedrock:InvokeModel",
+            "bedrock:InvokeModelWithResponseStream",
+            "bedrock:ListFoundationModels",
+            "bedrock:GetFoundationModel",
           ],
+          resources: ["*"],
+        }),
+        new iam.PolicyStatement({
+          effect: iam.Effect.ALLOW,
+          actions: ["secretsmanager:GetSecretValue"],
+          resources: [personalWebAdminCredentials.secretArn],
         }),
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -210,11 +207,6 @@ export class IamStack extends Stack {
       value: this.mediaConvertRole.roleArn,
       description:
         "MediaConvert execution role ARN for Skatetricks transcoding",
-    });
-
-    new CfnOutput(this, "PersonalWebOpenAiApiKeySecretArn", {
-      value: openAiApiKeySecret.secretArn,
-      description: "Secrets Manager ARN for the PersonalWeb OpenAI API key",
     });
 
     new CfnOutput(this, "PersonalWebAdminCredentialsSecretArn", {
