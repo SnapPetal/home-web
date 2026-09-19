@@ -1,14 +1,22 @@
-name: AWS Service CI/CD
+name: Deploy
+
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build:
+  deploy:
+    name: Deploy
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -31,6 +39,14 @@ jobs:
         working-directory: .infrastructure
         run: |
           pnpm install --frozen-lockfile
+          # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
+          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack netdata-stack ente-stack db-backup-stack s3-vectors-stack; do
+            status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
+            if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
+              echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
+              aws cloudformation wait stack-update-complete --stack-name "$stack" || true
+            fi
+          done
           pnpm cdk bootstrap aws://664759038511/us-east-1
           pnpm cdk synth
           pnpm cdk deploy --all --require-approval never

@@ -33,7 +33,7 @@ pnpm cdk deploy StackName
 
 There are no tests configured in this project.
 
-Deployment is automated by GitHub Actions on pushes to `main` using `.github/workflows/aws-deploy.yml`. The target AWS account is `664759038511` in `us-east-1`.
+Deployment is automated by GitHub Actions on pushes to `main` using `.github/workflows/deploy.yml`. The target AWS account is `664759038511` in `us-east-1`.
 
 ## AWS Credentials
 
