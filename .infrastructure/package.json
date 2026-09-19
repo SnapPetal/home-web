@@ -16,7 +16,7 @@
     "@aws-sdk/client-lightsail": "3.1128.0",
     "@aws-sdk/client-sns": "3.1115.0",
     "@types/node": "26.2.0",
-    "aws-cdk": "2.1138.0",
+    "aws-cdk": "2.1141.0",
     "prettier": "3.9.6",
     "ts-node": "^10.9.2",
     "typescript": "5.9.3"
