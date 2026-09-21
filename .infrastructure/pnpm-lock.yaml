@@ -209,27 +209,27 @@ importers:
   .:
     dependencies:
       aws-cdk-lib:
-        specifier: 2.269.0
-        version: 2.269.0(constructs@10.8.1)
+        specifier: 2.270.0
+        version: 2.270.0(constructs@10.8.1)
       constructs:
         specifier: 10.8.1
         version: 10.8.1
     devDependencies:
       '@aws-sdk/client-lightsail':
-        specifier: 3.1133.0
-        version: 3.1133.0
+        specifier: 3.1135.0
+        version: 3.1135.0
       '@aws-sdk/client-sns':
-        specifier: 3.1133.0
-        version: 3.1133.0
+        specifier: 3.1135.0
+        version: 3.1135.0
       '@types/node':
         specifier: 26.6.1
         version: 26.6.1
       aws-cdk:
-        specifier: 2.1141.0
-        version: 2.1141.0
+        specifier: 2.1142.0
+        version: 2.1142.0
       prettier:
-        specifier: 3.9.7
-        version: 3.9.7
+        specifier: 3.9.8
+        version: 3.9.8
       ts-node:
         specifier: ^10.9.2
         version: 10.9.2(@types/node@26.6.1)(typescript@5.9.3)
@@ -252,12 +252,12 @@ packages:
       - jsonschema
       - semver
 
-  '@aws-sdk/client-lightsail@3.1133.0':
-    resolution: {integrity: sha512-qMCJapv7saYLPaYCOmITUxFO5QmjDWRQ7LoC1eV6D5SpuNEFnT2eHBqX3g5LSTaNmmY/JAxkvBdeWnQJJEhoIA==}
+  '@aws-sdk/client-lightsail@3.1135.0':
+    resolution: {integrity: sha512-1Im3fK5ie6GnMwYibTcZEy9ssgkisd7O65M4+VYEs1pzQLpkSHkWNikiD0FYud0gzD9If70jNDopgirPh4dwcA==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-sns@3.1133.0':
-    resolution: {integrity: sha512-cTmc/1Ss0aXBxv2QKId/VbAmWEodGy6Ho9gx74qcVptLB3D/TFz7IS84Lf2n3ukJDeq+U0dU4OnCAftzm2DTYA==}
+  '@aws-sdk/client-sns@3.1135.0':
+    resolution: {integrity: sha512-BJcRwi/Qc9Nk34XE9MN+WcIED0XIw3c2aEeAqYWXQKr30w1xv5GJJmsWbUA3xpE8GI7VbnYISLm30Sm12RBCBg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.978.0':
@@ -385,8 +385,8 @@ packages:
   arg@4.1.3:
     resolution: {integrity: sha512-58S9QDqG0Xx27YwPSt9fJxivjYl432YCwfDMfZ+71RAqUrZef7LrKQZ3LHLOwCS4FLNBplP533Zx895SeOCHvA==}
 
-  aws-cdk-lib@2.269.0:
-    resolution: {integrity: sha512-Ob2EmB3faXGUMjXYhxsMvktZtaojr/aaeLqFjq9WbO+vOX1mx49OQPVB6NNNLfNKWF993Bb6nr4rsPblpUAJww==}
+  aws-cdk-lib@2.270.0:
+    resolution: {integrity: sha512-xoO9FEqcVTTK39N6n+LxvAAsS5WZSGX/p+uv3l2W+LXDEIWctq6VECdluuFwdXnbyf4v4eIxo2btrkUepnEy0Q==}
     engines: {node: '>= 20.0.0'}
     peerDependencies:
       constructs: ^10.5.0
@@ -404,8 +404,8 @@ packages:
       - yaml
       - mime-types
 
-  aws-cdk@2.1141.0:
-    resolution: {integrity: sha512-RIKueAoFNYUot/VmlUzPUbecxNCtLzJFqpy/O+vTpjrvDn4k2Uiu9Y/QlVlQzaSJw0qqNNY6ldusJVdkX8aBNA==}
+  aws-cdk@2.1142.0:
+    resolution: {integrity: sha512-gNOeii+avTJmOwfR8tVgraZ5A2EBC/529EXg7e+yBp8Zl608dAv5CtFRoJt8QoKiruiCwYr4HF6ClNAse/NkSg==}
     engines: {node: '>= 18.0.0'}
     hasBin: true
 
@@ -425,8 +425,8 @@ packages:
   make-error@1.3.6:
     resolution: {integrity: sha512-s8UhlNe7vPKomQhC1qFelMokr/Sc3AgNbso3n74mVPA5LTZwkB9NlXf4XPamLxJE8h0gh73rM94xvwRT2CVInw==}
 
-  prettier@3.9.7:
-    resolution: {integrity: sha512-T3mF5P7HFzZVLDQuCUNtJj6WK1pcpLMweMNUVwGb01bLNkH9AkKxtZvmInw8K6bnn2O3d6/5RHl6zSHiBAD0Og==}
+  prettier@3.9.8:
+    resolution: {integrity: sha512-WRFq3Wn3WId7LLROfMLdH7xaFr2jR62wU8nLO6rQUOLOxNZUviyJQs1M0iIhLexSFy+L+w0ch66wtoO2jRjG0A==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -470,7 +470,7 @@ snapshots:
 
   '@aws-cdk/cloud-assembly-schema@54.24.0': {}
 
-  '@aws-sdk/client-lightsail@3.1133.0':
+  '@aws-sdk/client-lightsail@3.1135.0':
     dependencies:
       '@aws-sdk/core': 3.978.0
       '@aws-sdk/credential-provider-node': 3.972.83
@@ -481,7 +481,7 @@ snapshots:
       '@smithy/types': 4.18.0
       tslib: 2.8.1
 
-  '@aws-sdk/client-sns@3.1133.0':
+  '@aws-sdk/client-sns@3.1135.0':
     dependencies:
       '@aws-sdk/core': 3.978.0
       '@aws-sdk/credential-provider-node': 3.972.83
@@ -692,14 +692,14 @@ snapshots:
 
   arg@4.1.3: {}
 
-  aws-cdk-lib@2.269.0(constructs@10.8.1):
+  aws-cdk-lib@2.270.0(constructs@10.8.1):
     dependencies:
       '@aws-cdk/asset-awscli-v1': 2.2.292
       '@aws-cdk/asset-node-proxy-agent-v6': 2.1.3
       '@aws-cdk/cloud-assembly-schema': 54.24.0
       constructs: 10.8.1
 
-  aws-cdk@2.1141.0: {}
+  aws-cdk@2.1142.0: {}
 
   bowser@2.14.1: {}
 
@@ -711,7 +711,7 @@ snapshots:
 
   make-error@1.3.6: {}
 
-  prettier@3.9.7: {}
+  prettier@3.9.8: {}
 
   ts-node@10.9.2(@types/node@26.6.1)(typescript@5.9.3):
     dependencies:
