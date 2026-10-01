@@ -17,6 +17,8 @@ jobs:
   deploy:
     name: Deploy
     runs-on: ubuntu-latest
+    # AWS_ROLE_TO_ASSUME comes from this environment; the role trusts only it.
+    environment: production
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -47,6 +49,5 @@ jobs:
               aws cloudformation wait stack-update-complete --stack-name "$stack" || true
             fi
           done
-          pnpm cdk bootstrap aws://664759038511/us-east-1
           pnpm cdk synth
           pnpm cdk deploy --all --require-approval never
