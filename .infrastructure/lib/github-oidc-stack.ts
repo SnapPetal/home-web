@@ -19,10 +19,15 @@ export interface GithubOidcStackProps extends cdk.StackProps {
   readonly providerArn: string;
   /** CDK bootstrap qualifier. Default: hnb659fds */
   readonly cdkQualifier?: string;
+  /**
+   * Permissions for workflows that don't deploy with CDK. When set, these
+   * replace the default CDK-deploy permissions.
+   */
+  readonly policyStatements?: iam.PolicyStatement[];
 }
 
 /**
- * Least-privilege role for GitHub Actions CDK deploys. The role can only assume
+ * Least-privilege role for GitHub Actions. By default the role can only assume
  * the CDK bootstrap roles (which do the actual deployment) and read stack status.
  */
 export class GithubOidcStack extends cdk.Stack {
@@ -53,7 +58,7 @@ export class GithubOidcStack extends cdk.Stack {
     cdk.Tags.of(this.deployRole).add("ManagedBy", "CDK");
 
     const qualifier = props.cdkQualifier ?? "hnb659fds";
-    this.deployRole.addToPolicy(
+    const statements = props.policyStatements ?? [
       new iam.PolicyStatement({
         sid: "AssumeCdkBootstrapRoles",
         actions: ["sts:AssumeRole", "sts:TagSession"],
@@ -61,8 +66,6 @@ export class GithubOidcStack extends cdk.Stack {
           `arn:${this.partition}:iam::${this.account}:role/cdk-${qualifier}-*`,
         ],
       }),
-    );
-    this.deployRole.addToPolicy(
       new iam.PolicyStatement({
         sid: "ReadStackStatus",
         actions: ["cloudformation:DescribeStacks"],
@@ -70,7 +73,8 @@ export class GithubOidcStack extends cdk.Stack {
           `arn:${this.partition}:cloudformation:${this.region}:${this.account}:stack/*`,
         ],
       }),
-    );
+    ];
+    statements.forEach((s) => this.deployRole.addToPolicy(s));
 
     new cdk.CfnOutput(this, "GithubDeployRoleArn", {
       value: this.deployRole.roleArn,

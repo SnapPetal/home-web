@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import * as cdk from "aws-cdk-lib";
+import * as iam from "aws-cdk-lib/aws-iam";
 import { CdnWebStack } from "../lib/cdnweb-stack";
 import { IamStack } from "../lib/iam-stack";
 import { NextcloudMonitoringStack } from "../lib/nextcloud-monitoring-stack";
@@ -57,4 +58,36 @@ new GithubOidcStack(app, "github-oidc-stack", {
   environment: "production",
   roleName: "GitHubActionsHomeWebProdDeploy",
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
+});
+
+// personal-web has no CDK app; its CI only pushes the container image to ECR Public.
+new GithubOidcStack(app, "personal-web-github-oidc-stack", {
+  env,
+  terminationProtection: true,
+  repository: "SnapPetal/personal-web",
+  repositoryIds: { ownerId: "6395602", repoId: "929186278" },
+  environment: "production",
+  roleName: "GitHubActionsPersonalWebProdDeploy",
+  providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
+  policyStatements: [
+    new iam.PolicyStatement({
+      sid: "EcrPublicLogin",
+      actions: [
+        "ecr-public:GetAuthorizationToken",
+        "sts:GetServiceBearerToken",
+      ],
+      resources: ["*"],
+    }),
+    new iam.PolicyStatement({
+      sid: "PushPersonalImage",
+      actions: [
+        "ecr-public:BatchCheckLayerAvailability",
+        "ecr-public:CompleteLayerUpload",
+        "ecr-public:InitiateLayerUpload",
+        "ecr-public:UploadLayerPart",
+        "ecr-public:PutImage",
+      ],
+      resources: [`arn:aws:ecr-public::${CONFIG.account}:repository/personal`],
+    }),
+  ],
 });
