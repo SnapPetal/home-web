@@ -52,39 +52,6 @@ export class IamStack extends Stack {
       },
     });
 
-    const githubActionsDeployRole = new iam.Role(
-      this,
-      "GitHubActionsDeployRole",
-      {
-        roleName: "GitHubActionsHomeWebDeploy",
-        description:
-          "OIDC role assumed by GitHub Actions for HomeWeb CDK deployments",
-        assumedBy: new iam.OpenIdConnectPrincipal(
-          iam.OpenIdConnectProvider.fromOpenIdConnectProviderArn(
-            this,
-            "GitHubOidcProvider",
-            `arn:aws:iam::${Stack.of(this).account}:oidc-provider/token.actions.githubusercontent.com`,
-          ),
-        ).withConditions({
-          StringEquals: {
-            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          },
-          StringLike: {
-            // Keep the immutable owner/repository ID subject so renaming or
-            // transferring the repository does not invalidate this role. The
-            // named subject remains temporarily for migration compatibility.
-            "token.actions.githubusercontent.com:sub": [
-              "repo:SnapPetal@6395602/home-web@323208810:ref:refs/heads/main",
-              "repo:SnapPetal/home-web:ref:refs/heads/main",
-            ],
-          },
-        }),
-        managedPolicies: [
-          iam.ManagedPolicy.fromAwsManagedPolicyName("AdministratorAccess"),
-        ],
-      },
-    );
-
     const personalWebAdminCredentials = new secretsmanager.Secret(
       this,
       "PersonalWebAdminCredentials",
@@ -213,11 +180,6 @@ export class IamStack extends Stack {
       value: personalWebAdminCredentials.secretArn,
       description:
         "Secrets Manager ARN for the PersonalWeb booking administrator credentials",
-    });
-
-    new CfnOutput(this, "GitHubActionsDeployRoleArn", {
-      value: githubActionsDeployRole.roleArn,
-      description: "IAM role ARN assumed by GitHub Actions via OIDC",
     });
   }
 }
