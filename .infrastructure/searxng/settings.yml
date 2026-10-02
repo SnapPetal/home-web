@@ -1,0 +1,27 @@
+use_default_settings: true
+
+general:
+  debug: false
+  instance_name: "Private Search"
+
+search:
+  safe_search: 2
+  autocomplete: "duckduckgo"
+  formats:
+    - html
+
+server:
+  # Deploy injects SEARXNG_SECRET, which overrides this placeholder.
+  # The placeholder is not a credential. Do not commit a real secret here.
+  secret_key: "change-me"
+  limiter: false
+  image_proxy: true
+  public_instance: false
+  base_url: "https://search.thonbecker.biz/"
+
+  # Emitted by SearXNG before the response reaches Cloudflare.
+  default_http_headers:
+    X-Content-Type-Options: nosniff
+    X-Download-Options: noopen
+    X-Robots-Tag: noindex, nofollow
+    Referrer-Policy: no-referrer

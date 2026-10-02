@@ -24,6 +24,11 @@ export interface GithubOidcStackProps extends cdk.StackProps {
    * replace the default CDK-deploy permissions.
    */
   readonly policyStatements?: iam.PolicyStatement[];
+  /**
+   * Extra permissions added after the CDK-deploy (or `policyStatements`)
+   * statements. Use this when the workflow also calls AWS APIs directly.
+   */
+  readonly additionalPolicyStatements?: iam.PolicyStatement[];
 }
 
 /**
@@ -58,21 +63,24 @@ export class GithubOidcStack extends cdk.Stack {
     cdk.Tags.of(this.deployRole).add("ManagedBy", "CDK");
 
     const qualifier = props.cdkQualifier ?? "hnb659fds";
-    const statements = props.policyStatements ?? [
-      new iam.PolicyStatement({
-        sid: "AssumeCdkBootstrapRoles",
-        actions: ["sts:AssumeRole", "sts:TagSession"],
-        resources: [
-          `arn:${this.partition}:iam::${this.account}:role/cdk-${qualifier}-*`,
-        ],
-      }),
-      new iam.PolicyStatement({
-        sid: "ReadStackStatus",
-        actions: ["cloudformation:DescribeStacks"],
-        resources: [
-          `arn:${this.partition}:cloudformation:${this.region}:${this.account}:stack/*`,
-        ],
-      }),
+    const statements = [
+      ...(props.policyStatements ?? [
+        new iam.PolicyStatement({
+          sid: "AssumeCdkBootstrapRoles",
+          actions: ["sts:AssumeRole", "sts:TagSession"],
+          resources: [
+            `arn:${this.partition}:iam::${this.account}:role/cdk-${qualifier}-*`,
+          ],
+        }),
+        new iam.PolicyStatement({
+          sid: "ReadStackStatus",
+          actions: ["cloudformation:DescribeStacks"],
+          resources: [
+            `arn:${this.partition}:cloudformation:${this.region}:${this.account}:stack/*`,
+          ],
+        }),
+      ]),
+      ...(props.additionalPolicyStatements ?? []),
     ];
     statements.forEach((s) => this.deployRole.addToPolicy(s));
 

@@ -32,6 +32,21 @@ updates:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
+  # SearXNG base image (.infrastructure/searxng/Dockerfile)
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/searxng"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(searxng)"
+
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
