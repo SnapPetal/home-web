@@ -35,4 +35,27 @@ export const CONFIG = {
     containerPort: 8080,
     healthCheckPath: "/healthz",
   },
+
+  /**
+   * Ente Photos. Museum runs on a Lightsail container service. The web app is
+   * the static photos export on a separate S3 bucket and CloudFront.
+   * Names are shared with `.infrastructure/ente/deploy.sh`.
+   */
+  ente: {
+    apiDomainName: "photos-api.thonbecker.biz",
+    webDomainName: "photos.thonbecker.biz",
+    serviceName: "ente",
+    certificateName: "photos-api-thonbecker-biz",
+    repositoryName: "ente-museum",
+    runtimeSecretName: "ente/runtime",
+    s3SecretName: "ente-s3-user-secret-key",
+    photosBucketName: "ente-photos-thonbecker",
+    webBucketName: "ente-photos-web-thonbecker",
+    containerPort: 8080,
+    healthCheckPath: "/ping",
+    /** Existing Lightsail managed Postgres. This stack does not create it. */
+    databaseName: "personal-database",
+    databaseDbName: "ente_db",
+    adminUserId: "1580559962386438",
+  },
 } as const;

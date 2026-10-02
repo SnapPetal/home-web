@@ -39,3 +39,31 @@ The container image is `.infrastructure/searxng/` (pinned `searxng/searxng` tag,
 `cdk deploy` creates the service, certificate, ECR repository, and the Secrets Manager secret `searxng/secret`. `.infrastructure/searxng/deploy.sh` then pushes the image and calls `create-container-service-deployment`. `SEARXNG_SECRET` is not in git. Lightsail keeps container environment variables in plaintext in the deployment configuration (`get-container-services` and CloudTrail can both show it).
 
 The certificate has to exist before its validation CNAME can be created, and the domain cannot be attached until the certificate is `ISSUED`. The first deploy prints the validation records and leaves the default `*.cs.amazonlightsail.com` URL in the `ServiceUrl` stack output. After the DNS-only validation CNAME is in Cloudflare, the next deploy attaches `search.thonbecker.biz`. Point the proxied `search` CNAME at the service hostname (no scheme, no trailing slash) only after that attachment, with SSL mode Full (strict).
+
+## Ente Photos
+
+`ente-stack` keeps the existing bucket `ente-photos-thonbecker`, the IAM user `ente-s3-user`, and the secret `ente-s3-user-secret-key`. Photo objects are not migrated.
+
+Museum runs on a Lightsail container service named `ente` (Micro, scale 1: 0.25 vCPU, 1 GB, $10/month). The public endpoint forwards HTTPS to container port 8080 and health-checks `/ping`. The hostname is `photos-api.thonbecker.biz`, with a Lightsail-managed certificate. The image is `.infrastructure/ente/` (pinned `ghcr.io/ente/server`, built `linux/amd64`, pushed to ECR repository `ente-museum`). The same ECR path as SearXNG is used because GitHub-hosted runners do not include `lightsailctl`.
+
+Museum connects to the existing Lightsail Postgres database `personal-database` (`ente_db`, `sslmode: require`) using the endpoint already stored on the server. AWS documents that a container service in the same Region uses that endpoint. Do not enable the database public mode for this move. The three S3 datacenter names in `museum.yaml` (`b2-eu-cen`, `wasabi-eu-central-2-v3`, `scw-eu-fr-v3`) keep pointing at `ente-photos-thonbecker`.
+
+`cdk deploy` creates the secret `ente/runtime` with `REPLACE_ME` placeholders. Before `.infrastructure/ente/deploy.sh` will roll the container, copy the current values from the server `.env`:
+
+| Secret field | Server `.env` |
+| --- | --- |
+| `dbHost` | `ENTE_POSTGRES_HOST` |
+| `dbPort` | `ENTE_POSTGRES_PORT` |
+| `dbUser` | `ENTE_POSTGRES_USER` |
+| `dbPassword` | `ENTE_POSTGRES_PASSWORD` |
+| `jwtSecret` | `ENTE_JWT_SECRET` |
+| `keyEncryption` | `ENTE_KEY_ENCRYPTION` |
+| `keyHash` | `ENTE_KEY_HASH` |
+| `smtpUsername` | `ENTE_SMTP_USERNAME` |
+| `smtpPassword` | `ENTE_SMTP_PASSWORD` |
+
+Do not generate new JWT, encryption, or hash keys. Existing libraries cannot be decrypted with different keys. The deploy script also rejects Ente's public sample keys. Lightsail stores the rendered `museum.yaml` in plaintext in the deployment configuration.
+
+The photos site is not a container. `ghcr.io/ente/web` is a static export (`output: "export"`) and the current site only serves the photos app. The deploy script extracts `/out/photos`, replaces `ENTE_API_ORIGIN_PLACEHOLDER` with `https://photos-api.thonbecker.biz`, and syncs the files to `ente-photos-web-thonbecker`. CloudFront serves `photos.thonbecker.biz` and rewrites extensionless paths to `.html`, matching the upstream nginx `try_files`.
+
+The web certificate is ACM in us-east-1, not a Lightsail certificate. `photos.thonbecker.biz` is in Cloudflare, so the stack does not create a Route53 record. The first `cdk deploy` waits on that ACM certificate until its DNS-only validation CNAME is added in Cloudflare. The deploy log includes the record. After the stack finishes, the script prints the separate Lightsail validation CNAME for `photos-api` and attaches that domain once the certificate is `ISSUED`. Point proxied CNAMEs at the Lightsail hostname (`photos-api`) and the CloudFront domain (`photos`) only after those certificates are attached, with SSL mode Full (strict).

@@ -56,3 +56,8 @@ jobs:
       # the script builds --platform linux/amd64.
       - name: Deploy SearXNG container
         run: .infrastructure/searxng/deploy.sh
+      # Museum image, Lightsail deployment, and the static photos web publish.
+      # See .infrastructure/ente/deploy.sh. Refuses to roll museum while
+      # ente/runtime still contains placeholders.
+      - name: Deploy Ente museum and photos web
+        run: .infrastructure/ente/deploy.sh
