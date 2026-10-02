@@ -165,7 +165,11 @@ export class VaultwardenStack extends Stack {
           },
         ],
       },
+      // Lightsail prepends its own commands and runs user data with /bin/sh.
+      // Write the bash script to disk and run it with bash, then remove it
+      // because it contains the reader access key.
       userData: Fn.join("", [
+        "cat > /root/vaultwarden-launch.sh <<'VAULTWARDEN_LAUNCH_EOF'\n",
         launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
         Fn.sub(
           [
@@ -181,6 +185,12 @@ export class VaultwardenStack extends Stack {
             ReaderSecretAccessKey: accessKey.attrSecretAccessKey,
           },
         ),
+        "VAULTWARDEN_LAUNCH_EOF\n",
+        "chmod 700 /root/vaultwarden-launch.sh\n",
+        "bash /root/vaultwarden-launch.sh\n",
+        "rc=$?\n",
+        "shred -u /root/vaultwarden-launch.sh\n",
+        "exit $rc\n",
       ]),
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);

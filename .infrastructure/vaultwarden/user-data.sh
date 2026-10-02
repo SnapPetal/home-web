@@ -7,6 +7,8 @@
 #
 # The reader access key is appended by the CDK stack. It is not in git.
 # This script runs only on the first boot. Later edits here do not re-run.
+# Lightsail prepends its own commands and runs user data with /bin/sh, so the
+# stack writes this file out and runs it with bash.
 # Do not enable ufw. The Lightsail firewall is the network boundary, and ufw
 # would block the browser SSH client.
 set -euo pipefail
@@ -14,7 +16,10 @@ export DEBIAN_FRONTEND=noninteractive
 exec > >(tee -a /var/log/vaultwarden-user-data.log) 2>&1
 
 apt-get update
-apt-get install -y docker.io docker-compose-v2 nginx awscli python3 ca-certificates
+apt-get install -y docker.io docker-compose-v2 nginx python3 ca-certificates
+# Ubuntu 24.04 has no awscli package. The systemd unit PATH has no /snap/bin.
+snap install aws-cli --classic
+ln -sf /snap/bin/aws /usr/local/bin/aws
 systemctl enable --now docker
 systemctl enable nginx
 
