@@ -45,14 +45,11 @@ new NetdataStack(app, "netdata-stack", {
 
 new EnteStack(app, "ente-stack", { env });
 
-const dbBackupStack = new DbBackupStack(app, "db-backup-stack", { env });
+new DbBackupStack(app, "db-backup-stack", { env });
 
 new SearxngStack(app, "searxng-stack", { env });
 
-const vaultwardenStack = new VaultwardenStack(app, "vaultwarden-stack", {
-  env,
-});
-vaultwardenStack.addStackDependency(dbBackupStack);
+new VaultwardenStack(app, "vaultwarden-stack", { env });
 
 new S3VectorsStack(app, "s3-vectors-stack", {
   env,
@@ -67,9 +64,10 @@ new GithubOidcStack(app, "github-oidc-stack", {
   environment: "production",
   roleName: "GitHubActionsHomeWebProdDeploy",
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
-  // Direct calls from the SearXNG, Ente, and Vaultwarden deploy scripts.
+  // Direct calls from the SearXNG and Ente deploy scripts.
   // CDK deploys go through the bootstrap roles; image push and the Lightsail
-  // deployment do not.
+  // deployment do not. Vaultwarden is a Lightsail instance. Its boot script
+  // reads Secrets Manager with its own IAM user, not this role.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
       sid: "EcrAuthForSearxng",
@@ -153,29 +151,6 @@ new GithubOidcStack(app, "github-oidc-stack", {
       sid: "InvalidateEntePhotosWeb",
       actions: ["cloudfront:CreateInvalidation"],
       resources: [`arn:aws:cloudfront::${CONFIG.account}:distribution/*`],
-    }),
-    new iam.PolicyStatement({
-      sid: "PushVaultwardenImage",
-      actions: [
-        "ecr:BatchCheckLayerAvailability",
-        "ecr:CompleteLayerUpload",
-        "ecr:InitiateLayerUpload",
-        "ecr:UploadLayerPart",
-        "ecr:PutImage",
-        "ecr:DescribeRepositories",
-        "ecr:DescribeImages",
-      ],
-      resources: [
-        `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/${CONFIG.vaultwarden.repositoryName}`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "ReadVaultwardenSecrets",
-      actions: ["secretsmanager:GetSecretValue"],
-      resources: [
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.vaultwarden.runtimeSecretName}-*`,
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.vaultwarden.s3SecretName}-*`,
-      ],
     }),
   ],
 });

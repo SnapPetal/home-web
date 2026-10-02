@@ -1,5 +1,5 @@
 import {
-  Duration,
+  Fn,
   RemovalPolicy,
   SecretValue,
   Stack,
@@ -7,114 +7,95 @@ import {
   CfnOutput,
 } from "aws-cdk-lib";
 import { Construct } from "constructs";
-import * as ecr from "aws-cdk-lib/aws-ecr";
+import * as fs from "fs";
+import * as path from "path";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
-import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { CONFIG } from "./config";
 
 /**
- * Vaultwarden on a Lightsail container service (Nano, one node).
+ * Cloudflare ranges published at https://www.cloudflare.com/ips-v4 and
+ * https://www.cloudflare.com/ips-v6 on 2026-10-02. A later stack update can
+ * refresh the firewall without replacing the instance.
+ */
+const CLOUDFLARE_IPV4 = [
+  "173.245.48.0/20",
+  "103.21.244.0/22",
+  "103.22.200.0/22",
+  "103.31.4.0/22",
+  "141.101.64.0/18",
+  "108.162.192.0/18",
+  "190.93.240.0/20",
+  "188.114.96.0/20",
+  "197.234.240.0/22",
+  "198.41.128.0/17",
+  "162.158.0.0/15",
+  "104.16.0.0/13",
+  "104.24.0.0/14",
+  "172.64.0.0/13",
+  "131.0.72.0/22",
+];
+
+const CLOUDFLARE_IPV6 = [
+  "2400:cb00::/32",
+  "2606:4700::/32",
+  "2803:f800::/32",
+  "2405:b500::/32",
+  "2405:8100::/32",
+  "2a06:98c0::/29",
+  "2c0f:f248::/32",
+];
+
+/**
+ * Vaultwarden on a Lightsail instance, official image, local disk.
  *
- * Lightsail containers have no persistent disk. The database is a new
- * database on the existing Lightsail Postgres `personal-database`.
- * Attachments, Sends, the icon cache, and the RSA key live in S3 via
- * Vaultwarden's OpenDAL `s3` feature. `TMP_FOLDER` and `TEMPLATES_FOLDER`
- * stay on the container's local disk because OpenDAL cannot host them.
+ * Lightsail container services have no persistent disk. This instance does.
+ * The database is a new database on the existing Lightsail Postgres
+ * `personal-database`. Attachments, Sends, the icon cache, and the RSA key
+ * stay on `/vw-data`, covered by automatic snapshots.
  *
- * `CfnContainer` does not set `containerServiceDeployment` or
- * `publicDomainNames`. `.infrastructure/vaultwarden/deploy.sh` compiles
- * Vaultwarden 1.37.3 with `--features sqlite,mysql,postgresql,s3` (the
- * published `vaultwarden/server` image omits `s3`), pushes it to ECR, and
- * injects secrets at deploy time. The container does not roll until
- * `vaultwarden/runtime` has `cutoverReady` set to `yes`.
+ * The published `vaultwarden/server` image already includes PostgreSQL.
+ * There is no custom build and no S3 data store.
+ *
+ * User data runs only on first boot. It installs Docker and nginx, then a
+ * timer reads `vaultwarden/runtime` and starts the container once
+ * `cutoverReady` is `yes`. TLS is a Cloudflare Origin CA certificate
+ * terminated by nginx. Cloudflare proxies the hostname in Full (strict).
  */
 export class VaultwardenStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
-    const bucket = new s3.Bucket(this, "VaultwardenDataBucket", {
-      bucketName: CONFIG.vaultwarden.bucketName,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      versioned: true,
-      removalPolicy: RemovalPolicy.RETAIN,
-      lifecycleRules: [
-        {
-          id: "abort-incomplete-uploads",
-          enabled: true,
-          abortIncompleteMultipartUploadAfter: Duration.days(1),
-        },
-      ],
-      cors: [
-        {
-          allowedHeaders: ["*"],
-          allowedMethods: [s3.HttpMethods.GET, s3.HttpMethods.HEAD],
-          allowedOrigins: [`https://${CONFIG.vaultwarden.domainName}`],
-          exposedHeaders: ["ETag"],
-          maxAge: 3600,
-        },
-      ],
+    const reader = new iam.User(this, "InstanceReader", {
+      userName: CONFIG.vaultwarden.readerUserName,
     });
-
-    const user = new iam.User(this, "VaultwardenS3User", {
-      userName: "vaultwarden-s3-user",
-    });
-    bucket.grantReadWrite(user);
-
-    const accessKey = new iam.CfnAccessKey(this, "VaultwardenS3AccessKey", {
-      userName: user.userName,
-    });
-
-    const s3Secret = new secretsmanager.Secret(this, "VaultwardenS3Secret", {
-      secretName: CONFIG.vaultwarden.s3SecretName,
-      secretObjectValue: {
-        service: SecretValue.unsafePlainText("vaultwarden-s3"),
-        accessKeyId: SecretValue.resourceAttribute(accessKey.ref),
-        secretAccessKey: SecretValue.resourceAttribute(
-          accessKey.attrSecretAccessKey,
-        ),
-        region: SecretValue.unsafePlainText(CONFIG.region),
-        bucket: SecretValue.unsafePlainText(bucket.bucketName),
-      },
-      removalPolicy: RemovalPolicy.RETAIN,
-    });
-
-    // backup-to-glacier.sh runs as nextcloud-db-backup-user. After the
-    // files leave the container disk, that user has to read this bucket
-    // to put attachments and Sends in the Deep Archive archive.
-    const backupUser = iam.User.fromUserName(
-      this,
-      "GlacierBackupUser",
-      "nextcloud-db-backup-user",
-    );
-    backupUser.addToPrincipalPolicy(
+    reader.addToPolicy(
       new iam.PolicyStatement({
-        sid: "ReadVaultwardenDataForGlacier",
-        actions: ["s3:ListBucket", "s3:GetBucketLocation"],
-        resources: [bucket.bucketArn],
+        sid: "ReadVaultwardenRuntime",
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: [
+          `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.vaultwarden.runtimeSecretName}-*`,
+        ],
       }),
     );
-    backupUser.addToPrincipalPolicy(
-      new iam.PolicyStatement({
-        sid: "GetVaultwardenObjectsForGlacier",
-        actions: ["s3:GetObject"],
-        resources: [bucket.arnForObjects("*")],
-      }),
-    );
+    reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const accessKey = new iam.CfnAccessKey(this, "InstanceReaderAccessKey", {
+      userName: reader.userName,
+    });
+    accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     // Applied only when the secret is created. Fill it during the
     // maintenance window. Leave cutoverReady as "no" until pgloader and
-    // the S3 copy have finished.
+    // the rsync have finished.
     const runtimeSecret = new secretsmanager.Secret(
       this,
       "VaultwardenRuntimeSecret",
       {
         secretName: CONFIG.vaultwarden.runtimeSecretName,
         description:
-          "Vaultwarden Postgres, admin token, and SMTP settings. Injected into the Lightsail deployment. Lightsail stores container environment variables in plaintext.",
+          "Vaultwarden Postgres, admin token, SMTP, and Cloudflare Origin CA certificate. Read by the instance at boot. Not stored in git.",
         generateSecretString: {
           secretStringTemplate: JSON.stringify({
             dbHost: "REPLACE_ME",
@@ -125,6 +106,8 @@ export class VaultwardenStack extends Stack {
             smtpFrom: "REPLACE_ME",
             smtpUsername: "REPLACE_ME",
             smtpPassword: "REPLACE_ME",
+            originCert: "REPLACE_ME",
+            originKey: "REPLACE_ME",
             cutoverReady: "no",
           }),
           generateStringKey: "generatedUnused",
@@ -135,59 +118,90 @@ export class VaultwardenStack extends Stack {
       },
     );
 
-    const certificate = new lightsail.CfnCertificate(this, "Certificate", {
-      certificateName: CONFIG.vaultwarden.certificateName,
-      domainName: CONFIG.vaultwarden.domainName,
-    });
-
-    // Nano is 0.25 vCPU, 512 MB RAM, $7/month at scale 1.
-    // Vaultwarden is an API process. It does not transcode.
-    const service = new lightsail.CfnContainer(this, "Service", {
-      serviceName: CONFIG.vaultwarden.serviceName,
-      power: "nano",
-      scale: 1,
-      privateRegistryAccess: {
-        ecrImagePullerRole: { isActive: true },
-      },
-    });
-
-    const repository = new ecr.Repository(this, "Repository", {
-      repositoryName: CONFIG.vaultwarden.repositoryName,
-      imageScanOnPush: true,
-      imageTagMutability: ecr.TagMutability.MUTABLE,
-      removalPolicy: RemovalPolicy.RETAIN,
-      lifecycleRules: [
-        {
-          description: "Keep the last 10 Vaultwarden images",
-          maxImageCount: 10,
-        },
-      ],
-    });
-    repository.addToResourcePolicy(
-      new iam.PolicyStatement({
-        sid: "AllowLightsailPull",
-        principals: [
-          new iam.ArnPrincipal(
-            service.attrPrivateRegistryAccessEcrImagePullerRolePrincipalArn,
-          ),
-        ],
-        actions: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
-      }),
+    const launchScript = [
+      ["__DOMAIN__", CONFIG.vaultwarden.domainName],
+      ["__VAULTWARDEN_IMAGE__", CONFIG.vaultwarden.image],
+      ["__RUNTIME_SECRET_ID__", CONFIG.vaultwarden.runtimeSecretName],
+      ["__AWS_REGION__", CONFIG.region],
+      ["__DB_NAME__", CONFIG.vaultwarden.databaseDbName],
+    ].reduce(
+      (script, [token, value]) => script.split(token).join(value),
+      fs.readFileSync(
+        path.join(__dirname, "../vaultwarden/user-data.sh"),
+        "utf8",
+      ),
     );
 
-    new CfnOutput(this, "ServiceName", {
-      value: CONFIG.vaultwarden.serviceName,
+    const webPort = (port: number): lightsail.CfnInstance.PortProperty => ({
+      fromPort: port,
+      toPort: port,
+      protocol: "tcp",
+      cidrs: CLOUDFLARE_IPV4,
+      ipv6Cidrs: CLOUDFLARE_IPV6,
     });
-    new CfnOutput(this, "ServiceUrl", {
-      value: service.attrUrl,
+
+    // micro_3_0 is 2 vCPU, 1 GB RAM, 40 GB SSD, $7/month.
+    const instance = new lightsail.CfnInstance(this, "Instance", {
+      instanceName: CONFIG.vaultwarden.instanceName,
+      blueprintId: CONFIG.vaultwarden.blueprintId,
+      bundleId: CONFIG.vaultwarden.bundleId,
+      availabilityZone: CONFIG.vaultwarden.availabilityZone,
+      addOns: [
+        {
+          addOnType: "AutoSnapshot",
+          status: "Enabled",
+          autoSnapshotAddOnRequest: { snapshotTimeOfDay: "08:00" },
+        },
+      ],
+      networking: {
+        ports: [
+          webPort(80),
+          webPort(443),
+          {
+            fromPort: 22,
+            toPort: 22,
+            protocol: "tcp",
+            cidrListAliases: ["lightsail-connect"],
+          },
+        ],
+      },
+      userData: Fn.join("", [
+        launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
+        Fn.sub(
+          [
+            "printf '%s' '${ReaderAccessKeyId}' > /etc/vaultwarden/reader-access-key-id",
+            "printf '%s' '${ReaderSecretAccessKey}' > /etc/vaultwarden/reader-secret-access-key",
+            "chmod 600 /etc/vaultwarden/reader-access-key-id /etc/vaultwarden/reader-secret-access-key",
+            "systemctl start vaultwarden-apply.service || true",
+            "systemctl start vaultwarden-apply.timer",
+            "",
+          ].join("\n"),
+          {
+            ReaderAccessKeyId: accessKey.ref,
+            ReaderSecretAccessKey: accessKey.attrSecretAccessKey,
+          },
+        ),
+      ]),
+    });
+    instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    instance.node.addDependency(runtimeSecret);
+
+    const staticIp = new lightsail.CfnStaticIp(this, "StaticIp", {
+      staticIpName: CONFIG.vaultwarden.staticIpName,
+      attachedTo: instance.ref,
+    });
+    staticIp.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    new CfnOutput(this, "InstanceName", {
+      value: CONFIG.vaultwarden.instanceName,
+    });
+    new CfnOutput(this, "StaticIpAddress", {
+      value: staticIp.attrIpAddress,
       description:
-        "Default Lightsail URL. It bypasses the Cloudflare WAF. Use its hostname as the Cloudflare CNAME target only after the certificate is attached.",
+        "Cloudflare proxied A record target for vault.thonbecker.biz. The Lightsail firewall accepts 80 and 443 only from Cloudflare.",
     });
-    new CfnOutput(this, "RepositoryUri", {
-      value: repository.repositoryUri,
-    });
-    new CfnOutput(this, "CertificateName", {
-      value: certificate.certificateName,
+    new CfnOutput(this, "StaticIpName", {
+      value: CONFIG.vaultwarden.staticIpName,
     });
     new CfnOutput(this, "DomainName", {
       value: CONFIG.vaultwarden.domainName,
@@ -195,14 +209,14 @@ export class VaultwardenStack extends Stack {
     new CfnOutput(this, "RuntimeSecretName", {
       value: runtimeSecret.secretName,
     });
-    new CfnOutput(this, "S3SecretName", {
-      value: s3Secret.secretName,
+    new CfnOutput(this, "Image", {
+      value: CONFIG.vaultwarden.image,
     });
-    new CfnOutput(this, "BucketName", {
-      value: bucket.bucketName,
+    new CfnOutput(this, "DataDirectory", {
+      value: CONFIG.vaultwarden.dataDir,
     });
-    new CfnOutput(this, "Version", {
-      value: CONFIG.vaultwarden.version,
+    new CfnOutput(this, "SshUserName", {
+      value: instance.attrUserName,
     });
   }
 }

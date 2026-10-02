@@ -61,7 +61,3 @@ jobs:
       # ente/runtime still contains placeholders.
       - name: Deploy Ente museum and photos web
         run: .infrastructure/ente/deploy.sh
-      # See .infrastructure/vaultwarden/deploy.sh. Refuses to roll the
-      # container until vaultwarden/runtime has cutoverReady=yes.
-      - name: Deploy Vaultwarden container
-        run: .infrastructure/vaultwarden/deploy.sh

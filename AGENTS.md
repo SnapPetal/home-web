@@ -62,7 +62,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `EnteStack`: Retained S3 bucket `ente-photos-thonbecker` and IAM user `ente-s3-user`. Museum (`photos-api.thonbecker.biz`) runs on Lightsail container service `ente` (Micro: 0.25 vCPU, 1 GB, scale 1). The photos web app (`photos.thonbecker.biz`) is a static export on bucket `ente-photos-web-thonbecker` and CloudFront. Image and deploy script live in `.infrastructure/ente/`.
 - `DbBackupStack`: Deep Archive backup bucket (`nextcloud-glacier-backups-thonbecker`, 190-day expiration) for the Lightsail server's `backup-to-glacier.sh`, plus a dedicated IAM user for backup scripts.
 - `SearxngStack`: Lightsail container service `searxng` (Nano: 0.25 vCPU, 512 MB, scale 1) for SearXNG at `search.thonbecker.biz`. The image and settings live in `.infrastructure/searxng/`. Limiter and Valkey are off because Cloudflare Access already restricts the site.
-- `VaultwardenStack`: Lightsail container service `vaultwarden` (Nano: 0.25 vCPU, 512 MB, scale 1) at `vault.thonbecker.biz`. Database `vaultwarden` on the existing Lightsail Postgres `personal-database`. Attachments, Sends, and the RSA key are in S3 bucket `vaultwarden-data-thonbecker`. Deploy script: `.infrastructure/vaultwarden/deploy.sh`.
+- `VaultwardenStack`: Lightsail instance `vaultwarden` (Ubuntu 24.04, `micro_3_0`: 2 vCPU, 1 GB, 40 GB SSD) at `vault.thonbecker.biz`. Official image `vaultwarden/server:1.37.3`. Database `vaultwarden` on the existing Lightsail Postgres `personal-database`. Attachments, Sends, the icon cache, and the RSA key stay on `/vw-data`. Launch script: `.infrastructure/vaultwarden/user-data.sh`.
 
 ### Patterns
 
@@ -104,14 +104,18 @@ Lightsail stores `ENTE_MUSEUM_YAML_B64` in plaintext, the same constraint as `SE
 
 ### Vaultwarden
 
-Vaultwarden is Lightsail container service `vaultwarden` (Nano, scale 1). There is no persistent disk, so nothing important stays in `/data`.
+Vaultwarden is Lightsail instance `vaultwarden` (Ubuntu 24.04, bundle `micro_3_0`, 1 GB). It runs the official `vaultwarden/server:1.37.3` image. There is no custom build and no S3 data bucket.
 
-The published `vaultwarden/server:1.37.3` image is compiled with `sqlite,mysql,postgresql` only. `.infrastructure/vaultwarden/deploy.sh` clones that tag and builds `docker/Dockerfile.debian` with `--build-arg DB=sqlite,mysql,postgresql,s3`. The image tag is `1.37.3-s3`. Later deploys reuse it. Bump `CONFIG.vaultwarden.version` to compile again.
+The instance has a static IP and automatic snapshots at 08:00 UTC. Lightsail keeps the 7 most recent daily snapshots. Ports 80 and 443 accept Cloudflare's published ranges only. Port 22 accepts the `lightsail-connect` alias only, which is the Lightsail browser SSH client. Do not enable ufw on the instance.
 
-`DATABASE_URL` points at database `vaultwarden` on Lightsail Postgres `personal-database` with `sslmode=require`. The same container-to-database path as Ente: same Region, database endpoint, public mode stays off. `DATA_FOLDER`, `ATTACHMENTS_FOLDER`, and `SENDS_FOLDER` are `s3://` URLs. `TMP_FOLDER` and `TEMPLATES_FOLDER` are local paths under `/tmp` because OpenDAL cannot store those. The RSA key uses the S3 data prefix. The icon cache is disposable.
+`DATABASE_URL` points at database `vaultwarden` on Lightsail Postgres `personal-database` with `sslmode=require`. Same Region, database endpoint, public mode stays off. `DATA_FOLDER` is `/data` inside the container, mounted from `/vw-data` on the instance. That directory holds attachments, Sends, the icon cache, and `rsa_key.pem`.
 
-`vaultwarden/runtime` starts with `REPLACE_ME` and `cutoverReady=no`. The deploy script exits before it rolls a container until `cutoverReady` is `yes` and the admin token is the existing Argon2 PHC string. Do not generate a new admin token. Lightsail stores `DATABASE_URL`, `ADMIN_TOKEN`, and the S3 secret in plaintext. Both secrets are `RETAIN`.
+`.infrastructure/vaultwarden/user-data.sh` runs on first boot only. A later change to that script does not re-execute and does not replace the instance. It installs Docker and nginx and enables `vaultwarden-apply.timer`. The timer reads `vaultwarden/runtime` with IAM user `vaultwarden-instance`, which can call `GetSecretValue` on that secret and nothing else. The reader's access key is written into the launch script by CloudFormation. It is not in git. Anyone who can read the instance launch script can read the runtime secret. The admin token, database password, SMTP password, and Origin CA key stay in Secrets Manager.
 
-`nextcloud-db-backup-user` can `GetObject` this bucket so `backup-to-glacier.sh` can archive the files after they leave the server. The script itself still lives in nextcloud-aws and must grow a `pg_dump` of database `vaultwarden` in the same maintenance window. Until that edit, a stopped `vaultwarden` container makes the script skip the vault.
+`vaultwarden/runtime` starts with `REPLACE_ME` and `cutoverReady=no`. The apply script does not start Vaultwarden until `cutoverReady` is `yes`, the admin token is the existing Argon2 PHC string, the Origin CA material is PEM, and `/vw-data/rsa_key.pem` is already on disk. Do not generate a new admin token or a new RSA key. `GenerateSecretString` is applied only when the secret is created. The secret, instance, static IP, and reader user are `RETAIN`.
 
-The Cloudflare WAF rule on `vault.thonbecker.biz/admin` stays in front of the proxied CNAME. The default `*.cs.amazonlightsail.com` URL does not pass through that rule.
+TLS is a Cloudflare Origin CA certificate, terminated by nginx, with the hostname proxied in Full (strict). Create the certificate in the Cloudflare dashboard for `vault.thonbecker.biz` and store the PEM pair in `originCert` and `originKey`. The certificate is not publicly trusted. The firewall only allows Cloudflare to connect, and Full (strict) accepts Origin CA certificates.
+
+`backup-to-glacier.sh` still lives in nextcloud-aws. It must `pg_dump` database `vaultwarden` in the same maintenance window. Attachments and Sends are not in that archive. They rely on the automatic snapshots. Until the script changes, stopping the old `vaultwarden` container makes the daily archive skip the vault.
+
+The Cloudflare WAF rule on `vault.thonbecker.biz/admin` stays on the proxied hostname. The static IP is not reachable from the public internet on 80 or 443.

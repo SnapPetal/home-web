@@ -60,25 +60,22 @@ export const CONFIG = {
   },
 
   /**
-   * Vaultwarden on a Lightsail container service.
-   * Names are shared with `.infrastructure/vaultwarden/deploy.sh`.
-   * Lightsail containers have no persistent disk, so the database is Postgres
-   * and files are S3.
+   * Vaultwarden on a Lightsail instance. The official image is pulled by
+   * `.infrastructure/vaultwarden/user-data.sh`. Files stay on the instance disk.
    */
   vaultwarden: {
     domainName: "vault.thonbecker.biz",
-    serviceName: "vaultwarden",
-    certificateName: "vault-thonbecker-biz",
-    repositoryName: "vaultwarden",
+    instanceName: "vaultwarden",
+    staticIpName: "vaultwarden-ip",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "micro_3_0",
+    availabilityZone: "us-east-1a",
     runtimeSecretName: "vaultwarden/runtime",
-    s3SecretName: "vaultwarden-s3-user-secret-key",
-    bucketName: "vaultwarden-data-thonbecker",
-    containerPort: 80,
-    healthCheckPath: "/alive",
+    readerUserName: "vaultwarden-instance",
+    image: "vaultwarden/server:1.37.3",
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "vaultwarden",
-    /** Tag compiled with the s3 feature. The published image omits that feature. */
-    version: "1.37.3",
+    dataDir: "/vw-data",
   },
 } as const;
