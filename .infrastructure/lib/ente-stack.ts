@@ -7,10 +7,41 @@ import {
   RemovalPolicy,
 } from "aws-cdk-lib";
 import { Construct } from "constructs";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import { CONFIG } from "./config";
 
+/**
+ * Ente Photos.
+ *
+ * The object bucket `ente-photos-thonbecker` (logical ID EntePhotosBucket),
+ * the IAM user, and `ente-s3-user-secret-key` already exist. Do not rename
+ * them. Photo bytes stay in that bucket; this stack does not recreate it.
+ *
+ * Museum (`photos-api.thonbecker.biz`) is a Lightsail container service
+ * (Micro, one node). `CfnContainer` creates the service, the Lightsail
+ * certificate, and the private ECR repository. It does not set
+ * `containerServiceDeployment` or `publicDomainNames`. `.infrastructure/ente/deploy.sh`
+ * pushes the image and injects `museum.yaml` at deploy time. Crypto keys are
+ * not generated here: a new JWT, encryption key, or hash key makes existing
+ * libraries undecryptable.
+ *
+ * The photos web app is the static export from `ghcr.io/ente/web` (`output:
+ * export`, nginx `try_files` on `/out/photos`). It is published to its own
+ * bucket and CloudFront distribution. The photos object bucket is not a
+ * website origin.
+ *
+ * Museum reaches the existing Lightsail Postgres `personal-database` by the
+ * endpoint already in the server `.env`. AWS's container-to-database guide
+ * uses that endpoint in the same Region and does not enable public mode.
+ * `sslmode` stays `require`.
+ */
 export class EnteStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
@@ -96,6 +127,197 @@ export class EnteStack extends Stack {
         region: SecretValue.unsafePlainText("us-east-1"),
         bucket: SecretValue.unsafePlainText("ente-photos-thonbecker"),
       },
+    });
+
+    // Applied only when the secret is created. Later edits in Secrets Manager
+    // are kept. Changing this template does not rewrite a secret that already
+    // exists. Do not generate jwt, encryption, or hash values here.
+    const runtimeSecret = new secretsmanager.Secret(this, "EnteRuntimeSecret", {
+      secretName: CONFIG.ente.runtimeSecretName,
+      description:
+        "Ente museum DB, JWT, key, and SMTP settings. Fill from the existing server .env before the container deploy. Lightsail stores the rendered museum.yaml in plaintext.",
+      generateSecretString: {
+        secretStringTemplate: JSON.stringify({
+          dbHost: "REPLACE_ME",
+          dbPort: "5432",
+          dbUser: "REPLACE_ME",
+          dbPassword: "REPLACE_ME",
+          jwtSecret: "REPLACE_ME",
+          keyEncryption: "REPLACE_ME",
+          keyHash: "REPLACE_ME",
+          smtpUsername: "REPLACE_ME",
+          smtpPassword: "REPLACE_ME",
+        }),
+        generateStringKey: "generatedUnused",
+        excludePunctuation: true,
+        passwordLength: 32,
+      },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    const apiCertificate = new lightsail.CfnCertificate(
+      this,
+      "ApiCertificate",
+      {
+        certificateName: CONFIG.ente.certificateName,
+        domainName: CONFIG.ente.apiDomainName,
+      },
+    );
+
+    // Micro is 0.25 vCPU, 1 GB RAM, $10/month at scale 1.
+    // Museum stores ciphertext and metadata. It does not transcode media.
+    const service = new lightsail.CfnContainer(this, "MuseumService", {
+      serviceName: CONFIG.ente.serviceName,
+      power: "micro",
+      scale: 1,
+      privateRegistryAccess: {
+        ecrImagePullerRole: { isActive: true },
+      },
+    });
+
+    const repository = new ecr.Repository(this, "MuseumRepository", {
+      repositoryName: CONFIG.ente.repositoryName,
+      imageScanOnPush: true,
+      imageTagMutability: ecr.TagMutability.MUTABLE,
+      removalPolicy: RemovalPolicy.RETAIN,
+      lifecycleRules: [
+        {
+          description: "Keep the last 10 museum images",
+          maxImageCount: 10,
+        },
+      ],
+    });
+    repository.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "AllowLightsailPull",
+        principals: [
+          new iam.ArnPrincipal(
+            service.attrPrivateRegistryAccessEcrImagePullerRolePrincipalArn,
+          ),
+        ],
+        actions: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
+      }),
+    );
+
+    const webBucket = new s3.Bucket(this, "EntePhotosWebBucket", {
+      bucketName: CONFIG.ente.webBucketName,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      removalPolicy: RemovalPolicy.RETAIN,
+      lifecycleRules: [
+        {
+          id: "abort-incomplete-uploads",
+          enabled: true,
+          abortIncompleteMultipartUploadAfter: Duration.days(1),
+        },
+      ],
+    });
+
+    // photos.thonbecker.biz is on Cloudflare, not the Route53 zone for
+    // thonbecker.com. CloudFormation stays on this certificate until the
+    // DNS-only validation CNAME is added in Cloudflare.
+    const webCertificate = new acm.Certificate(this, "PhotosWebCertificate", {
+      domainName: CONFIG.ente.webDomainName,
+      validation: acm.CertificateValidation.fromDns(),
+    });
+
+    const webRewrite = new cloudfront.Function(this, "PhotosWebRewrite", {
+      comment:
+        "Match the photos nginx try_files: directory to index.html, extensionless path to .html",
+      code: cloudfront.FunctionCode.fromInline(
+        [
+          "function handler(event) {",
+          "  var request = event.request;",
+          "  var uri = request.uri;",
+          "  if (uri.endsWith('/')) {",
+          "    request.uri += 'index.html';",
+          "  } else if (uri.indexOf('.') === -1) {",
+          "    request.uri += '.html';",
+          "  }",
+          "  return request;",
+          "}",
+        ].join("\n"),
+      ),
+    });
+
+    const webDistribution = new cloudfront.Distribution(
+      this,
+      "PhotosWebDistribution",
+      {
+        defaultBehavior: {
+          origin: origins.S3BucketOrigin.withOriginAccessControl(webBucket),
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
+          viewerProtocolPolicy:
+            cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+          compress: true,
+          functionAssociations: [
+            {
+              function: webRewrite,
+              eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+            },
+          ],
+        },
+        defaultRootObject: "index.html",
+        domainNames: [CONFIG.ente.webDomainName],
+        certificate: webCertificate,
+        minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+        httpVersion: cloudfront.HttpVersion.HTTP3,
+        priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+        errorResponses: [
+          {
+            httpStatus: 403,
+            responseHttpStatus: 200,
+            responsePagePath: "/index.html",
+            ttl: Duration.seconds(0),
+          },
+          {
+            httpStatus: 404,
+            responseHttpStatus: 200,
+            responsePagePath: "/index.html",
+            ttl: Duration.seconds(0),
+          },
+        ],
+      },
+    );
+
+    new CfnOutput(this, "MuseumServiceName", {
+      value: CONFIG.ente.serviceName,
+    });
+    new CfnOutput(this, "MuseumServiceUrl", {
+      value: service.attrUrl,
+      description:
+        "Default Lightsail URL. Use its hostname as the Cloudflare CNAME target for photos-api.",
+    });
+    new CfnOutput(this, "MuseumRepositoryUri", {
+      value: repository.repositoryUri,
+    });
+    new CfnOutput(this, "MuseumCertificateName", {
+      value: apiCertificate.certificateName,
+    });
+    new CfnOutput(this, "MuseumDomainName", {
+      value: CONFIG.ente.apiDomainName,
+    });
+    new CfnOutput(this, "RuntimeSecretName", {
+      value: runtimeSecret.secretName,
+    });
+    new CfnOutput(this, "S3SecretName", {
+      value: CONFIG.ente.s3SecretName,
+    });
+    new CfnOutput(this, "WebBucketName", {
+      value: webBucket.bucketName,
+    });
+    new CfnOutput(this, "WebDomainName", {
+      value: CONFIG.ente.webDomainName,
+    });
+    new CfnOutput(this, "PhotosDistributionId", {
+      value: webDistribution.distributionId,
+    });
+    new CfnOutput(this, "PhotosDistributionDomain", {
+      value: webDistribution.distributionDomainName,
+      description:
+        "Cloudflare CNAME target for photos. Hostname only, proxied, after the ACM certificate is issued.",
     });
   }
 }

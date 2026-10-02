@@ -47,6 +47,36 @@ updates:
     commit-message:
       prefix: "chore(searxng)"
 
+  # Ente museum base image (.infrastructure/ente/Dockerfile)
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/ente"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(ente)"
+
+  # Ente photos web export (.infrastructure/ente/web/Dockerfile)
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/ente/web"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(ente-web)"
+
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"

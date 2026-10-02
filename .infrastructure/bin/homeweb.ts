@@ -61,7 +61,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
   environment: "production",
   roleName: "GitHubActionsHomeWebProdDeploy",
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
-  // Direct calls from `.infrastructure/searxng/deploy.sh`. CDK deploys go
+  // Direct calls from the SearXNG and Ente deploy scripts. CDK deploys go
   // through the bootstrap roles; image push and the Lightsail deployment do not.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
@@ -92,9 +92,9 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
     }),
     // Lightsail's IAM model does not reliably support resource-level ARNs
-    // for these deploy/read actions.
+    // for these deploy/read actions. Both container deploy scripts call them.
     new iam.PolicyStatement({
-      sid: "DeploySearxngContainer",
+      sid: "DeployLightsailContainers",
       actions: [
         "lightsail:GetContainerServices",
         "lightsail:CreateContainerServiceDeployment",
@@ -102,6 +102,50 @@ new GithubOidcStack(app, "github-oidc-stack", {
         "lightsail:GetCertificates",
       ],
       resources: ["*"],
+    }),
+    new iam.PolicyStatement({
+      sid: "PushEnteMuseumImage",
+      actions: [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:CompleteLayerUpload",
+        "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart",
+        "ecr:PutImage",
+        "ecr:DescribeRepositories",
+        "ecr:DescribeImages",
+      ],
+      resources: [
+        `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/${CONFIG.ente.repositoryName}`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "ReadEnteSecrets",
+      actions: ["secretsmanager:GetSecretValue"],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.ente.runtimeSecretName}-*`,
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.ente.s3SecretName}-*`,
+      ],
+    }),
+    // The photos object bucket is intentionally absent. A web publish must
+    // not be able to delete encrypted photo objects.
+    new iam.PolicyStatement({
+      sid: "PublishEntePhotosWeb",
+      actions: [
+        "s3:ListBucket",
+        "s3:GetBucketLocation",
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+      ],
+      resources: [
+        `arn:aws:s3:::${CONFIG.ente.webBucketName}`,
+        `arn:aws:s3:::${CONFIG.ente.webBucketName}/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "InvalidateEntePhotosWeb",
+      actions: ["cloudfront:CreateInvalidation"],
+      resources: [`arn:aws:cloudfront::${CONFIG.account}:distribution/*`],
     }),
   ],
 });
