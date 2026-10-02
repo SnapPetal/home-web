@@ -188,50 +188,134 @@ rm -f /run/personal-web-cutover
 export AWS_ACCESS_KEY_ID=$(cat "$key_id_file")
 export AWS_SECRET_ACCESS_KEY=$(cat "$secret_file")
 export AWS_DEFAULT_REGION=$region
-sync_jar() {
-  if ! aws s3api head-object --bucket "$bucket" --key personal-web.sha256 >/dev/null 2>&1; then
-    return 2
-  fi
+desired=""
+deploy_id=""
+if aws s3api head-object --bucket "$bucket" --key personal-web.sha256 >/dev/null 2>&1; then
   aws s3 cp "s3://${bucket}/personal-web.sha256" /tmp/personal-web.sha256 --only-show-errors
-  new=$(tr -d '[:space:]' < /tmp/personal-web.sha256)
-  old=""
+  desired=$(tr -d '[:space:]' < /tmp/personal-web.sha256)
+fi
+if aws s3api head-object --bucket "$bucket" --key personal-web.deploy.json >/dev/null 2>&1; then
+  aws s3 cp "s3://${bucket}/personal-web.deploy.json" /tmp/personal-web.deploy.json --only-show-errors
+  deploy_id=$(python3 -c 'import json; print(json.load(open("/tmp/personal-web.deploy.json")).get("id",""))')
+fi
+[ -n "$deploy_id" ] || deploy_id=$desired
+publish_status() {
+  STATUS_STATE=$1 STATUS_DETAIL=$2 STATUS_ID=$deploy_id STATUS_SHA=$desired python3 - <<'PY'
+import json, os
+from pathlib import Path
+Path("/tmp/personal-web-deploy-status.json").write_text(json.dumps({
+    "id": os.environ.get("STATUS_ID", ""),
+    "sha": os.environ.get("STATUS_SHA", ""),
+    "state": os.environ["STATUS_STATE"],
+    "detail": os.environ.get("STATUS_DETAIL", ""),
+}))
+PY
+  aws s3 cp /tmp/personal-web-deploy-status.json "s3://${bucket}/personal-web.deploy-status.json" --only-show-errors
+}
+health_check() {
+  local attempt
+  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null && return 0
+    sleep 3
+  done
+  return 1
+}
+install_desired() {
+  local old=""
   [ -f /opt/personal-web/personal-web.sha256 ] && old=$(tr -d '[:space:]' < /opt/personal-web/personal-web.sha256)
-  if [ "$new" = "$old" ] && [ -s /opt/personal-web/personal-web.jar ]; then
+  if [ "$desired" = "$old" ] && [ -s /opt/personal-web/personal-web.jar ]; then
     return 0
   fi
+  if [ -s /opt/personal-web/personal-web.jar ]; then
+    cp -a /opt/personal-web/personal-web.jar /opt/personal-web/personal-web.previous.jar
+    [ -f /opt/personal-web/personal-web.sha256 ] && cp -a /opt/personal-web/personal-web.sha256 /opt/personal-web/personal-web.previous.sha256
+  fi
   aws s3 cp "s3://${bucket}/personal-web.jar" /opt/personal-web/personal-web.jar.tmp --only-show-errors
-  echo "${new}  /opt/personal-web/personal-web.jar.tmp" | sha256sum -c - || return 1
+  echo "${desired}  /opt/personal-web/personal-web.jar.tmp" | sha256sum -c - || return 1
   chown personalweb:personalweb /opt/personal-web/personal-web.jar.tmp
   mv /opt/personal-web/personal-web.jar.tmp /opt/personal-web/personal-web.jar
-  printf '%s\n' "$new" > /opt/personal-web/personal-web.sha256
+  printf '%s\n' "$desired" > /opt/personal-web/personal-web.sha256
+  chown personalweb:personalweb /opt/personal-web/personal-web.jar /opt/personal-web/personal-web.sha256
   rm -f /var/lib/personal-web-applied.sha
 }
+restore_previous() {
+  if [ ! -s /opt/personal-web/personal-web.previous.jar ] || [ ! -s /opt/personal-web/personal-web.previous.sha256 ]; then
+    aws s3api head-object --bucket "$bucket" --key personal-web.previous.jar >/dev/null 2>&1 || return 1
+    aws s3api head-object --bucket "$bucket" --key personal-web.previous.sha256 >/dev/null 2>&1 || return 1
+    aws s3 cp "s3://${bucket}/personal-web.previous.jar" /opt/personal-web/personal-web.previous.jar --only-show-errors
+    aws s3 cp "s3://${bucket}/personal-web.previous.sha256" /opt/personal-web/personal-web.previous.sha256 --only-show-errors
+  fi
+  chown personalweb:personalweb /opt/personal-web/personal-web.previous.jar
+  mv /opt/personal-web/personal-web.previous.jar /opt/personal-web/personal-web.jar
+  if [ -s /opt/personal-web/personal-web.previous.sha256 ]; then
+    mv /opt/personal-web/personal-web.previous.sha256 /opt/personal-web/personal-web.sha256
+  fi
+  chown personalweb:personalweb /opt/personal-web/personal-web.jar /opt/personal-web/personal-web.sha256
+  rm -f /var/lib/personal-web-applied.sha
+  aws s3 cp /opt/personal-web/personal-web.jar "s3://${bucket}/personal-web.jar" --only-show-errors
+  aws s3 cp /opt/personal-web/personal-web.sha256 "s3://${bucket}/personal-web.sha256" --only-show-errors
+}
+mark=/var/lib/personal-web-deploy-result
+marked_id=""
+marked_state=""
+if [ -f "$mark" ]; then
+  marked_id=$(cut -f1 "$mark")
+  marked_state=$(cut -f2 "$mark")
+fi
 if [ "$ready" != "yes" ]; then
-  sync_jar || true
+  if [ -n "$desired" ] && ! install_desired; then
+    publish_status failed "jar checksum failed"
+    exit 1
+  fi
+  publish_status staged "cutoverReady is not yes"
   echo "cutoverReady is not yes. Jar may be staged. Spring Boot stays stopped."
   exit 0
 fi
-if ! sync_jar; then
-  echo "personal-web.jar is not in s3://${bucket} yet" >&2
+if [ -z "$desired" ]; then
+  publish_status failed "personal-web.jar is not in the release bucket"
   exit 1
 fi
-unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+if [ "$marked_id" = "$deploy_id" ] && [ "$marked_state" = "rolled-back" ]; then
+  publish_status rolled-back "kept the previous jar"
+  exit 0
+fi
+if [ "$marked_id" = "$deploy_id" ] && [ "$marked_state" = "failed" ]; then
+  publish_status failed "no previous jar survived the health check"
+  exit 0
+fi
+if ! install_desired; then
+  publish_status failed "jar checksum failed"
+  exit 1
+fi
 nginx -t
 systemctl restart nginx
 stamp=/var/lib/personal-web-applied.sha
 current=$(sha256sum /etc/personal-web/env /etc/ssl/personal-web/origin.pem /etc/ssl/personal-web/origin.key /opt/personal-web/personal-web.jar | sha256sum | awk '{print $1}')
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$current" ] && systemctl is-active --quiet personal-web; then
+  publish_status healthy "already running"
   exit 0
 fi
 systemctl restart personal-web
-for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-  if curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null; then
+if health_check; then
+  printf '%s\n' "$current" > "$stamp"
+  rm -f "$mark"
+  publish_status healthy "actuator/health passed"
+  exit 0
+fi
+systemctl stop personal-web || true
+if restore_previous; then
+  systemctl restart personal-web
+  current=$(sha256sum /etc/personal-web/env /etc/ssl/personal-web/origin.pem /etc/ssl/personal-web/origin.key /opt/personal-web/personal-web.jar | sha256sum | awk '{print $1}')
+  if health_check; then
     printf '%s\n' "$current" > "$stamp"
-    exit 0
+    printf '%s\t%s\n' "$deploy_id" rolled-back > "$mark"
+    publish_status rolled-back "restored the previous jar"
+    exit 1
   fi
-  echo "actuator/health not ready (attempt ${attempt})" >&2
-  sleep 3
-done
+fi
+systemctl stop personal-web || true
+printf '%s\t%s\n' "$deploy_id" failed > "$mark"
+publish_status failed "health check failed"
 exit 1
 EOF
 chmod 755 /usr/local/sbin/personal-web-apply

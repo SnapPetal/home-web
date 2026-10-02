@@ -179,6 +179,19 @@ export class PersonalSiteStack extends Stack {
         resources: [releaseBucket.bucketArn, `${releaseBucket.bucketArn}/*`],
       }),
     );
+    // The instance reports deploy health and, on rollback, puts the previous
+    // jar back as the current object. It cannot delete anything.
+    reader.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ReportPersonalWebDeploy",
+        actions: ["s3:PutObject"],
+        resources: [
+          `${releaseBucket.bucketArn}/personal-web.jar`,
+          `${releaseBucket.bucketArn}/personal-web.sha256`,
+          `${releaseBucket.bucketArn}/personal-web.deploy-status.json`,
+        ],
+      }),
+    );
     reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     const accessKey = new iam.CfnAccessKey(this, "InstanceReaderAccessKey", {
