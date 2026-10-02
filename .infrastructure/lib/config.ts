@@ -58,4 +58,27 @@ export const CONFIG = {
     databaseDbName: "ente_db",
     adminUserId: "1580559962386438",
   },
+
+  /**
+   * Vaultwarden on a Lightsail container service.
+   * Names are shared with `.infrastructure/vaultwarden/deploy.sh`.
+   * Lightsail containers have no persistent disk, so the database is Postgres
+   * and files are S3.
+   */
+  vaultwarden: {
+    domainName: "vault.thonbecker.biz",
+    serviceName: "vaultwarden",
+    certificateName: "vault-thonbecker-biz",
+    repositoryName: "vaultwarden",
+    runtimeSecretName: "vaultwarden/runtime",
+    s3SecretName: "vaultwarden-s3-user-secret-key",
+    bucketName: "vaultwarden-data-thonbecker",
+    containerPort: 80,
+    healthCheckPath: "/alive",
+    /** Existing Lightsail managed Postgres. This stack does not create it. */
+    databaseName: "personal-database",
+    databaseDbName: "vaultwarden",
+    /** Tag compiled with the s3 feature. The published image omits that feature. */
+    version: "1.37.3",
+  },
 } as const;

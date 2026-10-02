@@ -62,6 +62,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `EnteStack`: Retained S3 bucket `ente-photos-thonbecker` and IAM user `ente-s3-user`. Museum (`photos-api.thonbecker.biz`) runs on Lightsail container service `ente` (Micro: 0.25 vCPU, 1 GB, scale 1). The photos web app (`photos.thonbecker.biz`) is a static export on bucket `ente-photos-web-thonbecker` and CloudFront. Image and deploy script live in `.infrastructure/ente/`.
 - `DbBackupStack`: Deep Archive backup bucket (`nextcloud-glacier-backups-thonbecker`, 190-day expiration) for the Lightsail server's `backup-to-glacier.sh`, plus a dedicated IAM user for backup scripts.
 - `SearxngStack`: Lightsail container service `searxng` (Nano: 0.25 vCPU, 512 MB, scale 1) for SearXNG at `search.thonbecker.biz`. The image and settings live in `.infrastructure/searxng/`. Limiter and Valkey are off because Cloudflare Access already restricts the site.
+- `VaultwardenStack`: Lightsail container service `vaultwarden` (Nano: 0.25 vCPU, 512 MB, scale 1) at `vault.thonbecker.biz`. Database `vaultwarden` on the existing Lightsail Postgres `personal-database`. Attachments, Sends, and the RSA key are in S3 bucket `vaultwarden-data-thonbecker`. Deploy script: `.infrastructure/vaultwarden/deploy.sh`.
 
 ### Patterns
 
@@ -100,3 +101,17 @@ The photos site is the static `/out/photos` export from the pinned `ghcr.io/ente
 `photos.thonbecker.biz` is validated with an ACM certificate in us-east-1. There is no Route53 record for that name. The first deploy waits until the DNS-only ACM validation CNAME is in Cloudflare. The Lightsail certificate for `photos-api.thonbecker.biz` is attached by the deploy script only after it is `ISSUED`.
 
 Lightsail stores `ENTE_MUSEUM_YAML_B64` in plaintext, the same constraint as `SEARXNG_SECRET`. Dependabot's docker ecosystem tracks both pinned images.
+
+### Vaultwarden
+
+Vaultwarden is Lightsail container service `vaultwarden` (Nano, scale 1). There is no persistent disk, so nothing important stays in `/data`.
+
+The published `vaultwarden/server:1.37.3` image is compiled with `sqlite,mysql,postgresql` only. `.infrastructure/vaultwarden/deploy.sh` clones that tag and builds `docker/Dockerfile.debian` with `--build-arg DB=sqlite,mysql,postgresql,s3`. The image tag is `1.37.3-s3`. Later deploys reuse it. Bump `CONFIG.vaultwarden.version` to compile again.
+
+`DATABASE_URL` points at database `vaultwarden` on Lightsail Postgres `personal-database` with `sslmode=require`. The same container-to-database path as Ente: same Region, database endpoint, public mode stays off. `DATA_FOLDER`, `ATTACHMENTS_FOLDER`, and `SENDS_FOLDER` are `s3://` URLs. `TMP_FOLDER` and `TEMPLATES_FOLDER` are local paths under `/tmp` because OpenDAL cannot store those. The RSA key uses the S3 data prefix. The icon cache is disposable.
+
+`vaultwarden/runtime` starts with `REPLACE_ME` and `cutoverReady=no`. The deploy script exits before it rolls a container until `cutoverReady` is `yes` and the admin token is the existing Argon2 PHC string. Do not generate a new admin token. Lightsail stores `DATABASE_URL`, `ADMIN_TOKEN`, and the S3 secret in plaintext. Both secrets are `RETAIN`.
+
+`nextcloud-db-backup-user` can `GetObject` this bucket so `backup-to-glacier.sh` can archive the files after they leave the server. The script itself still lives in nextcloud-aws and must grow a `pg_dump` of database `vaultwarden` in the same maintenance window. Until that edit, a stopped `vaultwarden` container makes the script skip the vault.
+
+The Cloudflare WAF rule on `vault.thonbecker.biz/admin` stays in front of the proxied CNAME. The default `*.cs.amazonlightsail.com` URL does not pass through that rule.

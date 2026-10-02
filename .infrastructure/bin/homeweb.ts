@@ -10,6 +10,7 @@ import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { NetdataStack } from "../lib/netdata-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
+import { VaultwardenStack } from "../lib/vaultwarden-stack";
 import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
@@ -44,9 +45,14 @@ new NetdataStack(app, "netdata-stack", {
 
 new EnteStack(app, "ente-stack", { env });
 
-new DbBackupStack(app, "db-backup-stack", { env });
+const dbBackupStack = new DbBackupStack(app, "db-backup-stack", { env });
 
 new SearxngStack(app, "searxng-stack", { env });
+
+const vaultwardenStack = new VaultwardenStack(app, "vaultwarden-stack", {
+  env,
+});
+vaultwardenStack.addStackDependency(dbBackupStack);
 
 new S3VectorsStack(app, "s3-vectors-stack", {
   env,
@@ -61,8 +67,9 @@ new GithubOidcStack(app, "github-oidc-stack", {
   environment: "production",
   roleName: "GitHubActionsHomeWebProdDeploy",
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
-  // Direct calls from the SearXNG and Ente deploy scripts. CDK deploys go
-  // through the bootstrap roles; image push and the Lightsail deployment do not.
+  // Direct calls from the SearXNG, Ente, and Vaultwarden deploy scripts.
+  // CDK deploys go through the bootstrap roles; image push and the Lightsail
+  // deployment do not.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
       sid: "EcrAuthForSearxng",
@@ -92,7 +99,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
     }),
     // Lightsail's IAM model does not reliably support resource-level ARNs
-    // for these deploy/read actions. Both container deploy scripts call them.
+    // for these deploy/read actions. The container deploy scripts call them.
     new iam.PolicyStatement({
       sid: "DeployLightsailContainers",
       actions: [
@@ -146,6 +153,29 @@ new GithubOidcStack(app, "github-oidc-stack", {
       sid: "InvalidateEntePhotosWeb",
       actions: ["cloudfront:CreateInvalidation"],
       resources: [`arn:aws:cloudfront::${CONFIG.account}:distribution/*`],
+    }),
+    new iam.PolicyStatement({
+      sid: "PushVaultwardenImage",
+      actions: [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:CompleteLayerUpload",
+        "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart",
+        "ecr:PutImage",
+        "ecr:DescribeRepositories",
+        "ecr:DescribeImages",
+      ],
+      resources: [
+        `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/${CONFIG.vaultwarden.repositoryName}`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "ReadVaultwardenSecrets",
+      actions: ["secretsmanager:GetSecretValue"],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.vaultwarden.runtimeSecretName}-*`,
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.vaultwarden.s3SecretName}-*`,
+      ],
     }),
   ],
 });
