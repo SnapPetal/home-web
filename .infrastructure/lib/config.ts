@@ -58,4 +58,24 @@ export const CONFIG = {
     databaseDbName: "ente_db",
     adminUserId: "1580559962386438",
   },
+
+  /**
+   * Vaultwarden on a Lightsail instance. The official image is pulled by
+   * `.infrastructure/vaultwarden/user-data.sh`. Files stay on the instance disk.
+   */
+  vaultwarden: {
+    domainName: "vault.thonbecker.biz",
+    instanceName: "vaultwarden",
+    staticIpName: "vaultwarden-ip",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "micro_3_0",
+    availabilityZone: "us-east-1a",
+    runtimeSecretName: "vaultwarden/runtime",
+    readerUserName: "vaultwarden-instance",
+    image: "vaultwarden/server:1.37.3",
+    /** Existing Lightsail managed Postgres. This stack does not create it. */
+    databaseName: "personal-database",
+    databaseDbName: "vaultwarden",
+    dataDir: "/vw-data",
+  },
 } as const;

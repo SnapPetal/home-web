@@ -10,6 +10,7 @@ import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { NetdataStack } from "../lib/netdata-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
+import { VaultwardenStack } from "../lib/vaultwarden-stack";
 import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
@@ -48,6 +49,8 @@ new DbBackupStack(app, "db-backup-stack", { env });
 
 new SearxngStack(app, "searxng-stack", { env });
 
+new VaultwardenStack(app, "vaultwarden-stack", { env });
+
 new S3VectorsStack(app, "s3-vectors-stack", {
   env,
   user: iamStack.user,
@@ -61,8 +64,10 @@ new GithubOidcStack(app, "github-oidc-stack", {
   environment: "production",
   roleName: "GitHubActionsHomeWebProdDeploy",
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
-  // Direct calls from the SearXNG and Ente deploy scripts. CDK deploys go
-  // through the bootstrap roles; image push and the Lightsail deployment do not.
+  // Direct calls from the SearXNG and Ente deploy scripts.
+  // CDK deploys go through the bootstrap roles; image push and the Lightsail
+  // deployment do not. Vaultwarden is a Lightsail instance. Its boot script
+  // reads Secrets Manager with its own IAM user, not this role.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
       sid: "EcrAuthForSearxng",
@@ -92,7 +97,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
     }),
     // Lightsail's IAM model does not reliably support resource-level ARNs
-    // for these deploy/read actions. Both container deploy scripts call them.
+    // for these deploy/read actions. The container deploy scripts call them.
     new iam.PolicyStatement({
       sid: "DeployLightsailContainers",
       actions: [
