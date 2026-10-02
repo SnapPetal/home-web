@@ -42,7 +42,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack netdata-stack ente-stack db-backup-stack s3-vectors-stack; do
+          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack netdata-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack; do
             status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
             if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
               echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
@@ -51,3 +51,8 @@ jobs:
           done
           pnpm cdk synth
           pnpm cdk deploy --all --require-approval never
+      # Image push and the Lightsail deployment run after the stack exists.
+      # See .infrastructure/searxng/deploy.sh. The container service is x86_64;
+      # the script builds --platform linux/amd64.
+      - name: Deploy SearXNG container
+        run: .infrastructure/searxng/deploy.sh

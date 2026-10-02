@@ -61,6 +61,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `NetdataStack`: IAM user plus Secrets Manager secret for Netdata SNS publishing.
 - `EnteStack`: S3 bucket and IAM user for Ente Photos.
 - `DbBackupStack`: Deep Archive backup bucket (`nextcloud-glacier-backups-thonbecker`, 190-day expiration) for the Lightsail server's `backup-to-glacier.sh`, plus a dedicated IAM user for backup scripts.
+- `SearxngStack`: Lightsail container service `searxng` (Nano: 0.25 vCPU, 512 MB, scale 1) for SearXNG at `search.thonbecker.biz`. The image and settings live in `.infrastructure/searxng/`. Limiter and Valkey are off because Cloudflare Access already restricts the site.
 
 ### Patterns
 
@@ -68,3 +69,20 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - Use IAM users with access keys for external services that need long-lived credentials.
 - Rotate the Cloudflare explorer access key by creating the replacement key, updating the Cloudflare Worker secrets, verifying access, then disabling and deleting the old key.
 - Use IAM roles for AWS-managed workloads such as Lambda.
+
+### SearXNG image and deployment
+
+`CfnContainer` creates the Lightsail service (Nano, scale 1), the Lightsail certificate, the `searxng/secret` secret, and the private ECR repository `searxng`. It does not set `containerServiceDeployment` or `publicDomainNames`.
+
+The container service registry (`aws lightsail push-container-image`) needs the `lightsailctl` plugin, which GitHub-hosted runners do not have. CI instead builds `linux/amd64` (Lightsail container services are x86_64) and pushes to the private ECR repository. The container service pulls that image with the Lightsail ECR image-puller role granted on the repository.
+
+`.github/workflows/deploy.yml` runs `.infrastructure/searxng/deploy.sh` after `cdk deploy`:
+
+1. Build and push `${repository}:${GITHUB_SHA}`.
+2. Read `SEARXNG_SECRET` from Secrets Manager. It is not in git. The script passes it to `create-container-service-deployment`.
+3. Publish a public endpoint on container port 8080 with health check `/healthz`.
+4. When the Lightsail certificate is `ISSUED`, attach `search.thonbecker.biz`.
+
+Lightsail stores container environment variables in plaintext. `get-container-services` returns `SEARXNG_SECRET`, and `CreateContainerServiceDeployment` records it in CloudTrail. The secret stays out of the CloudFormation template and out of git, which is as far as Lightsail container services can isolate it. The secret's removal policy is `RETAIN`, so deleting the stack leaves `searxng/secret` behind and a recreate must import or delete that secret first.
+
+The upstream image declares a volume at `/etc/searxng`, so `settings.yml` is copied to `/opt/searxng/settings.yml` and selected with `SEARXNG_SETTINGS_PATH`. Do not set `SEARXNG_VALKEY_URL`. Dependabot's docker ecosystem tracks the pinned `searxng/searxng` tag.
