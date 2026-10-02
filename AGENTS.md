@@ -60,7 +60,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `NextcloudMonitoringStack`: Node.js 22.x Lambda in `.infrastructure/functions/nextcloud-monitor/index.ts`, triggered every hour to check Lightsail health, perform auto-recovery, and send SNS alerts to the shared `Operations Alerts` topic.
 - `NetdataStack`: IAM user plus Secrets Manager secret for Netdata SNS publishing.
 - `EnteStack`: S3 bucket and IAM user for Ente Photos.
-- `DbBackupStack`: S3 backup bucket with 7-day expiration plus a dedicated IAM user for backup scripts.
+- `DbBackupStack`: S3 backup bucket with 7-day expiration, a Deep Archive backup bucket (`nextcloud-glacier-backups-thonbecker`, 190-day expiration) for the Lightsail server's `backup-to-glacier.sh`, plus a dedicated IAM user for backup scripts.
 
 ### Patterns
 
