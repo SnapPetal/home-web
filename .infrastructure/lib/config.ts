@@ -105,12 +105,26 @@ export const CONFIG = {
   },
 
   /**
-   * Phase 1. Static files and the Godot export are on S3 and CloudFront.
-   * The Spring Boot app stays on the old server until phase 2.
+   * Personal site, phase 2. Static files and the Godot export are on S3 and
+   * CloudFront. The Spring Boot jar runs on a Lightsail instance. Bucket
+   * names match the personal-web CI jobs.
    */
   personalSite: {
     apexDomainName: "thonbecker.biz",
     wwwDomainName: "www.thonbecker.biz",
+    appDomainName: "app.thonbecker.biz",
+    bookingDomainName: "booking.thonbecker.biz",
+    instanceName: "personal-web",
+    staticIpName: "personal-web-ip",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "small_3_0",
+    availabilityZone: "us-east-1a",
+    runtimeSecretName: "personal-web/runtime",
+    readerUserName: "personal-web-instance",
     webBucketName: "personal-site-thonbecker",
+    releaseBucketName: "personal-site-releases-thonbecker",
+    /** Existing Lightsail managed Postgres. This stack does not create it. */
+    databaseName: "personal-database",
+    databaseDbName: "dbmaster",
   },
 } as const;
