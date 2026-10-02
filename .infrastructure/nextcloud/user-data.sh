@@ -134,6 +134,11 @@ services:
       OVERWRITEPROTOCOL: https
       OVERWRITECLIURL: https://__DOMAIN__
       APACHE_DISABLE_REWRITE_IP: "1"
+      # The official image keeps /root at 0700 and Apache runs PHP with
+      # HOME=/root. libpq aborts TLS when ~/.postgresql/postgresql.crt is
+      # unreadable, but skips a client certificate that does not exist.
+      PGSSLCERT: /nonexistent/postgresql.crt
+      PGSSLKEY: /nonexistent/postgresql.key
       PHP_MEMORY_LIMIT: 512M
       PHP_UPLOAD_LIMIT: 10G
       APACHE_BODY_LIMIT: "10737418240"
@@ -150,6 +155,9 @@ services:
     image: __NEXTCLOUD_IMAGE__
     restart: unless-stopped
     entrypoint: /cron.sh
+    environment:
+      PGSSLCERT: /nonexistent/postgresql.crt
+      PGSSLKEY: /nonexistent/postgresql.key
     volumes: *nc-volumes
     depends_on:
       - app
@@ -159,6 +167,10 @@ services:
     restart: unless-stopped
     user: "33:33"
     entrypoint: ["/bin/sh", "/notify-push.sh"]
+    # The push daemon does not trust the Cloudflare Origin CA certificate on
+    # nginx, so it talks to the app container directly.
+    environment:
+      NEXTCLOUD_URL: http://app
     ports:
       - "127.0.0.1:7867:7867"
     volumes:
@@ -414,11 +426,16 @@ occ config:system:set overwritehost --value="$domain"
 occ config:system:set overwriteprotocol --value=https
 occ config:system:set overwrite.cli.url --value="https://${domain}"
 occ config:system:set trusted_domains 0 --value="$domain"
+# notify_push reaches Nextcloud as http://app (see compose.yml).
+occ config:system:set trusted_domains 1 --value=app
 occ config:system:set trusted_proxies 0 --value=10.0.0.0/8
 occ config:system:set trusted_proxies 1 --value=172.16.0.0/12
 occ config:system:set trusted_proxies 2 --value=192.168.0.0/16
 occ config:system:set redis host --value=valkey
 occ background:cron
+# The image ships an .htaccess without the pretty-URL rules; without them
+# /login returns 404.
+occ maintenance:update:htaccess
 if [ ! -f /var/lib/nextcloud-repaired ]; then
   occ maintenance:repair || echo "maintenance:repair returned a warning" >&2
   touch /var/lib/nextcloud-repaired
