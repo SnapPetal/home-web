@@ -11,6 +11,7 @@ import { NetdataStack } from "../lib/netdata-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
+import { NextcloudStack } from "../lib/nextcloud-stack";
 import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
@@ -45,11 +46,14 @@ new NetdataStack(app, "netdata-stack", {
 
 new EnteStack(app, "ente-stack", { env });
 
-new DbBackupStack(app, "db-backup-stack", { env });
+const dbBackupStack = new DbBackupStack(app, "db-backup-stack", { env });
 
 new SearxngStack(app, "searxng-stack", { env });
 
 new VaultwardenStack(app, "vaultwarden-stack", { env });
+
+const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", { env });
+nextcloudStack.addStackDependency(dbBackupStack);
 
 new S3VectorsStack(app, "s3-vectors-stack", {
   env,
@@ -66,8 +70,8 @@ new GithubOidcStack(app, "github-oidc-stack", {
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
   // Direct calls from the SearXNG and Ente deploy scripts.
   // CDK deploys go through the bootstrap roles; image push and the Lightsail
-  // deployment do not. Vaultwarden is a Lightsail instance. Its boot script
-  // reads Secrets Manager with its own IAM user, not this role.
+  // deployment do not. Vaultwarden and Nextcloud are Lightsail instances.
+  // Their boot scripts read Secrets Manager with their own IAM users, not this role.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
       sid: "EcrAuthForSearxng",

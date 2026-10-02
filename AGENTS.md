@@ -63,6 +63,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `DbBackupStack`: Deep Archive backup bucket (`nextcloud-glacier-backups-thonbecker`, 190-day expiration) for the Lightsail server's `backup-to-glacier.sh`, plus a dedicated IAM user for backup scripts.
 - `SearxngStack`: Lightsail container service `searxng` (Nano: 0.25 vCPU, 512 MB, scale 1) for SearXNG at `search.thonbecker.biz`. The image and settings live in `.infrastructure/searxng/`. Limiter and Valkey are off because Cloudflare Access already restricts the site.
 - `VaultwardenStack`: Lightsail instance `vaultwarden` (Ubuntu 24.04, `micro_3_0`: 2 vCPU, 1 GB, 40 GB SSD) at `vault.thonbecker.biz`. Official image `vaultwarden/server:1.37.3`. Database `vaultwarden` on the existing Lightsail Postgres `personal-database`. Attachments, Sends, the icon cache, and the RSA key stay on `/vw-data`. Launch script: `.infrastructure/vaultwarden/user-data.sh`.
+- `NextcloudStack`: Lightsail instance `nextcloud` (Ubuntu 24.04, `medium_3_0`: 2 vCPU, 4 GB, 80 GB SSD) at `cloud.thonbecker.biz`. Official image `nextcloud:35.0.1-apache`, with Valkey and ClamAV on the same instance. Database `nextcloud` on the existing Lightsail Postgres `personal-database`. Files stay on `/nc`. Launch script: `.infrastructure/nextcloud/user-data.sh`.
 
 ### Patterns
 
@@ -116,6 +117,24 @@ The instance has a static IP and automatic snapshots at 08:00 UTC. Lightsail kee
 
 TLS is a Cloudflare Origin CA certificate, terminated by nginx, with the hostname proxied in Full (strict). Create the certificate in the Cloudflare dashboard for `vault.thonbecker.biz` and store the PEM pair in `originCert` and `originKey`. The certificate is not publicly trusted. The firewall only allows Cloudflare to connect, and Full (strict) accepts Origin CA certificates.
 
-`backup-to-glacier.sh` still lives in nextcloud-aws. It must `pg_dump` database `vaultwarden` in the same maintenance window. Attachments and Sends are not in that archive. They rely on the automatic snapshots. Until the script changes, stopping the old `vaultwarden` container makes the daily archive skip the vault.
+The Nextcloud instance cron `pg_dump`s database `vaultwarden` once those fields in `nextcloud/runtime` are filled. Attachments and Sends are not in that archive. They rely on the automatic snapshots.
 
 The Cloudflare WAF rule on `vault.thonbecker.biz/admin` stays on the proxied hostname. The static IP is not reachable from the public internet on 80 or 443.
+
+### Nextcloud
+
+Nextcloud is Lightsail instance `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`, 4 GB, 80 GB). It runs the official `nextcloud:35.0.1-apache` image, plus `valkey/valkey:8-alpine`, `clamav/clamav:1.4`, and a second container using `/cron.sh`. `notify_push` runs from the rsynced `custom_apps` binary when that binary is present. The old host has no Collabora, OnlyOffice, or imaginary service. The custom image's ffmpeg, ghostscript, and imagemagick packages are not in the official image.
+
+The instance has a static IP and automatic snapshots at 08:00 UTC. Lightsail keeps the 7 most recent daily snapshots. Ports 80 and 443 accept Cloudflare's published ranges only. Port 22 accepts the `lightsail-connect` alias only. Do not enable ufw.
+
+The database stays `nextcloud` on Lightsail Postgres `personal-database`. Public mode stays off. `/nc/data` is the Nextcloud data directory. `/nc/cloud-storage` is the local external storage mount at `/var/www/cloud-storage`. `/nc/config/config.php` is the copied config. Valkey data is `/nc/valkey`.
+
+`.infrastructure/nextcloud/user-data.sh` runs on first boot only. Lightsail runs user data with `/bin/sh` and caps it at 16 KB, so CloudFormation writes a gzipped bash script to disk, runs it with bash, and shreds it. Ubuntu 24.04 has no `awscli` package; the script installs the `aws-cli` snap and links it into `/usr/local/bin`. A later change does not re-execute and does not replace the instance. If `/dev/xvdf` exists on that first boot and has no filesystem, the script formats it and mounts it at `/nc`. `.infrastructure/nextcloud/check-disk.sh` reports the payload size and fails when it will not fit in the 64 GiB budget on the 80 GB system disk.
+
+`nextcloud/runtime` starts with `REPLACE_ME` and `cutoverReady=no`. The apply script does not start Nextcloud until `cutoverReady` is `yes`, the Origin CA material is PEM, `/nc/config/config.php` is present, and `/nc/data` is not empty. IAM user `nextcloud-instance` can read that secret and `nextcloud-db-backup-user-secret-key`, and nothing else. The reader's access key is written into the launch script by CloudFormation. It is not in git. Anyone who can read the launch script can read both secrets.
+
+After the containers are up, the apply script sets `overwritehost`, `overwriteprotocol`, `overwrite.cli.url`, and `trusted_domains` to `cloud.thonbecker.biz`. `trusted_proxies` stays the Docker ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) because nginx on this host is the proxy Nextcloud sees. nginx restores the visitor address from `CF-Connecting-IP`. It runs `occ maintenance:repair` once and `occ background:cron`. It does not run `files:scan`. It tries `notify_push:setup` until that succeeds.
+
+The Glacier job moves onto this instance. Cron is Mon–Sat 02:00 `daily` and Sunday 01:00 `full`, matching the old crontab. `daily` dumps `nextcloud`, `ente_db`, and `vaultwarden` with `postgres:18-alpine` and uploads to `nextcloud-glacier-backups-thonbecker`. `full` adds `/nc/data`, `/nc/cloud-storage`, and `/nc/config` under maintenance mode. A database whose secret fields are still `REPLACE_ME` is skipped with a warning. Nextcloud's own dump is required. Remove the old server's backup crontab in the same window so the two jobs do not both toggle maintenance mode.
+
+The hourly health lambda still watches `selfhosted-stack`. Do not point it at `nextcloud` until that old instance is stopped. The Cloudflare WAF rule on `cloud.thonbecker.biz/login` stays on the proxied hostname.

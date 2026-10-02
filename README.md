@@ -78,4 +78,20 @@ Nginx on the instance terminates TLS and proxies to `127.0.0.1:8080`, where Vaul
 
 `cdk deploy` creates the instance and the secret `vaultwarden/runtime` with `REPLACE_ME` placeholders and `cutoverReady` set to `no`. The boot script does not start Vaultwarden until that flag is `yes`, `adminToken` is the existing Argon2 hash from `VAULTWARDEN_ADMIN_TOKEN`, and `/vw-data/rsa_key.pem` is already present. Do not generate a new admin token or RSA key. The launch script contains an IAM access key that can read only this secret. That key is not in git.
 
-In the same maintenance window, change `scripts/backup-to-glacier.sh` in nextcloud-aws so it `pg_dump`s database `vaultwarden` into the staging directory, the same way it dumps Nextcloud and Ente. The staging directory is already part of the Deep Archive archive. Until that change, stopping the old container makes the script skip Vaultwarden. The files on `/vw-data` are not in that dump. They rely on the automatic snapshots, which Lightsail deletes after 7 days.
+The Nextcloud instance cron dumps database `vaultwarden` once the `vaultwarden*` fields in `nextcloud/runtime` are filled. The files on `/vw-data` are not in that dump. They rely on the automatic snapshots, which Lightsail deletes after 7 days.
+
+## Nextcloud
+
+`nextcloud-stack` runs Nextcloud on a Lightsail instance named `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`: 2 vCPU, 4 GB RAM, 80 GB SSD, $24/month). The official image is `nextcloud:35.0.1-apache`. Valkey (`valkey/valkey:8-alpine`) and ClamAV (`clamav/clamav:1.4`) run on the same instance. Cron is the image's `/cron.sh`. Client Push uses the `notify_push` binary from the copied `custom_apps` directory. The current server does not run Collabora, OnlyOffice, or imaginary.
+
+The instance has static IP `nextcloud-ip` and automatic snapshots at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). The attached static IP is free. The database stays `nextcloud` on the existing Lightsail Postgres `personal-database`. User files stay on `/nc/data`.
+
+Before scheduling the window, run `.infrastructure/nextcloud/check-disk.sh` on the current server. It prints the size of the data directory, Cloud Storage, `config`, `custom_apps`, and `themes`. It fails when that total exceeds 64 GiB, which is the 80 GB system disk minus 16 GiB for Ubuntu, images, and ClamAV definitions. It also fails when `version.php` is not 35.x. If the payload does not fit, create a Lightsail block disk, attach it as `/dev/xvdf` before the instance's first boot, and rerun the script with `--data-disk-gib`. The first boot formats an empty disk and mounts it at `/nc`.
+
+Nginx terminates a Cloudflare Origin CA certificate for `cloud.thonbecker.biz` and proxies to `127.0.0.1:8080`. Create the certificate in the Cloudflare dashboard and store it in `originCert` and `originKey`. Point the proxied A record at the static IP and set SSL mode to Full (strict). The existing WAF rule on `/login` stays. Ports 80 and 443 allow Cloudflare only. SSH is the Lightsail browser client only.
+
+`nextcloud/runtime` is created with `REPLACE_ME` and `cutoverReady` set to `no`. Copy `NEXTCLOUD_POSTGRES_*` into `dbHost`, `dbUser`, and `dbPassword`. Copy the Ente and Vaultwarden database users into the `ente*` and `vaultwarden*` fields so the moved Glacier job can dump `ente_db` and `vaultwarden`. Nextcloud keeps using the rsynced `config.php` for its own connection. Do not generate a new config secret or instance id. The containers do not start until `cutoverReady` is `yes` and `/nc/config/config.php` plus a non-empty `/nc/data` are on disk.
+
+PHP memory is 512 MB and opcache is 128 MB. The old 16 GB server used a 4 GB PHP limit and a 4 GB `/tmp` tmpfs. Those do not fit on this instance. Preview tools that the custom image added (ffmpeg, ghostscript, imagemagick) are not in the official image.
+
+The Glacier cron moves here: Mon–Sat 02:00 daily database dumps, Sunday 01:00 a full archive of the Nextcloud files under maintenance mode. Both upload to `nextcloud-glacier-backups-thonbecker` with the existing backup IAM user. Turn off the old server's copy of that cron in the same window. The hourly Lightsail health check still watches `selfhosted-stack`, not this instance.
