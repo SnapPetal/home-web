@@ -18,7 +18,7 @@ export const CONFIG = {
   /** CDN subdomain */
   cdnDomain: "cdn.thonbecker.com",
 
-  /** Lightsail instance name for monitoring */
+  /** Lightsail instance name for monitoring. Still the shared server. */
   lightsailInstanceName: "selfhosted-stack",
 
   /**
@@ -77,5 +77,30 @@ export const CONFIG = {
     databaseName: "personal-database",
     databaseDbName: "vaultwarden",
     dataDir: "/vw-data",
+  },
+
+  /**
+   * Nextcloud on a Lightsail instance. Official images are pulled by
+   * `.infrastructure/nextcloud/user-data.sh`. Files stay on the instance disk.
+   * The hourly monitor still watches `lightsailInstanceName` above.
+   */
+  nextcloud: {
+    domainName: "cloud.thonbecker.biz",
+    instanceName: "nextcloud",
+    staticIpName: "nextcloud-ip",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "medium_3_0",
+    availabilityZone: "us-east-1a",
+    runtimeSecretName: "nextcloud/runtime",
+    backupSecretName: "nextcloud-db-backup-user-secret-key",
+    readerUserName: "nextcloud-instance",
+    image: "nextcloud:35.0.1-apache",
+    valkeyImage: "valkey/valkey:8-alpine",
+    clamavImage: "clamav/clamav:1.4",
+    postgresImage: "postgres:18-alpine",
+    /** Existing Lightsail managed Postgres. This stack does not create it. */
+    databaseName: "personal-database",
+    databaseDbName: "nextcloud",
+    dataDir: "/nc/data",
   },
 } as const;
