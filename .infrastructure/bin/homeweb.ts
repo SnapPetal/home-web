@@ -12,6 +12,7 @@ import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
 import { NextcloudStack } from "../lib/nextcloud-stack";
+import { PersonalSiteStack } from "../lib/personal-site-stack";
 import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
@@ -159,7 +160,12 @@ new GithubOidcStack(app, "github-oidc-stack", {
   ],
 });
 
-// personal-web has no CDK app; its CI only pushes the container image to ECR Public.
+const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
+  env,
+});
+
+// personal-web has no CDK app. Its CI publishes the static site and the jar.
+// The ECR Public statements stay so a revert can still push the old image.
 new GithubOidcStack(app, "personal-web-github-oidc-stack", {
   env,
   terminationProtection: true,
@@ -187,6 +193,34 @@ new GithubOidcStack(app, "personal-web-github-oidc-stack", {
         "ecr-public:PutImage",
       ],
       resources: [`arn:aws:ecr-public::${CONFIG.account}:repository/personal`],
+    }),
+    new iam.PolicyStatement({
+      sid: "ReadPersonalSiteStack",
+      actions: ["cloudformation:DescribeStacks"],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/personal-site-stack/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "PublishPersonalSite",
+      actions: [
+        "s3:ListBucket",
+        "s3:GetBucketLocation",
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+      ],
+      resources: [
+        `arn:aws:s3:::${CONFIG.personalSite.webBucketName}`,
+        `arn:aws:s3:::${CONFIG.personalSite.webBucketName}/*`,
+        `arn:aws:s3:::${CONFIG.personalSite.releaseBucketName}`,
+        `arn:aws:s3:::${CONFIG.personalSite.releaseBucketName}/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "InvalidatePersonalSite",
+      actions: ["cloudfront:CreateInvalidation"],
+      resources: [personalSiteStack.distribution.distributionArn],
     }),
   ],
 });

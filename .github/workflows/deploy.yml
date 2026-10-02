@@ -42,7 +42,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack netdata-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack vaultwarden-stack nextcloud-stack; do
+          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack netdata-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack vaultwarden-stack nextcloud-stack personal-site-stack; do
             status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
             if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
               echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."

@@ -1,0 +1,352 @@
+import {
+  Duration,
+  Fn,
+  RemovalPolicy,
+  Stack,
+  StackProps,
+  CfnOutput,
+} from "aws-cdk-lib";
+import { Construct } from "constructs";
+import * as fs from "fs";
+import * as path from "path";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
+import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
+import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lightsail from "aws-cdk-lib/aws-lightsail";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import { CONFIG } from "./config";
+
+/**
+ * Cloudflare ranges published at https://www.cloudflare.com/ips-v4 and
+ * https://www.cloudflare.com/ips-v6 on 2026-10-02. A later stack update can
+ * refresh the firewall without replacing the instance.
+ */
+const CLOUDFLARE_IPV4 = [
+  "173.245.48.0/20",
+  "103.21.244.0/22",
+  "103.22.200.0/22",
+  "103.31.4.0/22",
+  "141.101.64.0/18",
+  "108.162.192.0/18",
+  "190.93.240.0/20",
+  "188.114.96.0/20",
+  "197.234.240.0/22",
+  "198.41.128.0/17",
+  "162.158.0.0/15",
+  "104.16.0.0/13",
+  "104.24.0.0/14",
+  "172.64.0.0/13",
+  "131.0.72.0/22",
+];
+
+const CLOUDFLARE_IPV6 = [
+  "2400:cb00::/32",
+  "2606:4700::/32",
+  "2803:f800::/32",
+  "2405:b500::/32",
+  "2405:8100::/32",
+  "2a06:98c0::/29",
+  "2c0f:f248::/32",
+];
+
+/**
+ * Personal site. Static files and the Godot web export are on S3 and
+ * CloudFront. The Spring Boot jar runs under systemd on a Lightsail
+ * instance, Temurin 25, no container.
+ *
+ * The database stays `dbmaster` on the existing Lightsail Postgres
+ * `personal-database`. Public mode stays off. TLS for app and booking is a
+ * Cloudflare Origin CA certificate. The apex and www names use ACM on
+ * CloudFront. Cloudflare proxies every hostname in Full (strict).
+ *
+ * User data runs only on first boot. A timer reads `personal-web/runtime`
+ * and starts the jar once `cutoverReady` is `yes`.
+ */
+export class PersonalSiteStack extends Stack {
+  public readonly distribution: cloudfront.Distribution;
+
+  constructor(scope: Construct, id: string, props?: StackProps) {
+    super(scope, id, props);
+
+    const webBucket = new s3.Bucket(this, "WebBucket", {
+      bucketName: CONFIG.personalSite.webBucketName,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      removalPolicy: RemovalPolicy.RETAIN,
+      lifecycleRules: [
+        {
+          id: "abort-incomplete-uploads",
+          enabled: true,
+          abortIncompleteMultipartUploadAfter: Duration.days(1),
+        },
+      ],
+    });
+
+    const releaseBucket = new s3.Bucket(this, "ReleaseBucket", {
+      bucketName: CONFIG.personalSite.releaseBucketName,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+      removalPolicy: RemovalPolicy.RETAIN,
+      lifecycleRules: [
+        {
+          id: "abort-incomplete-uploads",
+          enabled: true,
+          abortIncompleteMultipartUploadAfter: Duration.days(1),
+        },
+      ],
+    });
+
+    // thonbecker.biz is on Cloudflare, not a Route53 zone. CloudFormation
+    // stays on this certificate until the DNS-only validation CNAMEs are
+    // added in Cloudflare.
+    const webCertificate = new acm.Certificate(this, "WebCertificate", {
+      domainName: CONFIG.personalSite.apexDomainName,
+      subjectAlternativeNames: [CONFIG.personalSite.wwwDomainName],
+      validation: acm.CertificateValidation.fromDns(),
+    });
+
+    const webRewrite = new cloudfront.Function(this, "WebRewrite", {
+      comment:
+        "Match the apex nginx try_files, and send /tankgame to its index",
+      code: cloudfront.FunctionCode.fromInline(
+        [
+          "function handler(event) {",
+          "  var request = event.request;",
+          "  var uri = request.uri;",
+          "  if (uri === '/tankgame') {",
+          "    return {",
+          "      statusCode: 301,",
+          "      statusDescription: 'Moved Permanently',",
+          "      headers: { location: { value: '/tankgame/' } }",
+          "    };",
+          "  }",
+          "  if (uri.endsWith('/')) {",
+          "    request.uri += 'index.html';",
+          "  } else if (uri.indexOf('.') === -1) {",
+          "    request.uri += '.html';",
+          "  }",
+          "  return request;",
+          "}",
+        ].join("\n"),
+      ),
+    });
+
+    this.distribution = new cloudfront.Distribution(this, "WebDistribution", {
+      defaultBehavior: {
+        origin: origins.S3BucketOrigin.withOriginAccessControl(webBucket),
+        allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        compress: true,
+        functionAssociations: [
+          {
+            function: webRewrite,
+            eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+          },
+        ],
+      },
+      defaultRootObject: "index.html",
+      domainNames: [
+        CONFIG.personalSite.apexDomainName,
+        CONFIG.personalSite.wwwDomainName,
+      ],
+      certificate: webCertificate,
+      minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+      httpVersion: cloudfront.HttpVersion.HTTP3,
+      priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+    });
+
+    const reader = new iam.User(this, "InstanceReader", {
+      userName: CONFIG.personalSite.readerUserName,
+    });
+    reader.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ReadPersonalWebRuntime",
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: [
+          `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.runtimeSecretName}-*`,
+        ],
+      }),
+    );
+    reader.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ReadPersonalWebRelease",
+        actions: ["s3:GetObject", "s3:ListBucket"],
+        resources: [releaseBucket.bucketArn, `${releaseBucket.bucketArn}/*`],
+      }),
+    );
+    reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const accessKey = new iam.CfnAccessKey(this, "InstanceReaderAccessKey", {
+      userName: reader.userName,
+    });
+    accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    // Applied only when the secret is created. Fill it during the
+    // maintenance window. Leave cutoverReady as "no" until DNS is ready.
+    const runtimeSecret = new secretsmanager.Secret(
+      this,
+      "PersonalWebRuntime",
+      {
+        secretName: CONFIG.personalSite.runtimeSecretName,
+        description:
+          "PersonalWeb database, AWS, Nextcloud, Cloudflare Access, and Origin CA material. Read by the instance at boot. Not stored in git.",
+        generateSecretString: {
+          secretStringTemplate: JSON.stringify({
+            dbHost: "REPLACE_ME",
+            dbPort: "5432",
+            dbName: "dbmaster",
+            dbUser: "REPLACE_ME",
+            dbPassword: "REPLACE_ME",
+            awsAccessKeyId: "REPLACE_ME",
+            awsSecretAccessKey: "REPLACE_ME",
+            awsRegion: "us-east-1",
+            nextcloudUsername: "REPLACE_ME",
+            nextcloudAppPassword: "REPLACE_ME",
+            cfAccessIssuer: "REPLACE_ME",
+            cfAccessAudience: "REPLACE_ME",
+            cfAccessAdminEmail: "thon.becker@gmail.com",
+            perenualApiKey: "REPLACE_ME",
+            posthogEnabled: "false",
+            posthogApiKey: "",
+            posthogProjectToken: "",
+            originCert: "REPLACE_ME",
+            originKey: "REPLACE_ME",
+            cutoverReady: "no",
+          }),
+          generateStringKey: "generatedUnused",
+          excludePunctuation: true,
+          passwordLength: 32,
+        },
+        removalPolicy: RemovalPolicy.RETAIN,
+      },
+    );
+
+    const launchScript = [
+      ["__APP_DOMAIN__", CONFIG.personalSite.appDomainName],
+      ["__BOOKING_DOMAIN__", CONFIG.personalSite.bookingDomainName],
+      ["__APEX_DOMAIN__", CONFIG.personalSite.apexDomainName],
+      ["__RUNTIME_SECRET_ID__", CONFIG.personalSite.runtimeSecretName],
+      ["__RELEASE_BUCKET__", CONFIG.personalSite.releaseBucketName],
+      ["__AWS_REGION__", CONFIG.region],
+    ].reduce(
+      (script, [token, value]) => script.split(token).join(value),
+      fs.readFileSync(
+        path.join(__dirname, "../personal-site/user-data.sh"),
+        "utf8",
+      ),
+    );
+
+    const webPort = (port: number): lightsail.CfnInstance.PortProperty => ({
+      fromPort: port,
+      toPort: port,
+      protocol: "tcp",
+      cidrs: CLOUDFLARE_IPV4,
+      ipv6Cidrs: CLOUDFLARE_IPV6,
+    });
+
+    // small_3_0 is 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month.
+    const instance = new lightsail.CfnInstance(this, "Instance", {
+      instanceName: CONFIG.personalSite.instanceName,
+      blueprintId: CONFIG.personalSite.blueprintId,
+      bundleId: CONFIG.personalSite.bundleId,
+      availabilityZone: CONFIG.personalSite.availabilityZone,
+      addOns: [
+        {
+          addOnType: "AutoSnapshot",
+          status: "Enabled",
+          autoSnapshotAddOnRequest: { snapshotTimeOfDay: "08:00" },
+        },
+      ],
+      networking: {
+        ports: [
+          webPort(80),
+          webPort(443),
+          {
+            fromPort: 22,
+            toPort: 22,
+            protocol: "tcp",
+            cidrListAliases: ["lightsail-connect"],
+          },
+        ],
+      },
+      // Lightsail prepends its own commands and runs user data with /bin/sh.
+      // Write the bash script to disk and run it with bash, then remove it
+      // because it contains the reader access key.
+      userData: Fn.join("", [
+        "cat > /root/personal-web-launch.sh <<'PERSONAL_LAUNCH_EOF'\n",
+        launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
+        Fn.sub(
+          [
+            "printf '%s' '${ReaderAccessKeyId}' > /etc/personal-web/reader-access-key-id",
+            "printf '%s' '${ReaderSecretAccessKey}' > /etc/personal-web/reader-secret-access-key",
+            "chmod 600 /etc/personal-web/reader-access-key-id /etc/personal-web/reader-secret-access-key",
+            "systemctl start personal-web-apply.service || true",
+            "systemctl start personal-web-apply.timer",
+            "",
+          ].join("\n"),
+          {
+            ReaderAccessKeyId: accessKey.ref,
+            ReaderSecretAccessKey: accessKey.attrSecretAccessKey,
+          },
+        ),
+        "PERSONAL_LAUNCH_EOF\n",
+        "chmod 700 /root/personal-web-launch.sh\n",
+        "bash /root/personal-web-launch.sh\n",
+        "rc=$?\n",
+        "shred -u /root/personal-web-launch.sh\n",
+        "exit $rc\n",
+      ]),
+    });
+    instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    instance.node.addDependency(runtimeSecret);
+
+    const staticIp = new lightsail.CfnStaticIp(this, "StaticIp", {
+      staticIpName: CONFIG.personalSite.staticIpName,
+      attachedTo: instance.ref,
+    });
+    staticIp.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    new CfnOutput(this, "InstanceName", {
+      value: CONFIG.personalSite.instanceName,
+    });
+    new CfnOutput(this, "StaticIpAddress", {
+      value: staticIp.attrIpAddress,
+      description:
+        "Cloudflare proxied A record target for app.thonbecker.biz and booking.thonbecker.biz.",
+    });
+    new CfnOutput(this, "StaticIpName", {
+      value: CONFIG.personalSite.staticIpName,
+    });
+    new CfnOutput(this, "AppDomainName", {
+      value: CONFIG.personalSite.appDomainName,
+    });
+    new CfnOutput(this, "BookingDomainName", {
+      value: CONFIG.personalSite.bookingDomainName,
+    });
+    new CfnOutput(this, "WebDomainName", {
+      value: CONFIG.personalSite.apexDomainName,
+    });
+    new CfnOutput(this, "WebBucketName", {
+      value: webBucket.bucketName,
+    });
+    new CfnOutput(this, "ReleaseBucketName", {
+      value: releaseBucket.bucketName,
+    });
+    new CfnOutput(this, "DistributionId", {
+      value: this.distribution.distributionId,
+    });
+    new CfnOutput(this, "DistributionDomainName", {
+      value: this.distribution.distributionDomainName,
+      description:
+        "Cloudflare CNAME target for thonbecker.biz and www. Hostname only, proxied, after the ACM certificate is issued.",
+    });
+    new CfnOutput(this, "RuntimeSecretName", {
+      value: runtimeSecret.secretName,
+    });
+  }
+}
