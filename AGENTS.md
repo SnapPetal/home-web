@@ -64,6 +64,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `SearxngStack`: Lightsail container service `searxng` (Nano: 0.25 vCPU, 512 MB, scale 1) for SearXNG at `search.thonbecker.biz`. The image and settings live in `.infrastructure/searxng/`. Limiter and Valkey are off because Cloudflare Access already restricts the site.
 - `VaultwardenStack`: Lightsail instance `vaultwarden` (Ubuntu 24.04, `micro_3_0`: 2 vCPU, 1 GB, 40 GB SSD) at `vault.thonbecker.biz`. Official image `vaultwarden/server:1.37.3`. Database `vaultwarden` on the existing Lightsail Postgres `personal-database`. Attachments, Sends, the icon cache, and the RSA key stay on `/vw-data`. Launch script: `.infrastructure/vaultwarden/user-data.sh`.
 - `NextcloudStack`: Lightsail instance `nextcloud` (Ubuntu 24.04, `medium_3_0`: 2 vCPU, 4 GB, 80 GB SSD) at `cloud.thonbecker.biz`. Official image `nextcloud:35.0.1-apache`, with Valkey and ClamAV on the same instance. Database `nextcloud` on the existing Lightsail Postgres `personal-database`. Files stay on `/nc`. Launch script: `.infrastructure/nextcloud/user-data.sh`.
+- `PersonalSiteStack`: Static site and Godot export on bucket `personal-site-thonbecker` and CloudFront for `thonbecker.biz` and `www.thonbecker.biz`. Spring Boot runs as a systemd service on Lightsail instance `personal-web` (Ubuntu 24.04, `small_3_0`, Temurin 25, no container) for `app.thonbecker.biz` and `booking.thonbecker.biz`. Database `dbmaster` on `personal-database`. Launch script: `.infrastructure/personal-site/user-data.sh`.
 
 ### Patterns
 
@@ -138,3 +139,17 @@ After the containers are up, the apply script sets `overwritehost`, `overwritepr
 The Glacier job moves onto this instance. Cron is Mon–Sat 02:00 `daily` and Sunday 01:00 `full`, matching the old crontab. `daily` dumps `nextcloud`, `ente_db`, and `vaultwarden` with `postgres:18-alpine` and uploads to `nextcloud-glacier-backups-thonbecker`. `full` adds `/nc/data`, `/nc/cloud-storage`, and `/nc/config` under maintenance mode. A database whose secret fields are still `REPLACE_ME` is skipped with a warning. Nextcloud's own dump is required. Remove the old server's backup crontab in the same window so the two jobs do not both toggle maintenance mode.
 
 The hourly health lambda still watches `selfhosted-stack`. Do not point it at `nextcloud` until that old instance is stopped. The Cloudflare WAF rule on `cloud.thonbecker.biz/login` stays on the proxied hostname.
+
+### Personal site
+
+`thonbecker.biz` and `www.thonbecker.biz` are the static site plus the Godot web export on bucket `personal-site-thonbecker` and CloudFront. A viewer-request function appends `index.html` or `.html`, and redirects `/tankgame` to `/tankgame/`. The certificate is ACM in us-east-1. There is no Route53 record. The first deploy waits until the DNS-only validation CNAMEs are in Cloudflare.
+
+`app.thonbecker.biz` and `booking.thonbecker.biz` are Lightsail instance `personal-web` (Ubuntu 24.04, bundle `small_3_0`, 2 GB). It runs the Spring Boot jar with Temurin 25 under systemd. There is no container and no custom JDK build. Nginx terminates a Cloudflare Origin CA certificate and proxies to `127.0.0.1:8080`. `app` redirects `/` to the apex and proxies everything else, including WebSockets. `booking` proxies only booking and shared asset paths. Ports 80 and 443 accept Cloudflare ranges only. Port 22 accepts `lightsail-connect` only. Do not enable ufw.
+
+The database stays `dbmaster` on Lightsail Postgres `personal-database`. Public mode stays off. The apply script sets `SPRING_DATASOURCE_URL` with `sslmode=require`. The jar is not on the instance disk until CI uploads it to `personal-site-releases-thonbecker`. The timer pulls that object and restarts the service. Port 22 is not open to GitHub Actions, so the deploy does not SSH.
+
+`.infrastructure/personal-site/user-data.sh` runs on first boot only. Lightsail runs user data with `/bin/sh`, so the stack writes the script and runs it with bash, then shreds it. Ubuntu 24.04 has no `awscli` package; the script installs the `aws-cli` snap.
+
+`personal-web/runtime` starts with `REPLACE_ME` and `cutoverReady=no`. The timer does not start Spring Boot until `cutoverReady` is `yes`, the Origin CA material is PEM, the required secret fields are set, and the jar is on disk. IAM user `personal-web-instance` can read that secret and the release bucket, and nothing else. The reader's access key is written into the launch script. It is not in git.
+
+The GitHub role `GitHubActionsPersonalWebProdDeploy` keeps its ECR Public permissions and can also publish the web bucket, upload the jar, and invalidate this distribution. The hourly health lambda still watches `selfhosted-stack`. `e.thonbecker.biz` stays the PostHog proxy and is not part of this stack.
