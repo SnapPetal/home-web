@@ -2,14 +2,10 @@
   "name": "homeweb",
   "version": "0.1.0",
   "packageManager": "pnpm@12.4.2",
-  "bin": {
-    "homeweb": "bin/homeweb.js"
-  },
   "scripts": {
     "build": "tsc",
     "watch": "tsc -w",
     "cdk": "cdk",
-    "compile": "tsc",
     "format": "prettier . --write"
   },
   "devDependencies": {
