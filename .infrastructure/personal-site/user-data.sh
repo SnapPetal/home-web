@@ -229,8 +229,17 @@ if ! sync_jar; then
   exit 1
 fi
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-nginx -t
-systemctl restart nginx
+# Restarting nginx every tick drops open WebSockets. Reload only when the cert changes.
+tls_stamp=/var/lib/personal-web-tls.sha
+tls=$(cat /etc/ssl/personal-web/origin.pem /etc/ssl/personal-web/origin.key | sha256sum | awk '{print $1}')
+if ! systemctl is-active --quiet nginx; then
+  nginx -t
+  systemctl start nginx
+elif [ ! -f "$tls_stamp" ] || [ "$(cat "$tls_stamp")" != "$tls" ]; then
+  nginx -t
+  systemctl reload nginx
+fi
+printf '%s\n' "$tls" > "$tls_stamp"
 stamp=/var/lib/personal-web-applied.sha
 current=$(sha256sum /etc/personal-web/env /etc/ssl/personal-web/origin.pem /etc/ssl/personal-web/origin.key /opt/personal-web/personal-web.jar | sha256sum | awk '{print $1}')
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$current" ] && systemctl is-active --quiet personal-web; then
