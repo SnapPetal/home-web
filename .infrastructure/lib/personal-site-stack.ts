@@ -234,6 +234,7 @@ export class PersonalSiteStack extends Stack {
       ["__RUNTIME_SECRET_ID__", CONFIG.personalSite.runtimeSecretName],
       ["__RELEASE_BUCKET__", CONFIG.personalSite.releaseBucketName],
       ["__AWS_REGION__", CONFIG.region],
+      ["__MEDIACONVERT_ROLE_ARN__", CONFIG.personalSite.mediaConvertRoleArn],
     ].reduce(
       (script, [token, value]) => script.split(token).join(value),
       fs.readFileSync(

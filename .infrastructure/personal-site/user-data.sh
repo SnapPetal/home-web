@@ -15,7 +15,9 @@ export DEBIAN_FRONTEND=noninteractive
 exec > >(tee -a /var/log/personal-web-user-data.log) 2>&1
 
 apt-get update
-apt-get install -y nginx python3 ca-certificates curl libgomp1
+# The audio libraries match the Aptfile the old buildpack image installed.
+apt-get install -y nginx python3 ca-certificates curl libgomp1 \
+  libglib2.0-0t64 libpulse0 libsndfile1 libasound2t64
 # Ubuntu 24.04 has no awscli package. systemd's PATH has no /snap/bin.
 snap install aws-cli --classic
 ln -sf /snap/bin/aws /usr/local/bin/aws
@@ -179,6 +181,7 @@ env = "".join([
     line("PERSONAL_POSTHOG_ENABLED", str(secret.get("posthogEnabled") or "false").strip()),
     line("PERSONAL_POSTHOG_API_KEY", str(secret.get("posthogApiKey") or "").strip()),
     line("PERSONAL_POSTHOG_PROJECT_TOKEN", str(secret.get("posthogProjectToken") or "").strip()),
+    line("SKATETRICKS_MEDIACONVERT_ROLE_ARN", "__MEDIACONVERT_ROLE_ARN__"),
     line("JAVA_TOOL_OPTIONS", "-Xmx768m"),
 ])
 path = Path("/etc/personal-web/env")

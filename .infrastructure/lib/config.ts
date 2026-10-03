@@ -123,6 +123,9 @@ export const CONFIG = {
     readerUserName: "personal-web-instance",
     webBucketName: "personal-site-thonbecker",
     releaseBucketName: "personal-site-releases-thonbecker",
+    /** The app has no default for this. Skateboard video jobs fail without it. */
+    mediaConvertRoleArn:
+      "arn:aws:iam::664759038511:role/homeweb-skatetricks-mediaconvert-role",
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "dbmaster",
