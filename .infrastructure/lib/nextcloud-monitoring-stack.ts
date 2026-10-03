@@ -60,16 +60,20 @@ export class NextcloudMonitoringStack extends Stack {
         forceDockerBundling: true,
         esbuildVersion: "0.28",
       },
-      timeout: Duration.seconds(120),
+      // One recovery waits up to 90 s each for stop and start.
+      timeout: Duration.seconds(600),
       memorySize: 128,
       environment: {
-        INSTANCE_NAME: CONFIG.lightsailInstanceName,
+        INSTANCE_NAMES: CONFIG.monitoredInstanceNames.join(","),
         SNS_TOPIC_ARN: this.alertTopic.topicArn,
         REGION: CONFIG.region,
       },
     });
 
-    const instanceArn = `arn:aws:lightsail:${CONFIG.region}:${this.account}:Instance/${CONFIG.lightsailInstanceName}`;
+    const instanceArns = CONFIG.monitoredInstanceNames.map(
+      (name) =>
+        `arn:aws:lightsail:${CONFIG.region}:${this.account}:Instance/${name}`,
+    );
 
     monitorFn.addToRolePolicy(
       new iam.PolicyStatement({
@@ -85,7 +89,7 @@ export class NextcloudMonitoringStack extends Stack {
           "lightsail:StartInstance",
           "lightsail:GetInstanceState",
         ],
-        resources: [instanceArn],
+        resources: instanceArns,
       }),
     );
 
