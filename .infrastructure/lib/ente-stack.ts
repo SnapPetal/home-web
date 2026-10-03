@@ -79,8 +79,24 @@ export class EnteStack extends Stack {
       userName: "ente-s3-user",
     });
 
-    bucket.grantReadWrite(user);
-    bucket.grantPutAcl(user);
+    // ACLs are disabled (BucketOwnerEnforced) and Object Lock is off, so the
+    // ACL, legal hold, and retention actions from grantReadWrite are omitted.
+    user.addToPolicy(
+      new iam.PolicyStatement({
+        effect: iam.Effect.ALLOW,
+        actions: [
+          "s3:GetObject*",
+          "s3:GetBucket*",
+          "s3:List*",
+          "s3:DeleteObject*",
+          "s3:PutObject",
+          "s3:PutObjectTagging",
+          "s3:PutObjectVersionTagging",
+          "s3:Abort*",
+        ],
+        resources: [bucket.bucketArn, bucket.arnForObjects("*")],
+      }),
+    );
 
     user.addToPolicy(
       new iam.PolicyStatement({

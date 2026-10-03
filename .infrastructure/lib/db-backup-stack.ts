@@ -51,12 +51,9 @@ export class DbBackupStack extends Stack {
     backupUser.addToPolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
-        actions: [
-          "s3:PutObject",
-          "s3:GetObject",
-          "s3:DeleteObject",
-          "s3:AbortMultipartUpload",
-        ],
+        // No DeleteObject: a compromised instance must not be able to erase
+        // backups. Expiration is handled by the bucket lifecycle rule.
+        actions: ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
         resources: [glacierBucket.arnForObjects("*")],
       }),
     );
