@@ -51,6 +51,18 @@ jobs:
           done
           pnpm cdk synth
           pnpm cdk deploy --all --require-approval never
+      # Stack policies are not a CDK setting. Deny replacing or deleting the
+      # Lightsail instance and static IP; in-place updates still apply. To
+      # replace one on purpose, see docs/stack-policies.md.
+      - name: Protect Lightsail instances from replacement
+        run: |
+          policy='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/StaticIp"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          for stack in personal-site-stack nextcloud-stack vaultwarden-stack; do
+            aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$policy"
+          done
       # Image push and the Lightsail deployment run after the stack exists.
       # See .infrastructure/searxng/deploy.sh. The container service is x86_64;
       # the script builds --platform linux/amd64.
