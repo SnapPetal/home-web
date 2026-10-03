@@ -176,25 +176,6 @@ new GithubOidcStack(app, "personal-web-github-oidc-stack", {
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
   policyStatements: [
     new iam.PolicyStatement({
-      sid: "EcrPublicLogin",
-      actions: [
-        "ecr-public:GetAuthorizationToken",
-        "sts:GetServiceBearerToken",
-      ],
-      resources: ["*"],
-    }),
-    new iam.PolicyStatement({
-      sid: "PushPersonalImage",
-      actions: [
-        "ecr-public:BatchCheckLayerAvailability",
-        "ecr-public:CompleteLayerUpload",
-        "ecr-public:InitiateLayerUpload",
-        "ecr-public:UploadLayerPart",
-        "ecr-public:PutImage",
-      ],
-      resources: [`arn:aws:ecr-public::${CONFIG.account}:repository/personal`],
-    }),
-    new iam.PolicyStatement({
       sid: "ReadPersonalSiteStack",
       actions: ["cloudformation:DescribeStacks"],
       resources: [
