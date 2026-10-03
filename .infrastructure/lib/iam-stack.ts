@@ -52,22 +52,6 @@ export class IamStack extends Stack {
       },
     });
 
-    const personalWebAdminCredentials = new secretsmanager.Secret(
-      this,
-      "PersonalWebAdminCredentials",
-      {
-        secretName: "personalweb/admin-credentials",
-        description:
-          "HTTP Basic credentials for PersonalWeb booking administration.",
-        generateSecretString: {
-          secretStringTemplate: JSON.stringify({ username: "admin" }),
-          generateStringKey: "password",
-          passwordLength: 32,
-          excludePunctuation: true,
-        },
-      },
-    );
-
     // Managed policy for PersonalWeb AWS service integrations.
     const policy = new iam.ManagedPolicy(this, "PersonalWebServicesPolicy", {
       managedPolicyName: "homeweb-personalweb-services-policy",
@@ -81,11 +65,6 @@ export class IamStack extends Stack {
             "bedrock:GetFoundationModel",
           ],
           resources: ["*"],
-        }),
-        new iam.PolicyStatement({
-          effect: iam.Effect.ALLOW,
-          actions: ["secretsmanager:GetSecretValue"],
-          resources: [personalWebAdminCredentials.secretArn],
         }),
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
@@ -174,12 +153,6 @@ export class IamStack extends Stack {
       value: this.mediaConvertRole.roleArn,
       description:
         "MediaConvert execution role ARN for Skatetricks transcoding",
-    });
-
-    new CfnOutput(this, "PersonalWebAdminCredentialsSecretArn", {
-      value: personalWebAdminCredentials.secretArn,
-      description:
-        "Secrets Manager ARN for the PersonalWeb booking administrator credentials",
     });
   }
 }

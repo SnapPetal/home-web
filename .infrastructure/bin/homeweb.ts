@@ -7,7 +7,6 @@ import { NextcloudMonitoringStack } from "../lib/nextcloud-monitoring-stack";
 import { EnteStack } from "../lib/ente-stack";
 import { DbBackupStack } from "../lib/db-backup-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
-import { NetdataStack } from "../lib/netdata-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
@@ -34,16 +33,7 @@ const iamStack = new IamStack(app, "iam-stack", {
   processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
 });
 
-const monitoringStack = new NextcloudMonitoringStack(
-  app,
-  "nextcloud-monitoring-stack",
-  { env },
-);
-
-new NetdataStack(app, "netdata-stack", {
-  env,
-  snsTopic: monitoringStack.alertTopic,
-});
+new NextcloudMonitoringStack(app, "nextcloud-monitoring-stack", { env });
 
 new EnteStack(app, "ente-stack", { env });
 
