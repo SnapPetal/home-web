@@ -164,8 +164,8 @@ const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
   env,
 });
 
-// personal-web has no CDK app. Phase 1 publishes the static site only.
-// The ECR Public statements stay so the current container workflow still runs.
+// personal-web has no CDK app. Its CI publishes the static site and the jar.
+// The ECR Public statements stay so a revert can still push the old image.
 new GithubOidcStack(app, "personal-web-github-oidc-stack", {
   env,
   terminationProtection: true,
@@ -213,6 +213,14 @@ new GithubOidcStack(app, "personal-web-github-oidc-stack", {
       resources: [
         `arn:aws:s3:::${CONFIG.personalSite.webBucketName}`,
         `arn:aws:s3:::${CONFIG.personalSite.webBucketName}/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "UploadPersonalSiteJar",
+      actions: ["s3:ListBucket", "s3:GetObject", "s3:PutObject"],
+      resources: [
+        `arn:aws:s3:::${CONFIG.personalSite.releaseBucketName}`,
+        `arn:aws:s3:::${CONFIG.personalSite.releaseBucketName}/*`,
       ],
     }),
     new iam.PolicyStatement({
