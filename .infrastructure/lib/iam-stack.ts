@@ -1,8 +1,15 @@
-import { Stack, StackProps, CfnOutput, SecretValue } from "aws-cdk-lib";
+import {
+  Stack,
+  StackProps,
+  CfnOutput,
+  RemovalPolicy,
+  SecretValue,
+} from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as ses from "aws-cdk-lib/aws-ses";
+import { CONFIG } from "./config";
 
 interface IamStackProps extends StackProps {
   processedMediaBucketArn: string;
@@ -16,7 +23,7 @@ export class IamStack extends Stack {
     super(scope, id, props);
 
     this.mediaConvertRole = new iam.Role(this, "SkateTricksMediaConvertRole", {
-      roleName: "homeweb-skatetricks-mediaconvert-role",
+      roleName: CONFIG.personalSite.mediaConvertRoleName,
       assumedBy: new iam.ServicePrincipal("mediaconvert.amazonaws.com"),
       description:
         "MediaConvert execution role for PersonalWeb Skatetricks transcoding",
@@ -110,11 +117,13 @@ export class IamStack extends Stack {
     });
     const userResource = this.user.node.defaultChild as iam.CfnUser;
     userResource.overrideLogicalId("BedrockPollyS3UserEEBCB033");
+    this.user.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     // Create access key for the user
     const accessKey = new iam.CfnAccessKey(this, "UserAccessKey", {
       userName: this.user.userName,
     });
+    accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     // Output user ARN and access credentials
     new CfnOutput(this, "UserArn", {
@@ -135,8 +144,9 @@ export class IamStack extends Stack {
         secretAccessKey: SecretValue.resourceAttribute(
           accessKey.attrSecretAccessKey,
         ),
-        region: SecretValue.unsafePlainText("us-east-1"),
+        region: SecretValue.unsafePlainText(CONFIG.region),
       },
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     // Create SES email identity for verified sender

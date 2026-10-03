@@ -19,10 +19,6 @@ set -euo pipefail
 STACK_NAME="${ENTE_STACK_NAME:-ente-stack}"
 AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 export AWS_REGION AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-$AWS_REGION}"
-PHOTOS_BUCKET="ente-photos-thonbecker"
-ADMIN_USER_ID="1580559962386438"
-API_ORIGIN="https://photos-api.thonbecker.biz"
-WEB_ORIGIN="https://photos.thonbecker.biz"
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
@@ -125,6 +121,10 @@ SERVICE_URL=$(require_output MuseumServiceUrl)
 WEB_BUCKET=$(require_output WebBucketName)
 WEB_DOMAIN=$(require_output WebDomainName)
 DISTRIBUTION_ID=$(require_output PhotosDistributionId)
+PHOTOS_BUCKET=$(require_output BucketName)
+ADMIN_USER_ID=$(require_output AdminUserId)
+API_ORIGIN="https://${DOMAIN_NAME}"
+WEB_ORIGIN="https://${WEB_DOMAIN}"
 
 probe_service() {
   aws lightsail get-container-services \
@@ -201,9 +201,9 @@ sample_keys = {
 samples = [key for key, value in sample_keys.items() if runtime.get(key) == value]
 if missing or placeholders or samples:
     print(
-        "ente/runtime is not ready. Copy the current server .env values "
-        "(ENTE_POSTGRES_*, ENTE_JWT_SECRET, ENTE_KEY_ENCRYPTION, ENTE_KEY_HASH, "
-        "ENTE_SMTP_*) into this secret. Do not generate new JWT, encryption, or hash keys.",
+        "ente/runtime is not ready. Fill the database, JWT, key, and SMTP "
+        "values from the existing Ente library. Do not generate new JWT, "
+        "encryption, or hash keys.",
         file=sys.stderr,
     )
     if missing:

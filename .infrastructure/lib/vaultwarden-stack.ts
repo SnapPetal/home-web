@@ -12,40 +12,8 @@ import * as path from "path";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 import { CONFIG } from "./config";
-
-/**
- * Cloudflare ranges published at https://www.cloudflare.com/ips-v4 and
- * https://www.cloudflare.com/ips-v6 on 2026-10-02. A later stack update can
- * refresh the firewall without replacing the instance.
- */
-const CLOUDFLARE_IPV4 = [
-  "173.245.48.0/20",
-  "103.21.244.0/22",
-  "103.22.200.0/22",
-  "103.31.4.0/22",
-  "141.101.64.0/18",
-  "108.162.192.0/18",
-  "190.93.240.0/20",
-  "188.114.96.0/20",
-  "197.234.240.0/22",
-  "198.41.128.0/17",
-  "162.158.0.0/15",
-  "104.16.0.0/13",
-  "104.24.0.0/14",
-  "172.64.0.0/13",
-  "131.0.72.0/22",
-];
-
-const CLOUDFLARE_IPV6 = [
-  "2400:cb00::/32",
-  "2606:4700::/32",
-  "2803:f800::/32",
-  "2405:b500::/32",
-  "2405:8100::/32",
-  "2a06:98c0::/29",
-  "2c0f:f248::/32",
-];
 
 /**
  * Vaultwarden on a Lightsail instance, official image, local disk.
@@ -86,9 +54,9 @@ export class VaultwardenStack extends Stack {
     });
     accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
-    // Applied only when the secret is created. Fill it during the
-    // maintenance window. Leave cutoverReady as "no" until pgloader and
-    // the rsync have finished.
+    // Applied only when the secret is created. Leave cutoverReady as "no"
+    // on a rebuilt instance until the database, Origin CA material, and
+    // /vw-data/rsa_key.pem are in place.
     const runtimeSecret = new secretsmanager.Secret(
       this,
       "VaultwardenRuntimeSecret",

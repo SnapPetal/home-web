@@ -2,9 +2,12 @@
  * Shared configuration constants for HomeWeb CDK stacks.
  * Centralized to avoid duplication and make updates easier.
  */
+const account = "664759038511";
+const mediaConvertRoleName = "homeweb-skatetricks-mediaconvert-role";
+
 export const CONFIG = {
   /** AWS account ID for deployment */
-  account: "664759038511",
+  account,
 
   /** Primary AWS region */
   region: "us-east-1" as const,
@@ -122,9 +125,12 @@ export const CONFIG = {
     readerUserName: "personal-web-instance",
     webBucketName: "personal-site-thonbecker",
     releaseBucketName: "personal-site-releases-thonbecker",
-    /** The app has no default for this. Skateboard video jobs fail without it. */
-    mediaConvertRoleArn:
-      "arn:aws:iam::664759038511:role/homeweb-skatetricks-mediaconvert-role",
+    /**
+     * The app has no default for this. Skateboard video jobs fail without it.
+     * The role itself is created in iam-stack.
+     */
+    mediaConvertRoleName,
+    mediaConvertRoleArn: `arn:aws:iam::${account}:role/${mediaConvertRoleName}`,
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "dbmaster",

@@ -6,40 +6,8 @@ import * as zlib from "zlib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 import { CONFIG } from "./config";
-
-/**
- * Cloudflare ranges published at https://www.cloudflare.com/ips-v4 and
- * https://www.cloudflare.com/ips-v6 on 2026-10-02. A later stack update can
- * refresh the firewall without replacing the instance.
- */
-const CLOUDFLARE_IPV4 = [
-  "173.245.48.0/20",
-  "103.21.244.0/22",
-  "103.22.200.0/22",
-  "103.31.4.0/22",
-  "141.101.64.0/18",
-  "108.162.192.0/18",
-  "190.93.240.0/20",
-  "188.114.96.0/20",
-  "197.234.240.0/22",
-  "198.41.128.0/17",
-  "162.158.0.0/15",
-  "104.16.0.0/13",
-  "104.24.0.0/14",
-  "172.64.0.0/13",
-  "131.0.72.0/22",
-];
-
-const CLOUDFLARE_IPV6 = [
-  "2400:cb00::/32",
-  "2606:4700::/32",
-  "2803:f800::/32",
-  "2405:b500::/32",
-  "2405:8100::/32",
-  "2a06:98c0::/29",
-  "2c0f:f248::/32",
-];
 
 /**
  * Nextcloud on a Lightsail instance, official images, local disk.
@@ -47,7 +15,7 @@ const CLOUDFLARE_IPV6 = [
  * The database stays on the existing Lightsail Postgres `personal-database`.
  * User files, config.php, custom apps, and themes stay on this instance's
  * disk (`/nc`), covered by automatic snapshots. Valkey and ClamAV run here.
- * There is no Collabora, OnlyOffice, or imaginary service on the old host.
+ * There is no Collabora, OnlyOffice, or imaginary service.
  *
  * User data runs only on first boot. `.infrastructure/nextcloud/user-data.sh`
  * installs Docker and nginx. Lightsail caps user data at 16 KB and runs it
@@ -132,8 +100,12 @@ export class NextcloudStack extends Stack {
         "utf8",
       ),
     );
+    // mtime 0 keeps the gzip bytes stable across synths. The default clock
+    // timestamp would change UserData on every deploy. @types/node omits mtime.
     const payload = zlib
-      .gzipSync(Buffer.from(launchScript, "utf8"))
+      .gzipSync(Buffer.from(launchScript, "utf8"), {
+        mtime: 0,
+      } as zlib.ZlibOptions)
       .toString("base64")
       .match(/.{1,76}/g)
       ?.join("\n");
