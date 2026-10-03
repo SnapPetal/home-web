@@ -50,17 +50,17 @@ Museum connects to the existing Lightsail Postgres database `personal-database` 
 
 `cdk deploy` creates the secret `ente/runtime` with `REPLACE_ME` placeholders. Before `.infrastructure/ente/deploy.sh` will roll the container, copy the current values from the server `.env`:
 
-| Secret field | Server `.env` |
-| --- | --- |
-| `dbHost` | `ENTE_POSTGRES_HOST` |
-| `dbPort` | `ENTE_POSTGRES_PORT` |
-| `dbUser` | `ENTE_POSTGRES_USER` |
-| `dbPassword` | `ENTE_POSTGRES_PASSWORD` |
-| `jwtSecret` | `ENTE_JWT_SECRET` |
-| `keyEncryption` | `ENTE_KEY_ENCRYPTION` |
-| `keyHash` | `ENTE_KEY_HASH` |
-| `smtpUsername` | `ENTE_SMTP_USERNAME` |
-| `smtpPassword` | `ENTE_SMTP_PASSWORD` |
+| Secret field    | Server `.env`            |
+| --------------- | ------------------------ |
+| `dbHost`        | `ENTE_POSTGRES_HOST`     |
+| `dbPort`        | `ENTE_POSTGRES_PORT`     |
+| `dbUser`        | `ENTE_POSTGRES_USER`     |
+| `dbPassword`    | `ENTE_POSTGRES_PASSWORD` |
+| `jwtSecret`     | `ENTE_JWT_SECRET`        |
+| `keyEncryption` | `ENTE_KEY_ENCRYPTION`    |
+| `keyHash`       | `ENTE_KEY_HASH`          |
+| `smtpUsername`  | `ENTE_SMTP_USERNAME`     |
+| `smtpPassword`  | `ENTE_SMTP_PASSWORD`     |
 
 Do not generate new JWT, encryption, or hash keys. Existing libraries cannot be decrypted with different keys. The deploy script also rejects Ente's public sample keys. Lightsail stores the rendered `museum.yaml` in plaintext in the deployment configuration.
 
@@ -96,14 +96,10 @@ PHP memory is 512 MB and opcache is 128 MB. The old 16 GB server used a 4 GB PHP
 
 The Glacier cron moves here: Mon–Sat 02:00 daily database dumps, Sunday 01:00 a full archive of the Nextcloud files under maintenance mode. Both upload to `nextcloud-glacier-backups-thonbecker` with the existing backup IAM user. Turn off the old server's copy of that cron in the same window. The hourly Lightsail health check still watches `selfhosted-stack`, not this instance.
 
-## Personal site
+## Personal site (phase 1)
 
-`personal-site-stack` serves `thonbecker.biz` and `www.thonbecker.biz` from S3 and CloudFront, and runs the Spring Boot jar on Lightsail instance `personal-web` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month). Temurin 25 is the JDK. There is no container. The instance has static IP `personal-web-ip` and automatic snapshots at 08:00 UTC (7 daily snapshots, $0.05/GB-month). The attached static IP is free. Secrets Manager adds about $0.40/month. S3 and CloudFront for this site are request and transfer charges on top of that. The shared 16 GB instance, about $84/month, stays until every service on it has moved.
+`personal-site-stack` serves `thonbecker.biz` and `www.thonbecker.biz` from S3 and CloudFront. It does not create a Lightsail instance. `app.thonbecker.biz` and `booking.thonbecker.biz` stay on the old server. S3 and CloudFront are request and transfer charges. The ACM certificate is free. The shared server stays up.
 
-The database stays `dbmaster` on the existing Lightsail Postgres `personal-database`. Public mode stays off. Copy the current JDBC host, `PERSONAL_DB_USERNAME`, and `PERSONAL_DB_PASSWORD` into `personal-web/runtime`. The instance connects with `sslmode=require`.
+CloudFront uses an ACM certificate for the apex and `www`. The first `cdk deploy` waits until those DNS-only validation CNAMEs are in Cloudflare. Do not point DNS at the distribution in this phase.
 
-CloudFront uses an ACM certificate for the apex and `www`. The first `cdk deploy` waits until those DNS-only validation CNAMEs are in Cloudflare. After it finishes, point proxied CNAMEs for the apex and `www` at the distribution domain, Full (strict). Nginx on the instance terminates a Cloudflare Origin CA certificate for `app.thonbecker.biz` and `booking.thonbecker.biz`. Store that PEM pair in `originCert` and `originKey`. Point proxied A records for those two names at the static IP, Full (strict). Ports 80 and 443 allow Cloudflare only. SSH is the Lightsail browser client only.
-
-`personal-web/runtime` is created with `REPLACE_ME` and `cutoverReady` set to `no`. The jar does not start until that flag is `yes`. Also copy the `homeweb-services-user` access key, the Nextcloud app password, the Cloudflare Access issuer and audience, and the Perenual API key. PostHog fields can stay empty while `posthogEnabled` is `false`. Do not generate a new database or a new AWS key for Bedrock. The existing `homeweb-services-user` is what the app already uses.
-
-SnapPetal/personal-web publishes `static-site/`, the portrait and favicon, and `build/tankgame/` to `personal-site-thonbecker`, invalidates the distribution, and uploads the jar to `personal-site-releases-thonbecker`. The instance pulls the jar within about a minute. It restarts Spring Boot only after cutover. The apex page calls `https://app.thonbecker.biz` for the verse, the experience count, and the dad joke, because those routes are no longer on the static host. `e.thonbecker.biz` is unchanged.
+SnapPetal/personal-web can sync `static-site/`, the portrait, the favicon, and the Godot export to `personal-site-thonbecker` and invalidate the distribution. The live site is unchanged until the phase 3 DNS cutover. `e.thonbecker.biz` is unchanged.
