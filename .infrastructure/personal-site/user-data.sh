@@ -199,9 +199,10 @@ sync_jar() {
     return 2
   fi
   aws s3 cp "s3://${bucket}/personal-web.sha256" /tmp/personal-web.sha256 --only-show-errors
-  new=$(tr -d '[:space:]' < /tmp/personal-web.sha256)
+  # CI uploads sha256sum output, "<hash>  personal-web.jar".
+  new=$(awk '{print $1; exit}' /tmp/personal-web.sha256)
   old=""
-  [ -f /opt/personal-web/personal-web.sha256 ] && old=$(tr -d '[:space:]' < /opt/personal-web/personal-web.sha256)
+  [ -f /opt/personal-web/personal-web.sha256 ] && old=$(awk '{print $1; exit}' /opt/personal-web/personal-web.sha256)
   if [ "$new" = "$old" ] && [ -s /opt/personal-web/personal-web.jar ]; then
     return 0
   fi
