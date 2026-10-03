@@ -18,8 +18,8 @@ export const CONFIG = {
   /** CDN subdomain */
   cdnDomain: "cdn.thonbecker.com",
 
-  /** Lightsail instance name for monitoring. Still the shared server. */
-  lightsailInstanceName: "selfhosted-stack",
+  /** Lightsail instances the hourly monitor restarts on failed status checks. */
+  monitoredInstanceNames: ["nextcloud", "vaultwarden", "personal-web"],
 
   /**
    * SearXNG on a Lightsail container service.
@@ -82,7 +82,6 @@ export const CONFIG = {
   /**
    * Nextcloud on a Lightsail instance. Official images are pulled by
    * `.infrastructure/nextcloud/user-data.sh`. Files stay on the instance disk.
-   * The hourly monitor still watches `lightsailInstanceName` above.
    */
   nextcloud: {
     domainName: "cloud.thonbecker.biz",
