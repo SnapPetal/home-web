@@ -31,6 +31,10 @@ export class CdnWebStack extends Stack {
       validation: acm.CertificateValidation.fromDns(hostedZoneLookup),
     });
 
+    // Do not turn autoDeleteObjects off in the same deploy that removes its
+    // tag. CloudFormation deletes the custom resource first, and that
+    // resource's Delete handler empties the bucket while
+    // aws-cdk:auto-delete-objects is still set.
     this.processedMediaBucket = new s3.Bucket(this, "ProcessedMediaBucket", {
       removalPolicy: RemovalPolicy.DESTROY,
       autoDeleteObjects: true,

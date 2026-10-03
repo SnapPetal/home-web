@@ -16,40 +16,8 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 import { CONFIG } from "./config";
-
-/**
- * Cloudflare ranges published at https://www.cloudflare.com/ips-v4 and
- * https://www.cloudflare.com/ips-v6 on 2026-10-02. A later stack update can
- * refresh the firewall without replacing the instance.
- */
-const CLOUDFLARE_IPV4 = [
-  "173.245.48.0/20",
-  "103.21.244.0/22",
-  "103.22.200.0/22",
-  "103.31.4.0/22",
-  "141.101.64.0/18",
-  "108.162.192.0/18",
-  "190.93.240.0/20",
-  "188.114.96.0/20",
-  "197.234.240.0/22",
-  "198.41.128.0/17",
-  "162.158.0.0/15",
-  "104.16.0.0/13",
-  "104.24.0.0/14",
-  "172.64.0.0/13",
-  "131.0.72.0/22",
-];
-
-const CLOUDFLARE_IPV6 = [
-  "2400:cb00::/32",
-  "2606:4700::/32",
-  "2803:f800::/32",
-  "2405:b500::/32",
-  "2405:8100::/32",
-  "2a06:98c0::/29",
-  "2c0f:f248::/32",
-];
 
 /**
  * Personal site. Static files and the Godot web export are on S3 and
@@ -205,7 +173,7 @@ export class PersonalSiteStack extends Stack {
             dbPassword: "REPLACE_ME",
             awsAccessKeyId: "REPLACE_ME",
             awsSecretAccessKey: "REPLACE_ME",
-            awsRegion: "us-east-1",
+            awsRegion: CONFIG.region,
             nextcloudUsername: "REPLACE_ME",
             nextcloudAppPassword: "REPLACE_ME",
             cfAccessIssuer: "REPLACE_ME",

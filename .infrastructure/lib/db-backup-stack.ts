@@ -10,25 +10,26 @@ import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import { CONFIG } from "./config";
 
 /**
- * Backup storage for the Lightsail server.
+ * Deep Archive backups written by the Nextcloud instance.
  *
- * GlacierBackupBucket holds archives written by backup-to-glacier.sh directly
- * in the DEEP_ARCHIVE storage class.
- *
- * Also provisions a dedicated IAM user and access key so the Lightsail server
- * can upload backups.  The secret access key is stored in AWS Secrets Manager
- * under "nextcloud-db-backup-user-secret-key".
+ * The glacier cron in `.infrastructure/nextcloud/user-data.sh` uploads
+ * database dumps and the weekly file archive with storage class DEEP_ARCHIVE.
+ * The IAM user can write and read objects. It cannot delete them. The
+ * lifecycle rule expires objects after 190 days. Credentials stay in
+ * `nextcloud-db-backup-user-secret-key`.
  */
 export class DbBackupStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
-    // Service account for the Lightsail server
+    // Service account used by the Nextcloud instance's glacier cron.
     const backupUser = new iam.User(this, "DbBackupUser", {
       userName: "nextcloud-db-backup-user",
     });
+    backupUser.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     // Deep Archive bills a 180-day minimum per object, so expire just after
     // that to avoid early-deletion charges.
@@ -69,6 +70,7 @@ export class DbBackupStack extends Stack {
     const accessKey = new iam.CfnAccessKey(this, "DbBackupUserAccessKey", {
       userName: backupUser.userName,
     });
+    accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     new secretsmanager.Secret(this, "DbBackupUserSecretKey", {
       secretName: "nextcloud-db-backup-user-secret-key",
@@ -78,9 +80,10 @@ export class DbBackupStack extends Stack {
         secretAccessKey: SecretValue.resourceAttribute(
           accessKey.attrSecretAccessKey,
         ),
-        region: SecretValue.unsafePlainText("us-east-1"),
+        region: SecretValue.unsafePlainText(CONFIG.region),
         bucket: SecretValue.unsafePlainText(glacierBucket.bucketName),
       },
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     new CfnOutput(this, "GlacierBucketName", {

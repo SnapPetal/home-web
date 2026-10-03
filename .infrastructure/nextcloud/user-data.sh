@@ -206,12 +206,12 @@ case "$MODE" in
   daily|full) ;;
   *) echo "Usage: $0 daily|full" >&2; exit 2 ;;
 esac
-export AWS_DEFAULT_REGION=us-east-1
+export AWS_DEFAULT_REGION=__AWS_REGION__
 AWS_ACCESS_KEY_ID=$(cat /etc/nextcloud/reader-access-key-id)
 AWS_SECRET_ACCESS_KEY=$(cat /etc/nextcloud/reader-secret-access-key)
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-runtime=$(aws secretsmanager get-secret-value --secret-id __RUNTIME_SECRET_ID__ --region us-east-1 --query SecretString --output text)
-backup=$(aws secretsmanager get-secret-value --secret-id __BACKUP_SECRET_ID__ --region us-east-1 --query SecretString --output text)
+runtime=$(aws secretsmanager get-secret-value --secret-id __RUNTIME_SECRET_ID__ --region __AWS_REGION__ --query SecretString --output text)
+backup=$(aws secretsmanager get-secret-value --secret-id __BACKUP_SECRET_ID__ --region __AWS_REGION__ --query SecretString --output text)
 eval "$(RUNTIME_JSON="$runtime" BACKUP_JSON="$backup" python3 - <<'PY'
 import json, os, shlex
 runtime = json.loads(os.environ["RUNTIME_JSON"])
@@ -240,7 +240,7 @@ for prefix, host_k, port_k, user_k, pass_k, db_k, default_db in (
         q(f"{prefix}_DB", runtime.get(db_k) or default_db)
 q("BKP_KEY", backup["accessKeyId"])
 q("BKP_SECRET", backup["secretAccessKey"])
-q("BKP_REGION", backup.get("region") or "us-east-1")
+q("BKP_REGION", backup.get("region") or "__AWS_REGION__")
 q("BKP_BUCKET", backup["bucket"])
 PY
 )"

@@ -30,8 +30,9 @@ export class S3VectorsStack extends Stack {
   constructor(scope: Construct, id: string, props: S3VectorsStackProps) {
     super(scope, id, props);
 
+    const vectorBucketName = "thonbecker-vectors";
     const vectorBucket = new s3vectors.CfnVectorBucket(this, "VectorBucket", {
-      vectorBucketName: "thonbecker-vectors",
+      vectorBucketName,
       encryptionConfiguration: {
         sseType: "AES256",
       },
@@ -50,6 +51,7 @@ export class S3VectorsStack extends Stack {
         userName: "cloudflare-s3v-explorer",
       },
     );
+    cloudflareExplorerUser.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     // IAM policy granting PersonalWeb vector store operations on this bucket.
     const vectorsPolicy = new iam.ManagedPolicy(this, "VectorsAccessPolicy", {
@@ -111,6 +113,7 @@ export class S3VectorsStack extends Stack {
         userName: cloudflareExplorerUser.userName,
       },
     );
+    explorerAccessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     // CloudFormation assembles the generated key values into Secrets Manager;
     // no key value is written to source control or emitted as an output.
@@ -122,7 +125,7 @@ export class S3VectorsStack extends Stack {
         description:
           "Generated AWS credentials for the private Cloudflare S3V Explorer",
         secretString: Fn.sub(
-          '{"accessKeyId":"${AccessKeyId}","secretAccessKey":"${SecretAccessKey}","region":"${AWS::Region}","vectorBucket":"thonbecker-vectors"}',
+          `{"accessKeyId":"\${AccessKeyId}","secretAccessKey":"\${SecretAccessKey}","region":"\${AWS::Region}","vectorBucket":"${vectorBucketName}"}`,
           {
             AccessKeyId: explorerAccessKey.ref,
             SecretAccessKey: explorerAccessKey.attrSecretAccessKey,
@@ -140,7 +143,7 @@ export class S3VectorsStack extends Stack {
     });
 
     new CfnOutput(this, "VectorBucketName", {
-      value: "thonbecker-vectors",
+      value: vectorBucketName,
       description: "S3 Vectors bucket name",
     });
 

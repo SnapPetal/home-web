@@ -38,16 +38,18 @@ import { CONFIG } from "./config";
  * website origin.
  *
  * Museum reaches the existing Lightsail Postgres `personal-database` by the
- * endpoint already in the server `.env`. AWS's container-to-database guide
- * uses that endpoint in the same Region and does not enable public mode.
+ * endpoint stored in `ente/runtime`. AWS's container-to-database guide uses
+ * that endpoint in the same Region and does not enable public mode.
  * `sslmode` stays `require`.
  */
 export class EnteStack extends Stack {
+  public readonly photosDistribution: cloudfront.Distribution;
+
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
     const bucket = new s3.Bucket(this, "EntePhotosBucket", {
-      bucketName: "ente-photos-thonbecker",
+      bucketName: CONFIG.ente.photosBucketName,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       removalPolicy: RemovalPolicy.RETAIN,
@@ -78,9 +80,12 @@ export class EnteStack extends Stack {
     const user = new iam.User(this, "EnteS3User", {
       userName: "ente-s3-user",
     });
+    user.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     // ACLs are disabled (BucketOwnerEnforced) and Object Lock is off, so the
     // ACL, legal hold, and retention actions from grantReadWrite are omitted.
+    // List*, GetBucket*, and Abort* already cover the multipart actions, so
+    // they are not repeated.
     user.addToPolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
@@ -98,29 +103,10 @@ export class EnteStack extends Stack {
       }),
     );
 
-    user.addToPolicy(
-      new iam.PolicyStatement({
-        effect: iam.Effect.ALLOW,
-        actions: [
-          "s3:ListBucket",
-          "s3:GetBucketLocation",
-          "s3:ListBucketMultipartUploads",
-        ],
-        resources: [bucket.bucketArn],
-      }),
-    );
-
-    user.addToPolicy(
-      new iam.PolicyStatement({
-        effect: iam.Effect.ALLOW,
-        actions: ["s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
-        resources: [`${bucket.bucketArn}/*`],
-      }),
-    );
-
     const accessKey = new iam.CfnAccessKey(this, "EnteUserAccessKey", {
       userName: user.userName,
     });
+    accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     new CfnOutput(this, "BucketName", {
       value: bucket.bucketName,
@@ -140,9 +126,10 @@ export class EnteStack extends Stack {
         secretAccessKey: SecretValue.resourceAttribute(
           accessKey.attrSecretAccessKey,
         ),
-        region: SecretValue.unsafePlainText("us-east-1"),
-        bucket: SecretValue.unsafePlainText("ente-photos-thonbecker"),
+        region: SecretValue.unsafePlainText(CONFIG.region),
+        bucket: SecretValue.unsafePlainText(CONFIG.ente.photosBucketName),
       },
+      removalPolicy: RemovalPolicy.RETAIN,
     });
 
     // Applied only when the secret is created. Later edits in Secrets Manager
@@ -257,7 +244,7 @@ export class EnteStack extends Stack {
       ),
     });
 
-    const webDistribution = new cloudfront.Distribution(
+    this.photosDistribution = new cloudfront.Distribution(
       this,
       "PhotosWebDistribution",
       {
@@ -328,10 +315,14 @@ export class EnteStack extends Stack {
       value: CONFIG.ente.webDomainName,
     });
     new CfnOutput(this, "PhotosDistributionId", {
-      value: webDistribution.distributionId,
+      value: this.photosDistribution.distributionId,
+    });
+    new CfnOutput(this, "AdminUserId", {
+      value: CONFIG.ente.adminUserId,
+      description: "Ente museum admin user id. Read by ente/deploy.sh.",
     });
     new CfnOutput(this, "PhotosDistributionDomain", {
-      value: webDistribution.distributionDomainName,
+      value: this.photosDistribution.distributionDomainName,
       description:
         "Cloudflare CNAME target for photos. Hostname only, proxied, after the ACM certificate is issued.",
     });

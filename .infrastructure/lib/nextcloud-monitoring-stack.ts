@@ -17,6 +17,12 @@ import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as path from "path";
 import { CONFIG } from "./config";
 
+/**
+ * Hourly Lightsail status-check recovery. status.thonbecker.biz (Upptime)
+ * checks the public URLs. This function is the restart path for the
+ * instances in CONFIG.monitoredInstanceNames. The construct ids still say
+ * Nextcloud because renaming them would replace the topic and the function.
+ */
 export class NextcloudMonitoringStack extends Stack {
   public readonly alertTopic: sns.Topic;
 

@@ -1,26 +1,21 @@
 #!/bin/bash
-# Report the Nextcloud payload that has to move onto the new instance, and
-# fail if it will not fit. Run this on the current server before cutover.
+# Report the Nextcloud payload on the Lightsail instance and fail if it will
+# not fit. Defaults to the directories under /nc.
 #
-# The new system disk is 80 GB. About 16 GB stays reserved for Ubuntu, the
+# The system disk is 80 GB. About 16 GB stays reserved for Ubuntu, the
 # official images, and ClamAV definitions, so the payload budget is 64 GiB.
-# Pass --data-disk-gib when a Lightsail block disk will hold /nc instead.
+# Pass --data-disk-gib when a Lightsail block disk holds /nc instead.
 set -euo pipefail
 
-APP_ROOT=/var/lib/nextcloud/app
-DATA_ROOT=/var/lib/nextcloud/data
+NC_ROOT=/nc
 SYSTEM_DISK_GIB=80
 RESERVE_GIB=16
 DATA_DISK_GIB=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --app-root)
-      APP_ROOT=$2
-      shift 2
-      ;;
-    --data-root)
-      DATA_ROOT=$2
+    --nc-root)
+      NC_ROOT=$2
       shift 2
       ;;
     --data-disk-gib)
@@ -29,18 +24,18 @@ while [ $# -gt 0 ]; do
       ;;
     *)
       echo "Unknown argument: $1" >&2
-      echo "Usage: $0 [--app-root DIR] [--data-root DIR] [--data-disk-gib N]" >&2
+      echo "Usage: $0 [--nc-root DIR] [--data-disk-gib N]" >&2
       exit 2
       ;;
   esac
 done
 
 paths=(
-  "$DATA_ROOT/data"
-  "$DATA_ROOT/cloud-storage"
-  "$APP_ROOT/config"
-  "$APP_ROOT/custom_apps"
-  "$APP_ROOT/themes"
+  "$NC_ROOT/data"
+  "$NC_ROOT/cloud-storage"
+  "$NC_ROOT/config"
+  "$NC_ROOT/custom_apps"
+  "$NC_ROOT/themes"
 )
 
 echo "Nextcloud payload"
@@ -64,18 +59,18 @@ total=$(du -sbc "${paths[@]}" | tail -n 1 | awk '{print $1}')
 total_gib=$(awk -v b="$total" 'BEGIN { printf "%.2f", b/1024/1024/1024 }')
 echo "  ${total_gib} GiB  total"
 
-if [ -f "$APP_ROOT/version.php" ]; then
-  version=$(sed -n "s/.*OC_VersionString = '\\([^']*\\)'.*/\\1/p" "$APP_ROOT/version.php" | head -n 1)
+if [ -f "$NC_ROOT/html/version.php" ]; then
+  version=$(sed -n "s/.*OC_VersionString = '\\([^']*\\)'.*/\\1/p" "$NC_ROOT/html/version.php" | head -n 1)
   echo "Installed version: ${version:-unknown}"
   case "$version" in
     35.*) ;;
     *)
-      echo "FAIL: this move pins nextcloud:35.0.1-apache. ${version:-unknown} is not 35.x." >&2
+      echo "FAIL: the instance runs nextcloud:35.0.1-apache. ${version:-unknown} is not 35.x." >&2
       exit 1
       ;;
   esac
 else
-  echo "WARNING: $APP_ROOT/version.php is missing, so the installed major version was not checked."
+  echo "WARNING: $NC_ROOT/html/version.php is missing, so the installed major version was not checked."
 fi
 
 if [ -n "$DATA_DISK_GIB" ]; then

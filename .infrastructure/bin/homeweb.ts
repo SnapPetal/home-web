@@ -35,7 +35,7 @@ const iamStack = new IamStack(app, "iam-stack", {
 
 new NextcloudMonitoringStack(app, "nextcloud-monitoring-stack", { env });
 
-new EnteStack(app, "ente-stack", { env });
+const enteStack = new EnteStack(app, "ente-stack", { env });
 
 const dbBackupStack = new DbBackupStack(app, "db-backup-stack", { env });
 
@@ -163,7 +163,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
     new iam.PolicyStatement({
       sid: "InvalidateEntePhotosWeb",
       actions: ["cloudfront:CreateInvalidation"],
-      resources: [`arn:aws:cloudfront::${CONFIG.account}:distribution/*`],
+      resources: [enteStack.photosDistribution.distributionArn],
     }),
   ],
 });

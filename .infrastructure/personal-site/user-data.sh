@@ -171,7 +171,7 @@ env = "".join([
     line("SPRING_DATASOURCE_PASSWORD", secret["dbPassword"]),
     line("PERSONAL_AWS_ACCESS_KEY_ID", secret["awsAccessKeyId"].strip()),
     line("PERSONAL_AWS_SECRET_ACCESS_KEY", secret["awsSecretAccessKey"]),
-    line("PERSONAL_AWS_REGION", str(secret.get("awsRegion") or "us-east-1").strip()),
+    line("PERSONAL_AWS_REGION", str(secret.get("awsRegion") or "__AWS_REGION__").strip()),
     line("PERSONAL_NEXTCLOUD_USERNAME", secret["nextcloudUsername"].strip()),
     line("PERSONAL_NEXTCLOUD_APP_PASSWORD", secret["nextcloudAppPassword"]),
     line("PERSONAL_CF_ACCESS_ISSUER", secret["cfAccessIssuer"].strip()),
