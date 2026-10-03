@@ -51,9 +51,15 @@ const dbBackupStack = new DbBackupStack(app, "db-backup-stack", { env });
 
 new SearxngStack(app, "searxng-stack", { env });
 
-new VaultwardenStack(app, "vaultwarden-stack", { env });
+new VaultwardenStack(app, "vaultwarden-stack", {
+  env,
+  terminationProtection: true,
+});
 
-const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", { env });
+const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", {
+  env,
+  terminationProtection: true,
+});
 nextcloudStack.addStackDependency(dbBackupStack);
 
 new S3VectorsStack(app, "s3-vectors-stack", {
@@ -74,6 +80,18 @@ new GithubOidcStack(app, "github-oidc-stack", {
   // deployment do not. Vaultwarden and Nextcloud are Lightsail instances.
   // Their boot scripts read Secrets Manager with their own IAM users, not this role.
   additionalPolicyStatements: [
+    new iam.PolicyStatement({
+      sid: "ProtectLightsailInstanceStacks",
+      actions: ["cloudformation:SetStackPolicy"],
+      resources: [
+        "personal-site-stack",
+        "nextcloud-stack",
+        "vaultwarden-stack",
+      ].map(
+        (stack) =>
+          `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${stack}/*`,
+      ),
+    }),
     new iam.PolicyStatement({
       sid: "EcrAuthForSearxng",
       actions: ["ecr:GetAuthorizationToken"],
@@ -162,10 +180,10 @@ new GithubOidcStack(app, "github-oidc-stack", {
 
 const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
   env,
+  terminationProtection: true,
 });
 
 // personal-web has no CDK app. Its CI publishes the static site and the jar.
-// The ECR Public statements stay so a revert can still push the old image.
 new GithubOidcStack(app, "personal-web-github-oidc-stack", {
   env,
   terminationProtection: true,
