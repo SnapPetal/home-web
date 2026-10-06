@@ -11,6 +11,8 @@
 # stack writes this file out and runs it with bash.
 # Do not enable ufw. The Lightsail firewall is the network boundary, and ufw
 # would block the browser SSH client.
+# Security-only unattended-upgrades run after install. The host zone becomes
+# America/Chicago.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 exec > >(tee -a /var/log/vaultwarden-user-data.log) 2>&1
@@ -319,3 +321,8 @@ EOF
 systemctl daemon-reload
 systemctl enable vaultwarden-apply.timer
 systemctl enable vaultwarden-image-apply.timer
+# Security pocket only. Lists 03:00, upgrade 03:05, reboot 03:25 America/Chicago
+# if /var/run/reboot-required exists. Does not reboot during first boot.
+bash -s -- 03:25 03:05 03:00 <<'OS_UPDATES_EOF'
+__OS_UPDATES_SCRIPT__
+OS_UPDATES_EOF
