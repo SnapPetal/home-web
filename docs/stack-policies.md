@@ -6,6 +6,8 @@ In-place changes, such as user data, firewall ports, tags, IAM, buckets, and Clo
 
 User data runs only on first boot. A user data change updates the template and leaves the running instance alone.
 
+Image pins are the `FROM` lines Dependabot updates. Nextcloud and Vaultwarden copy those pins into an image secret and into the launch script. Neither update replaces the instance. The launch script does not run again, so the instance that is already up does not see a new pin until `nextcloud-image-apply` or `vaultwarden-image-apply` is installed. See the image-pin section in the README.
+
 ## Replacing an instance on purpose
 
 1. Snapshot the instance in the Lightsail console, or with `aws lightsail create-instance-snapshot`.

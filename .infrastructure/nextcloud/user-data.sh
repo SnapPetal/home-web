@@ -196,6 +196,9 @@ exec "$BIN" /var/www/html/config/config.php
 EOF
 chmod 755 /nc/notify-push.sh
 
+printf '%s\n' '__POSTGRES_IMAGE__' > /etc/nextcloud/postgres-image
+chmod 644 /etc/nextcloud/postgres-image
+
 cat >/usr/local/sbin/nextcloud-glacier-backup <<'EOF'
 #!/bin/bash
 # daily: database dumps. full: those dumps plus Nextcloud files.
@@ -252,7 +255,9 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [$MODE] $1" | tee -a "$LOG"; }
 occ() { docker compose -f /etc/nextcloud/compose.yml exec -T -u www-data app php occ "$@" < /dev/null; }
 pg_dump_to() {
   local host=$1 port=$2 user=$3 password=$4 db=$5 out=$6
-  docker run --rm --network host -e PGPASSWORD="$password" __POSTGRES_IMAGE__ \
+  local postgres_image
+  postgres_image=$(cat /etc/nextcloud/postgres-image)
+  docker run --rm --network host -e PGPASSWORD="$password" "$postgres_image" \
     pg_dump --host="$host" --port="$port" --username="$user" \
     --format=custom --no-owner --no-privileges "$db" > "$out"
   if [ ! -s "$out" ]; then
@@ -452,6 +457,11 @@ printf '%s\n' "$current" > "$stamp"
 EOF
 chmod 755 /usr/local/sbin/nextcloud-apply
 
+cat >/usr/local/sbin/nextcloud-image-apply <<'NEXTCLOUD_IMAGE_APPLY_EOF'
+__NEXTCLOUD_IMAGE_APPLY_SCRIPT__
+NEXTCLOUD_IMAGE_APPLY_EOF
+chmod 755 /usr/local/sbin/nextcloud-image-apply
+
 cat >/etc/systemd/system/nextcloud-apply.service <<'EOF'
 [Unit]
 Description=Apply Nextcloud config and start the official images
@@ -471,5 +481,25 @@ AccuracySec=15s
 [Install]
 WantedBy=timers.target
 EOF
+cat >/etc/systemd/system/nextcloud-image-apply.service <<'EOF'
+[Unit]
+Description=Apply pinned Nextcloud images from Secrets Manager
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nextcloud-image-apply
+EOF
+cat >/etc/systemd/system/nextcloud-image-apply.timer <<'EOF'
+[Unit]
+Description=Check Nextcloud image pins
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=15min
+AccuracySec=1min
+[Install]
+WantedBy=timers.target
+EOF
 systemctl daemon-reload
 systemctl enable nextcloud-apply.timer
+systemctl enable nextcloud-image-apply.timer

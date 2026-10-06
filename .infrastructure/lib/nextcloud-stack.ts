@@ -1,4 +1,11 @@
-import { Fn, RemovalPolicy, Stack, StackProps, CfnOutput } from "aws-cdk-lib";
+import {
+  Fn,
+  RemovalPolicy,
+  SecretValue,
+  Stack,
+  StackProps,
+  CfnOutput,
+} from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as fs from "fs";
 import * as path from "path";
@@ -39,6 +46,7 @@ export class NextcloudStack extends Stack {
         resources: [
           `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.nextcloud.runtimeSecretName}-*`,
           `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.nextcloud.backupSecretName}-*`,
+          `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.nextcloud.imageSecretName}-*`,
         ],
       }),
     );
@@ -84,7 +92,29 @@ export class NextcloudStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
+    // Image pins are not credentials. The apply timer on the instance reads
+    // this secret. Updating it does not replace the instance.
+    const imageSecret = new secretsmanager.Secret(this, "NextcloudImagePins", {
+      secretName: CONFIG.nextcloud.imageSecretName,
+      description:
+        "Nextcloud, Valkey, ClamAV, and Postgres image pins. Read by nextcloud-image-apply. Not a credential.",
+      secretStringValue: SecretValue.unsafePlainText(
+        JSON.stringify({
+          nextcloud: CONFIG.nextcloud.image,
+          valkey: CONFIG.nextcloud.valkeyImage,
+          clamav: CONFIG.nextcloud.clamavImage,
+          postgres: CONFIG.nextcloud.postgresImage,
+        }),
+      ),
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    const imageApply = fs.readFileSync(
+      path.join(__dirname, "../nextcloud/image-apply.sh"),
+      "utf8",
+    );
     const launchScript = [
+      ["__NEXTCLOUD_IMAGE_APPLY_SCRIPT__", imageApply.replace(/\s+$/, "")],
       ["__DOMAIN__", CONFIG.nextcloud.domainName],
       ["__NEXTCLOUD_IMAGE__", CONFIG.nextcloud.image],
       ["__VALKEY_IMAGE__", CONFIG.nextcloud.valkeyImage],
@@ -92,6 +122,7 @@ export class NextcloudStack extends Stack {
       ["__POSTGRES_IMAGE__", CONFIG.nextcloud.postgresImage],
       ["__RUNTIME_SECRET_ID__", CONFIG.nextcloud.runtimeSecretName],
       ["__BACKUP_SECRET_ID__", CONFIG.nextcloud.backupSecretName],
+      ["__IMAGE_SECRET_ID__", CONFIG.nextcloud.imageSecretName],
       ["__AWS_REGION__", CONFIG.region],
     ].reduce(
       (script, [token, value]) => script.split(token).join(value),
@@ -170,6 +201,8 @@ export class NextcloudStack extends Stack {
             "chmod 600 /etc/nextcloud/reader-access-key-id /etc/nextcloud/reader-secret-access-key",
             "systemctl start nextcloud-apply.service || true",
             "systemctl start nextcloud-apply.timer",
+            "systemctl start nextcloud-image-apply.service || true",
+            "systemctl start nextcloud-image-apply.timer",
             "",
           ].join("\n"),
           {
@@ -188,6 +221,7 @@ export class NextcloudStack extends Stack {
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
     instance.node.addDependency(runtimeSecret);
+    instance.node.addDependency(imageSecret);
 
     const staticIp = new lightsail.CfnStaticIp(this, "StaticIp", {
       staticIpName: CONFIG.nextcloud.staticIpName,

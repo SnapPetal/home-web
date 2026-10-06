@@ -268,6 +268,11 @@ exit 1
 EOF
 chmod 755 /usr/local/sbin/vaultwarden-apply
 
+cat >/usr/local/sbin/vaultwarden-image-apply <<'VAULTWARDEN_IMAGE_APPLY_EOF'
+__VAULTWARDEN_IMAGE_APPLY_SCRIPT__
+VAULTWARDEN_IMAGE_APPLY_EOF
+chmod 755 /usr/local/sbin/vaultwarden-image-apply
+
 cat >/etc/systemd/system/vaultwarden-apply.service <<'EOF'
 [Unit]
 Description=Apply Vaultwarden config and start the official image
@@ -292,5 +297,25 @@ AccuracySec=15s
 WantedBy=timers.target
 EOF
 
+cat >/etc/systemd/system/vaultwarden-image-apply.service <<'EOF'
+[Unit]
+Description=Apply the pinned Vaultwarden image from Secrets Manager
+After=docker.service network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vaultwarden-image-apply
+EOF
+cat >/etc/systemd/system/vaultwarden-image-apply.timer <<'EOF'
+[Unit]
+Description=Check the Vaultwarden image pin
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=15min
+AccuracySec=1min
+[Install]
+WantedBy=timers.target
+EOF
 systemctl daemon-reload
 systemctl enable vaultwarden-apply.timer
+systemctl enable vaultwarden-image-apply.timer

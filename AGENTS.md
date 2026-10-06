@@ -60,8 +60,8 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `EnteStack`: Retained S3 bucket `ente-photos-thonbecker` and IAM user `ente-s3-user`. Museum (`photos-api.thonbecker.biz`) runs on Lightsail container service `ente` (Micro: 0.25 vCPU, 1 GB, scale 1). The photos web app (`photos.thonbecker.biz`) is a static export on bucket `ente-photos-web-thonbecker` and CloudFront. Image and deploy script live in `.infrastructure/ente/`.
 - `DbBackupStack`: Deep Archive backup bucket (`nextcloud-glacier-backups-thonbecker`, 190-day expiration) for the Glacier cron on the `nextcloud` instance, plus a dedicated IAM user for backup scripts.
 - `SearxngStack`: Lightsail container service `searxng` (Nano: 0.25 vCPU, 512 MB, scale 1) for SearXNG at `search.thonbecker.biz`. The image and settings live in `.infrastructure/searxng/`. Limiter and Valkey are off because Cloudflare Access already restricts the site.
-- `VaultwardenStack`: Lightsail instance `vaultwarden` (Ubuntu 24.04, `micro_3_0`: 2 vCPU, 1 GB, 40 GB SSD) at `vault.thonbecker.biz`. Official image `vaultwarden/server:1.37.3`. Database `vaultwarden` on the Lightsail Postgres `personal-database`. Attachments, Sends, the icon cache, and the RSA key stay on `/vw-data`. Launch script: `.infrastructure/vaultwarden/user-data.sh`.
-- `NextcloudStack`: Lightsail instance `nextcloud` (Ubuntu 24.04, `medium_3_0`: 2 vCPU, 4 GB, 80 GB SSD) at `cloud.thonbecker.biz`. Official image `nextcloud:35.0.1-apache`, with Valkey and ClamAV on the same instance. Database `nextcloud` on the Lightsail Postgres `personal-database`. Files stay on `/nc`. Launch script: `.infrastructure/nextcloud/user-data.sh`.
+- `VaultwardenStack`: Lightsail instance `vaultwarden` (Ubuntu 24.04, `micro_3_0`: 2 vCPU, 1 GB, 40 GB SSD) at `vault.thonbecker.biz`. Official image pin: `.infrastructure/images/vaultwarden/Dockerfile`. Database `vaultwarden` on the Lightsail Postgres `personal-database`. Attachments, Sends, the icon cache, and the RSA key stay on `/vw-data`. Launch script: `.infrastructure/vaultwarden/user-data.sh`.
+- `NextcloudStack`: Lightsail instance `nextcloud` (Ubuntu 24.04, `medium_3_0`: 2 vCPU, 4 GB, 80 GB SSD) at `cloud.thonbecker.biz`. Official image pins: `.infrastructure/images/nextcloud/Dockerfile`, plus Valkey, ClamAV, and the Postgres `pg_dump` client under `.infrastructure/images/`. Database `nextcloud` on the Lightsail Postgres `personal-database`. Files stay on `/nc`. Launch script: `.infrastructure/nextcloud/user-data.sh`.
 - `PersonalSiteStack`: Static site and Godot export on bucket `personal-site-thonbecker` and CloudFront for `thonbecker.biz` and `www.thonbecker.biz`. Spring Boot runs as a systemd service on Lightsail instance `personal-web` (Ubuntu 24.04, `small_3_0`, Temurin 25, no container) for `app.thonbecker.biz` and `booking.thonbecker.biz`. Database `dbmaster` on `personal-database`. Launch script: `.infrastructure/personal-site/user-data.sh`.
 
 ### Patterns
@@ -86,7 +86,7 @@ The container service registry (`aws lightsail push-container-image`) needs the 
 
 Lightsail stores container environment variables in plaintext. `get-container-services` returns `SEARXNG_SECRET`, and `CreateContainerServiceDeployment` records it in CloudTrail. The secret stays out of the CloudFormation template and out of git, which is as far as Lightsail container services can isolate it. The secret's removal policy is `RETAIN`, so deleting the stack leaves `searxng/secret` behind and a recreate must import or delete that secret first.
 
-The upstream image declares a volume at `/etc/searxng`, so `settings.yml` is copied to `/opt/searxng/settings.yml` and selected with `SEARXNG_SETTINGS_PATH`. Do not set `SEARXNG_VALKEY_URL`. Dependabot's docker ecosystem tracks the pinned `searxng/searxng` tag.
+The upstream image declares a volume at `/etc/searxng`, so `settings.yml` is copied to `/opt/searxng/settings.yml` and selected with `SEARXNG_SETTINGS_PATH`. Do not set `SEARXNG_VALKEY_URL`. Dependabot's docker ecosystem tracks the `FROM` line. Upstream tags carry a commit suffix Dependabot does not compare, so the pin is `latest` plus the digest of the image currently in production.
 
 ### Ente museum and photos web
 
@@ -100,11 +100,11 @@ The photos site is the static `/out/photos` export from the pinned `ghcr.io/ente
 
 `photos.thonbecker.biz` is validated with an ACM certificate in us-east-1. There is no Route53 record for that name. The DNS-only ACM validation CNAME is in Cloudflare. The Lightsail certificate for `photos-api.thonbecker.biz` is attached by the deploy script only after it is `ISSUED`.
 
-Lightsail stores `ENTE_MUSEUM_YAML_B64` in plaintext, the same constraint as `SEARXNG_SECRET`. Dependabot's docker ecosystem tracks both pinned images.
+Lightsail stores `ENTE_MUSEUM_YAML_B64` in plaintext, the same constraint as `SEARXNG_SECRET`. Dependabot's docker ecosystem tracks both `FROM` lines. `ghcr.io/ente/server` and `ghcr.io/ente/web` publish commit SHAs and `latest`, not semver tags, so each pin is `latest` plus the digest of the image currently in production.
 
 ### Vaultwarden
 
-Vaultwarden is Lightsail instance `vaultwarden` (Ubuntu 24.04, bundle `micro_3_0`, 1 GB). It runs the official `vaultwarden/server:1.37.3` image. There is no custom build and no S3 data bucket.
+Vaultwarden is Lightsail instance `vaultwarden` (Ubuntu 24.04, bundle `micro_3_0`, 1 GB). It runs the official image pinned in `.infrastructure/images/vaultwarden/Dockerfile`. There is no custom build and no S3 data bucket. User data does not re-run. `vaultwarden-image-apply` reads `vaultwarden/images` and recreates the container when the pin changes. The instances already running need `.infrastructure/vaultwarden/install-image-updater.sh` once. Do not replace the instance to pick up an image pin.
 
 The instance has a static IP and automatic snapshots at 08:00 UTC. Lightsail keeps the 7 most recent daily snapshots. Ports 80 and 443 accept Cloudflare's published ranges only. Port 22 accepts the `lightsail-connect` alias only, which is the Lightsail browser SSH client. Do not enable ufw on the instance.
 
@@ -122,7 +122,7 @@ The Cloudflare WAF rule on `vault.thonbecker.biz/admin` stays on the proxied hos
 
 ### Nextcloud
 
-Nextcloud is Lightsail instance `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`, 4 GB, 80 GB). It runs the official `nextcloud:35.0.1-apache` image, plus `valkey/valkey:8-alpine`, `clamav/clamav:1.4`, and a second container using `/cron.sh`. `notify_push` runs from the `custom_apps` binary when that binary is present. There is no Collabora, OnlyOffice, or imaginary service. ffmpeg, ghostscript, and imagemagick are not in the official image.
+Nextcloud is Lightsail instance `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`, 4 GB, 80 GB). It runs the official images pinned under `.infrastructure/images/` (`nextcloud`, `valkey`, `clamav`) and a second container using `/cron.sh`. `notify_push` runs from the `custom_apps` binary when that binary is present. There is no Collabora, OnlyOffice, or imaginary service. ffmpeg, ghostscript, and imagemagick are not in the official image. User data does not re-run. `nextcloud-image-apply` reads `nextcloud/images` and recreates containers when a pin changes. The instance already running needs `.infrastructure/nextcloud/install-image-updater.sh` once. Do not replace the instance to pick up an image pin.
 
 The instance has a static IP and automatic snapshots at 08:00 UTC. Lightsail keeps the 7 most recent daily snapshots. Ports 80 and 443 accept Cloudflare's published ranges only. Port 22 accepts the `lightsail-connect` alias only. Do not enable ufw.
 
@@ -134,7 +134,7 @@ The apply script starts Nextcloud only while `cutoverReady` is `yes`, the Origin
 
 After the containers are up, the apply script sets `overwritehost`, `overwriteprotocol`, `overwrite.cli.url`, and `trusted_domains` to `cloud.thonbecker.biz`. `trusted_proxies` stays the Docker ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) because nginx on this host is the proxy Nextcloud sees. nginx restores the visitor address from `CF-Connecting-IP`. It runs `occ maintenance:repair` once and `occ background:cron`. It does not run `files:scan`. It tries `notify_push:setup` until that succeeds.
 
-The Glacier job runs on this instance. Cron is Mon–Sat 02:00 `daily` and Sunday 01:00 `full`. `daily` dumps `nextcloud`, `ente_db`, and `vaultwarden` with `postgres:18-alpine` and uploads to `nextcloud-glacier-backups-thonbecker`. `full` adds `/nc/data`, `/nc/cloud-storage`, and `/nc/config` under maintenance mode. A database whose secret fields are still `REPLACE_ME` is skipped with a warning. Nextcloud's own dump is required.
+The Glacier job runs on this instance. Cron is Mon–Sat 02:00 `daily` and Sunday 01:00 `full`. `daily` dumps `nextcloud`, `ente_db`, and `vaultwarden` with the Postgres client pinned in `.infrastructure/images/postgres/Dockerfile` and uploads to `nextcloud-glacier-backups-thonbecker`. `full` adds `/nc/data`, `/nc/cloud-storage`, and `/nc/config` under maintenance mode. A database whose secret fields are still `REPLACE_ME` is skipped with a warning. Nextcloud's own dump is required.
 
 The Cloudflare WAF rule on `cloud.thonbecker.biz/login` stays on the proxied hostname.
 

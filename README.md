@@ -23,7 +23,7 @@ Its generated credentials are retained in the Secrets Manager secret `cloudflare
 
 `searxng-stack` runs SearXNG on a Lightsail container service named `searxng` (Nano, scale 1: 0.25 vCPU, 512 MB, $7/month). The public endpoint forwards HTTPS to container port 8080 and health-checks `/healthz`. The hostname is `search.thonbecker.biz`, with a Lightsail-managed certificate. Cloudflare Access app `search` stays in front of the site, so the limiter and Valkey are off.
 
-The container image is `.infrastructure/searxng/` (pinned `searxng/searxng` tag, `settings.yml` baked in). Lightsail container services are x86_64, so the deploy builds `--platform linux/amd64` and pushes to the private ECR repository `searxng`. GitHub-hosted runners do not include `lightsailctl`, which `aws lightsail push-container-image` requires, so the workflow does not push to the container service's own registry.
+The container image is `.infrastructure/searxng/` (the `FROM` line pins `searxng/searxng` by digest, `settings.yml` baked in). Lightsail container services are x86_64, so the deploy builds `--platform linux/amd64` and pushes to the private ECR repository `searxng`. GitHub-hosted runners do not include `lightsailctl`, which `aws lightsail push-container-image` requires, so the workflow does not push to the container service's own registry.
 
 `cdk deploy` creates the service, certificate, ECR repository, and the Secrets Manager secret `searxng/secret`. `.infrastructure/searxng/deploy.sh` then pushes the image and calls `create-container-service-deployment`. `SEARXNG_SECRET` is not in git. Lightsail keeps container environment variables in plaintext in the deployment configuration (`get-container-services` and CloudTrail can both show it).
 
@@ -33,7 +33,7 @@ The deploy script attaches `search.thonbecker.biz` only once the Lightsail certi
 
 `ente-stack` keeps the bucket `ente-photos-thonbecker`, the IAM user `ente-s3-user`, and the secret `ente-s3-user-secret-key`.
 
-Museum runs on a Lightsail container service named `ente` (Micro, scale 1: 0.25 vCPU, 1 GB, $10/month). The public endpoint forwards HTTPS to container port 8080 and health-checks `/ping`. The hostname is `photos-api.thonbecker.biz`, with a Lightsail-managed certificate. The image is `.infrastructure/ente/` (pinned `ghcr.io/ente/server`, built `linux/amd64`, pushed to ECR repository `ente-museum`). The same ECR path as SearXNG is used because GitHub-hosted runners do not include `lightsailctl`.
+Museum runs on a Lightsail container service named `ente` (Micro, scale 1: 0.25 vCPU, 1 GB, $10/month). The public endpoint forwards HTTPS to container port 8080 and health-checks `/ping`. The hostname is `photos-api.thonbecker.biz`, with a Lightsail-managed certificate. The image is `.infrastructure/ente/` (the `FROM` line pins `ghcr.io/ente/server` by digest, built `linux/amd64`, pushed to ECR repository `ente-museum`). The same ECR path as SearXNG is used because GitHub-hosted runners do not include `lightsailctl`.
 
 Museum connects to the Lightsail Postgres database `personal-database` (`ente_db`, `sslmode: require`) through the same-Region endpoint. Database public mode stays off. The three S3 datacenter names in `museum.yaml` (`b2-eu-cen`, `wasabi-eu-central-2-v3`, `scw-eu-fr-v3`) all point at `ente-photos-thonbecker`.
 
@@ -45,7 +45,7 @@ The web certificate is ACM in us-east-1, validated by a DNS-only CNAME in Cloudf
 
 ## Vaultwarden
 
-`vaultwarden-stack` runs the official `vaultwarden/server:1.37.3` image on a Lightsail instance named `vaultwarden` (Ubuntu 24.04, bundle `micro_3_0`: 2 vCPU, 1 GB RAM, 40 GB SSD, $7/month). The instance has static IP `vaultwarden-ip` and automatic snapshots at 08:00 UTC. Lightsail keeps 7 daily snapshots and bills snapshot storage at $0.05/GB-month. The attached static IP is free.
+`vaultwarden-stack` runs the official Vaultwarden image (the `FROM` line in `.infrastructure/images/vaultwarden/Dockerfile`, currently `vaultwarden/server:1.37.3`) on a Lightsail instance named `vaultwarden` (Ubuntu 24.04, bundle `micro_3_0`: 2 vCPU, 1 GB RAM, 40 GB SSD, $7/month). The instance has static IP `vaultwarden-ip` and automatic snapshots at 08:00 UTC. Lightsail keeps 7 daily snapshots and bills snapshot storage at $0.05/GB-month. The attached static IP is free.
 
 The database is `vaultwarden` on the Lightsail Postgres `personal-database` (`sslmode=require`, public mode off). Attachments, Sends, the icon cache, and `rsa_key.pem` stay on `/vw-data`. Snapshots cover that disk. The Glacier backup does not.
 
@@ -57,7 +57,7 @@ The Nextcloud instance cron dumps database `vaultwarden`. The files on `/vw-data
 
 ## Nextcloud
 
-`nextcloud-stack` runs Nextcloud on a Lightsail instance named `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`: 2 vCPU, 4 GB RAM, 80 GB SSD, $24/month). The official image is `nextcloud:35.0.1-apache`. Valkey (`valkey/valkey:8-alpine`) and ClamAV (`clamav/clamav:1.4`) run on the same instance. Cron is the image's `/cron.sh`. Client Push uses the `notify_push` binary from the `custom_apps` directory. There is no Collabora, OnlyOffice, or imaginary.
+`nextcloud-stack` runs Nextcloud on a Lightsail instance named `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`: 2 vCPU, 4 GB RAM, 80 GB SSD, $24/month). The official image pins are the `FROM` lines under `.infrastructure/images/` (`nextcloud`, `valkey`, `clamav`, and the `postgres` client the Glacier job uses for `pg_dump`). Cron is the image's `/cron.sh`. Client Push uses the `notify_push` binary from the `custom_apps` directory. There is no Collabora, OnlyOffice, or imaginary.
 
 The instance has static IP `nextcloud-ip` and automatic snapshots at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). The attached static IP is free. The database is `nextcloud` on the Lightsail Postgres `personal-database`. User files are on `/nc/data`.
 
@@ -82,3 +82,32 @@ CloudFront uses an ACM certificate for the apex and `www`, validated by DNS-only
 `personal-web/runtime` holds the database credentials, the `homeweb-services-user` access key, the Nextcloud app password, the Cloudflare Access issuer and audience, the Perenual API key, and the PostHog settings. The jar starts only while `cutoverReady` is `yes`.
 
 SnapPetal/personal-web publishes `static-site/`, the portrait and favicon, and `build/tankgame/` to `personal-site-thonbecker`, invalidates the distribution, and uploads the jar to `personal-site-releases-thonbecker`. The instance pulls the jar within about a minute. Before replacing the jar it copies the current file to `/opt/personal-web/personal-web.jar.previous`, then restarts the service. It does not roll back on a failed health check. To roll back by hand, stop `personal-web-apply.timer`, copy the previous jar back, and restart `personal-web`. Leave the timer stopped until the release bucket holds the jar you want, or it installs the current S3 object again.
+
+## Image pins
+
+Dependabot reads Docker `FROM` lines, GitHub Actions, and the pnpm lockfile under `.infrastructure/`. It does not read TypeScript or shell. The instance image pins live in `.infrastructure/images/*/Dockerfile`. CDK reads those lines at synth time and writes them into the launch script and into `nextcloud/images` or `vaultwarden/images`. SearXNG and both Ente images keep their `FROM` lines in the Dockerfiles the deploy scripts already build.
+
+A merged pin follows the normal deploy on `main`:
+
+- SearXNG and Ente museum are rebuilt and rolled onto their Lightsail container services.
+- The Ente photos site is the static export from the pinned web image. Deploy publishes it and invalidates CloudFront.
+- Nextcloud and Vaultwarden update the image secret and the launch-script copy of the pin. CloudFormation does not replace the instance, and user data does not run again. The containers stay on the image they already pulled until the image-apply timer is on the instance.
+
+New instances install that timer at first boot. The instances already running do not have it. After this change has deployed, open the Lightsail browser SSH session for `nextcloud` (user `ubuntu`) and run:
+
+```bash
+sudo tee /root/install-image-updater.sh >/dev/null
+```
+
+Paste the contents of `.infrastructure/nextcloud/install-image-updater.sh`, press Enter, then Ctrl-D. Then:
+
+```bash
+sudo bash /root/install-image-updater.sh
+sudo shred -u /root/install-image-updater.sh
+```
+
+Do the same on `vaultwarden` with `.infrastructure/vaultwarden/install-image-updater.sh`. Port 22 is not open to the public, so this is a browser SSH paste, not an scp from CI.
+
+The timer reads the image secret every 15 minutes. It rewrites the compose file and recreates containers only when the running image id differs from the pin. It does not replace the instance. If the health check fails, that pin is not retried. Snapshot the Nextcloud instance before merging a major Nextcloud update. The official image upgrades the database on startup, and the timer does not roll that back.
+
+Ente (`ghcr.io/ente/server` and `ghcr.io/ente/web`) and SearXNG publish tags Dependabot cannot compare as versions (commit SHAs, or a calendar tag with a commit suffix). Those Dockerfiles pin `latest` by the digest of the image they already run. Dependabot opens a digest pull request when `latest` moves. That pull request is the version bump. Merging it is what rolls the new image out.

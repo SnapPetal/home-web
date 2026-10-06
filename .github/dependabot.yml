@@ -1,12 +1,12 @@
 version: 2
 updates:
-  # Infrastructure dependencies
+  # Infrastructure dependencies (pnpm, .infrastructure/pnpm-lock.yaml)
   - package-ecosystem: "npm"
     directory: "/.infrastructure"
     schedule:
       interval: "weekly"
       day: "monday"
-      time: "04:00"
+      time: "08:00"
       timezone: "America/Chicago"
     open-pull-requests-limit: 5
     labels:
@@ -16,13 +16,16 @@ updates:
       prefix: "chore(infra)"
       prefix-development: "chore(deps-dev)"
     groups:
-      # Group AWS packages (CDK and SDK) together to prevent lockfile conflicts
+      # Group AWS packages (CDK and SDK) together to prevent lockfile conflicts.
+      # Majors stay individual PRs.
       aws:
         patterns:
           - "aws-cdk*"
           - "@aws-cdk/*"
           - "@aws-sdk/*"
-      # Group minor and patch updates
+        update-types:
+          - "minor"
+          - "patch"
       minor-and-patch:
         update-types:
           - "minor"
@@ -32,58 +35,13 @@ updates:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
-  # SearXNG base image (.infrastructure/searxng/Dockerfile)
-  - package-ecosystem: "docker"
-    directory: "/.infrastructure/searxng"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "04:00"
-      timezone: "America/Chicago"
-    open-pull-requests-limit: 2
-    labels:
-      - "dependencies"
-      - "infrastructure"
-    commit-message:
-      prefix: "chore(searxng)"
-
-  # Ente museum base image (.infrastructure/ente/Dockerfile)
-  - package-ecosystem: "docker"
-    directory: "/.infrastructure/ente"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "04:00"
-      timezone: "America/Chicago"
-    open-pull-requests-limit: 2
-    labels:
-      - "dependencies"
-      - "infrastructure"
-    commit-message:
-      prefix: "chore(ente)"
-
-  # Ente photos web export (.infrastructure/ente/web/Dockerfile)
-  - package-ecosystem: "docker"
-    directory: "/.infrastructure/ente/web"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "04:00"
-      timezone: "America/Chicago"
-    open-pull-requests-limit: 2
-    labels:
-      - "dependencies"
-      - "infrastructure"
-    commit-message:
-      prefix: "chore(ente-web)"
-
-  # GitHub Actions
+  # GitHub Actions. Major bumps (checkout v7 -> v8) stay individual PRs.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-      time: "04:00"
+      time: "08:00"
       timezone: "America/Chicago"
     open-pull-requests-limit: 3
     labels:
@@ -95,3 +53,162 @@ updates:
       actions:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # SearXNG. The tag is `latest` plus the digest of 2026.10.2-19ffbcd30.
+  # Commit-suffixed tags are not comparable, so Dependabot tracks `latest`.
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/searxng"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(searxng)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Ente museum. Commit SHAs are not semver. Dependabot tracks `latest` by digest.
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/ente"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(ente)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Ente photos web export. Same registry tagging as museum.
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/ente/web"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(ente-web)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/images/vaultwarden"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(vaultwarden)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/images/nextcloud"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(nextcloud)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/images/valkey"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(valkey)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/images/clamav"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(clamav)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker"
+    directory: "/.infrastructure/images/postgres"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(postgres)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"

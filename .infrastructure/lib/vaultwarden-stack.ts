@@ -44,6 +44,7 @@ export class VaultwardenStack extends Stack {
         actions: ["secretsmanager:GetSecretValue"],
         resources: [
           `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.vaultwarden.runtimeSecretName}-*`,
+          `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.vaultwarden.imageSecretName}-*`,
         ],
       }),
     );
@@ -86,10 +87,28 @@ export class VaultwardenStack extends Stack {
       },
     );
 
+    // Image pin is not a credential. The apply timer on the instance reads
+    // this secret. Updating it does not replace the instance.
+    const imageSecret = new secretsmanager.Secret(this, "VaultwardenImagePin", {
+      secretName: CONFIG.vaultwarden.imageSecretName,
+      description:
+        "Vaultwarden image pin. Read by vaultwarden-image-apply. Not a credential.",
+      secretStringValue: SecretValue.unsafePlainText(
+        JSON.stringify({ vaultwarden: CONFIG.vaultwarden.image }),
+      ),
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    const imageApply = fs.readFileSync(
+      path.join(__dirname, "../vaultwarden/image-apply.sh"),
+      "utf8",
+    );
     const launchScript = [
+      ["__VAULTWARDEN_IMAGE_APPLY_SCRIPT__", imageApply.replace(/\s+$/, "")],
       ["__DOMAIN__", CONFIG.vaultwarden.domainName],
       ["__VAULTWARDEN_IMAGE__", CONFIG.vaultwarden.image],
       ["__RUNTIME_SECRET_ID__", CONFIG.vaultwarden.runtimeSecretName],
+      ["__IMAGE_SECRET_ID__", CONFIG.vaultwarden.imageSecretName],
       ["__AWS_REGION__", CONFIG.region],
       ["__DB_NAME__", CONFIG.vaultwarden.databaseDbName],
     ].reduce(
@@ -146,6 +165,8 @@ export class VaultwardenStack extends Stack {
             "chmod 600 /etc/vaultwarden/reader-access-key-id /etc/vaultwarden/reader-secret-access-key",
             "systemctl start vaultwarden-apply.service || true",
             "systemctl start vaultwarden-apply.timer",
+            "systemctl start vaultwarden-image-apply.service || true",
+            "systemctl start vaultwarden-image-apply.timer",
             "",
           ].join("\n"),
           {
@@ -163,6 +184,7 @@ export class VaultwardenStack extends Stack {
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
     instance.node.addDependency(runtimeSecret);
+    instance.node.addDependency(imageSecret);
 
     const staticIp = new lightsail.CfnStaticIp(this, "StaticIp", {
       staticIpName: CONFIG.vaultwarden.staticIpName,
