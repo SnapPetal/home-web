@@ -10,6 +10,8 @@
 # stack writes this file out and runs it with bash. The reader access key is
 # appended by the CDK stack. It is not in git.
 # This script does not run again. Do not enable ufw.
+# It also enables security-only unattended-upgrades. The host zone becomes
+# America/Chicago.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 exec > >(tee -a /var/log/personal-web-user-data.log) 2>&1
@@ -287,3 +289,8 @@ WantedBy=timers.target
 EOF
 systemctl daemon-reload
 systemctl enable personal-web-apply.timer
+# Security pocket only. Lists 03:15, upgrade 03:20, reboot 03:40 America/Chicago
+# if /var/run/reboot-required exists. Does not reboot during first boot.
+bash -s -- 03:40 03:20 03:15 <<'OS_UPDATES_EOF'
+__OS_UPDATES_SCRIPT__
+OS_UPDATES_EOF

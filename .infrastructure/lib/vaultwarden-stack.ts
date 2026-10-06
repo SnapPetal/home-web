@@ -14,6 +14,10 @@ import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 import { CONFIG } from "./config";
+import {
+  assertLightsailUserDataFits,
+  gzipBashForLightsail,
+} from "./lightsail-user-data";
 
 /**
  * Vaultwarden on a Lightsail instance, official image, local disk.
@@ -30,6 +34,9 @@ import { CONFIG } from "./config";
  * timer reads `vaultwarden/runtime` and starts the container once
  * `cutoverReady` is `yes`. TLS is a Cloudflare Origin CA certificate
  * terminated by nginx. Cloudflare proxies the hostname in Full (strict).
+ * Lightsail caps user data at 16 KB, so the bash script is gzip-encoded the
+ * same way as Nextcloud. A later user-data change does not re-run and does
+ * not replace the instance.
  */
 export class VaultwardenStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -111,12 +118,51 @@ export class VaultwardenStack extends Stack {
       ["__IMAGE_SECRET_ID__", CONFIG.vaultwarden.imageSecretName],
       ["__AWS_REGION__", CONFIG.region],
       ["__DB_NAME__", CONFIG.vaultwarden.databaseDbName],
+      [
+        "__OS_UPDATES_SCRIPT__",
+        fs
+          .readFileSync(
+            path.join(
+              __dirname,
+              "../os-maintenance/configure-unattended-upgrades.sh",
+            ),
+            "utf8",
+          )
+          .replace(/\s+$/, ""),
+      ],
     ].reduce(
       (script, [token, value]) => script.split(token).join(value),
       fs.readFileSync(
         path.join(__dirname, "../vaultwarden/user-data.sh"),
         "utf8",
       ),
+    );
+    const bootstrap = gzipBashForLightsail(
+      launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
+      "/tmp/vaultwarden-user-data.sh",
+    );
+    // Resolved reader keys are about 20 and 40 characters. The check includes
+    // the outer shell wrapper Lightsail actually receives.
+    assertLightsailUserDataFits(
+      "vaultwarden",
+      [
+        "cat > /root/vaultwarden-launch.sh <<'VAULTWARDEN_LAUNCH_EOF'\n",
+        bootstrap,
+        `printf '%s' '${"A".repeat(20)}' > /etc/vaultwarden/reader-access-key-id\n`,
+        `printf '%s' '${"B".repeat(40)}' > /etc/vaultwarden/reader-secret-access-key\n`,
+        "chmod 600 /etc/vaultwarden/reader-access-key-id /etc/vaultwarden/reader-secret-access-key\n",
+        "systemctl start vaultwarden-apply.service || true\n",
+        "systemctl start vaultwarden-apply.timer\n",
+        "systemctl start vaultwarden-image-apply.service || true\n",
+        "systemctl start vaultwarden-image-apply.timer\n",
+        "VAULTWARDEN_LAUNCH_EOF\n",
+        "chmod 700 /root/vaultwarden-launch.sh\n",
+        "bash /root/vaultwarden-launch.sh\n",
+        "rc=$?\n",
+        "shred -u /root/vaultwarden-launch.sh\n",
+        "rm -f /tmp/vaultwarden-user-data.sh\n",
+        "exit $rc\n",
+      ].join(""),
     );
 
     const webPort = (port: number): lightsail.CfnInstance.PortProperty => ({
@@ -157,7 +203,7 @@ export class VaultwardenStack extends Stack {
       // because it contains the reader access key.
       userData: Fn.join("", [
         "cat > /root/vaultwarden-launch.sh <<'VAULTWARDEN_LAUNCH_EOF'\n",
-        launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
+        bootstrap,
         Fn.sub(
           [
             "printf '%s' '${ReaderAccessKeyId}' > /etc/vaultwarden/reader-access-key-id",
@@ -179,6 +225,7 @@ export class VaultwardenStack extends Stack {
         "bash /root/vaultwarden-launch.sh\n",
         "rc=$?\n",
         "shred -u /root/vaultwarden-launch.sh\n",
+        "rm -f /tmp/vaultwarden-user-data.sh\n",
         "exit $rc\n",
       ]),
     });

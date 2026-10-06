@@ -18,6 +18,10 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 import { CONFIG } from "./config";
+import {
+  assertLightsailUserDataFits,
+  gzipBashForLightsail,
+} from "./lightsail-user-data";
 
 /**
  * Personal site. Static files and the Godot web export are on S3 and
@@ -32,6 +36,8 @@ import { CONFIG } from "./config";
  * User data runs only on first boot. A timer reads `personal-web/runtime`
  * and starts the jar once `cutoverReady` is `yes`. The timer keeps the
  * previous jar on disk. It does not roll back automatically.
+ * Lightsail caps user data at 16 KB, so the bash script is gzip-encoded.
+ * A later user-data change does not re-run and does not replace the instance.
  */
 export class PersonalSiteStack extends Stack {
   public readonly distribution: cloudfront.Distribution;
@@ -203,12 +209,49 @@ export class PersonalSiteStack extends Stack {
       ["__RELEASE_BUCKET__", CONFIG.personalSite.releaseBucketName],
       ["__AWS_REGION__", CONFIG.region],
       ["__MEDIACONVERT_ROLE_ARN__", CONFIG.personalSite.mediaConvertRoleArn],
+      [
+        "__OS_UPDATES_SCRIPT__",
+        fs
+          .readFileSync(
+            path.join(
+              __dirname,
+              "../os-maintenance/configure-unattended-upgrades.sh",
+            ),
+            "utf8",
+          )
+          .replace(/\s+$/, ""),
+      ],
     ].reduce(
       (script, [token, value]) => script.split(token).join(value),
       fs.readFileSync(
         path.join(__dirname, "../personal-site/user-data.sh"),
         "utf8",
       ),
+    );
+    const bootstrap = gzipBashForLightsail(
+      launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
+      "/tmp/personal-web-user-data.sh",
+    );
+    // Resolved reader keys are about 20 and 40 characters. The check includes
+    // the outer shell wrapper Lightsail actually receives.
+    assertLightsailUserDataFits(
+      "personal-web",
+      [
+        "cat > /root/personal-web-launch.sh <<'PERSONAL_LAUNCH_EOF'\n",
+        bootstrap,
+        `printf '%s' '${"A".repeat(20)}' > /etc/personal-web/reader-access-key-id\n`,
+        `printf '%s' '${"B".repeat(40)}' > /etc/personal-web/reader-secret-access-key\n`,
+        "chmod 600 /etc/personal-web/reader-access-key-id /etc/personal-web/reader-secret-access-key\n",
+        "systemctl start personal-web-apply.service || true\n",
+        "systemctl start personal-web-apply.timer\n",
+        "PERSONAL_LAUNCH_EOF\n",
+        "chmod 700 /root/personal-web-launch.sh\n",
+        "bash /root/personal-web-launch.sh\n",
+        "rc=$?\n",
+        "shred -u /root/personal-web-launch.sh\n",
+        "rm -f /tmp/personal-web-user-data.sh\n",
+        "exit $rc\n",
+      ].join(""),
     );
 
     const webPort = (port: number): lightsail.CfnInstance.PortProperty => ({
@@ -249,7 +292,7 @@ export class PersonalSiteStack extends Stack {
       // because it contains the reader access key.
       userData: Fn.join("", [
         "cat > /root/personal-web-launch.sh <<'PERSONAL_LAUNCH_EOF'\n",
-        launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
+        bootstrap,
         Fn.sub(
           [
             "printf '%s' '${ReaderAccessKeyId}' > /etc/personal-web/reader-access-key-id",
@@ -269,6 +312,7 @@ export class PersonalSiteStack extends Stack {
         "bash /root/personal-web-launch.sh\n",
         "rc=$?\n",
         "shred -u /root/personal-web-launch.sh\n",
+        "rm -f /tmp/personal-web-user-data.sh\n",
         "exit $rc\n",
       ]),
     });

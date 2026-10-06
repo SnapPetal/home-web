@@ -71,6 +71,24 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - Rotate the Cloudflare explorer access key by creating the replacement key, updating the Cloudflare Worker secrets, verifying access, then disabling and deleting the old key.
 - Use IAM roles for AWS-managed workloads such as Lambda.
 
+### Nightly OS maintenance
+
+`nextcloud`, `vaultwarden`, and `personal-web` are Ubuntu 24.04 Lightsail instances. First boot installs `unattended-upgrades` and `apt-listchanges` and allows only `${distro_id}:${distro_codename}-security`. `${distro_codename}-updates` and backports stay off. Lightsail Ubuntu comes up in UTC. User data sets the host timezone to `America/Chicago` so the reboot clock is local. `unattended-upgrades` sets `Automatic-Reboot` and reboots only when `/var/run/reboot-required` exists. A logged-in session does not block that reboot. ufw stays off.
+
+| Instance | Package lists | unattended-upgrade | Reboot if required |
+| --- | --- | --- | --- |
+| nextcloud | 02:45 | 02:50 | 03:10 |
+| vaultwarden | 03:00 | 03:05 | 03:25 |
+| personal-web | 03:15 | 03:20 | 03:40 |
+
+Times are America/Chicago. Package install starts before the reboot time so `shutdown` can still land that same night. If the upgrade is still running at the reboot time, the reboot waits until that clock time the next night. After a reboot, Docker's `unless-stopped` policy and the existing apply timers (`nextcloud-apply`, `vaultwarden-apply`, `personal-web-apply`) bring services back. The nightly log is `/var/log/unattended-upgrades/unattended-upgrades.log`. Configuration runs append one line to `/var/log/os-maintenance.log`.
+
+User data does not re-run, and a user-data change does not replace the instance. The instances already running need one paste over Lightsail browser SSH: `.infrastructure/nextcloud/install-os-updates.sh`, `.infrastructure/vaultwarden/install-os-updates.sh`, and `.infrastructure/personal-site/install-os-updates.sh`.
+
+Nextcloud's Glacier cron stays on UTC (`CRON_TZ=UTC`: Mon–Sat 02:00 UTC `daily`, Sunday 01:00 UTC `full`). The backup script exports `TZ=UTC`, so its log lines and archive names stay UTC.
+
+Lightsail container services `searxng` and `ente` (museum) are not full Ubuntu hosts. This maintenance does not apply to them. The managed Postgres `personal-database` is not patched from these instances.
+
 ### SearXNG image and deployment
 
 `CfnContainer` creates the Lightsail service (Nano, scale 1), the Lightsail certificate, the `searxng/secret` secret, and the private ECR repository `searxng`. It does not set `containerServiceDeployment` or `publicDomainNames`.
@@ -134,7 +152,7 @@ The apply script starts Nextcloud only while `cutoverReady` is `yes`, the Origin
 
 After the containers are up, the apply script sets `overwritehost`, `overwriteprotocol`, `overwrite.cli.url`, and `trusted_domains` to `cloud.thonbecker.biz`. `trusted_proxies` stays the Docker ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) because nginx on this host is the proxy Nextcloud sees. nginx restores the visitor address from `CF-Connecting-IP`. It runs `occ maintenance:repair` once and `occ background:cron`. It does not run `files:scan`. It tries `notify_push:setup` until that succeeds.
 
-The Glacier job runs on this instance. Cron is Mon–Sat 02:00 `daily` and Sunday 01:00 `full`. `daily` dumps `nextcloud`, `ente_db`, and `vaultwarden` with the Postgres client pinned in `.infrastructure/images/postgres/Dockerfile` and uploads to `nextcloud-glacier-backups-thonbecker`. `full` adds `/nc/data`, `/nc/cloud-storage`, and `/nc/config` under maintenance mode. A database whose secret fields are still `REPLACE_ME` is skipped with a warning. Nextcloud's own dump is required.
+The Glacier job runs on this instance. Cron is Mon–Sat 02:00 UTC `daily` and Sunday 01:00 UTC `full` (`CRON_TZ=UTC`). The host timezone is America/Chicago for the OS reboot window. `daily` dumps `nextcloud`, `ente_db`, and `vaultwarden` with the Postgres client pinned in `.infrastructure/images/postgres/Dockerfile` and uploads to `nextcloud-glacier-backups-thonbecker`. `full` adds `/nc/data`, `/nc/cloud-storage`, and `/nc/config` under maintenance mode. A database whose secret fields are still `REPLACE_ME` is skipped with a warning. Nextcloud's own dump is required.
 
 The Cloudflare WAF rule on `cloud.thonbecker.biz/login` stays on the proxied hostname.
 

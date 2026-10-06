@@ -5,6 +5,8 @@
 # Lightsail prepends its own commands and runs user data with /bin/sh, so the
 # stack writes this file out and runs it with bash.
 # This script does not run again. Do not enable ufw.
+# It also enables security-only unattended-upgrades. The host zone becomes
+# America/Chicago. The Glacier cron stays on UTC.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 exec > >(tee -a /var/log/nextcloud-user-data.log) 2>&1
@@ -204,6 +206,8 @@ cat >/usr/local/sbin/nextcloud-glacier-backup <<'EOF'
 # daily: database dumps. full: those dumps plus Nextcloud files.
 # Ente and Vaultwarden are database dumps only. REPLACE_ME skips that database.
 set -euo pipefail
+# Host timezone is America/Chicago for the OS reboot window. This job stays UTC.
+export TZ=UTC
 MODE="${1:-}"
 case "$MODE" in
   daily|full) ;;
@@ -449,6 +453,7 @@ if [ -x /nc/custom_apps/notify_push/bin/x86_64/notify_push ] && [ ! -f /var/lib/
   occ notify_push:setup "https://${domain}/push" && touch /var/lib/notify-push-setup || true
 fi
 cat >/etc/cron.d/nextcloud-glacier <<'CRON'
+CRON_TZ=UTC
 0 2 * * 1-6 root /usr/local/sbin/nextcloud-glacier-backup daily >> /nc/backups/cron.log 2>&1
 0 1 * * 0 root /usr/local/sbin/nextcloud-glacier-backup full >> /nc/backups/cron.log 2>&1
 CRON
@@ -503,3 +508,8 @@ EOF
 systemctl daemon-reload
 systemctl enable nextcloud-apply.timer
 systemctl enable nextcloud-image-apply.timer
+# Security pocket only. Lists 02:45, upgrade 02:50, reboot 03:10 America/Chicago
+# if /var/run/reboot-required exists. Does not reboot during first boot.
+bash -s -- 03:10 02:50 02:45 <<'OS_UPDATES_EOF'
+__OS_UPDATES_SCRIPT__
+OS_UPDATES_EOF

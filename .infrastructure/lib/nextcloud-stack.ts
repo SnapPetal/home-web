@@ -15,6 +15,7 @@ import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 import { CONFIG } from "./config";
+import { assertLightsailUserDataFits } from "./lightsail-user-data";
 
 /**
  * Nextcloud on a Lightsail instance, official images, local disk.
@@ -113,6 +114,13 @@ export class NextcloudStack extends Stack {
       path.join(__dirname, "../nextcloud/image-apply.sh"),
       "utf8",
     );
+    const osUpdates = fs.readFileSync(
+      path.join(
+        __dirname,
+        "../os-maintenance/configure-unattended-upgrades.sh",
+      ),
+      "utf8",
+    );
     const launchScript = [
       ["__NEXTCLOUD_IMAGE_APPLY_SCRIPT__", imageApply.replace(/\s+$/, "")],
       ["__DOMAIN__", CONFIG.nextcloud.domainName],
@@ -124,6 +132,7 @@ export class NextcloudStack extends Stack {
       ["__BACKUP_SECRET_ID__", CONFIG.nextcloud.backupSecretName],
       ["__IMAGE_SECRET_ID__", CONFIG.nextcloud.imageSecretName],
       ["__AWS_REGION__", CONFIG.region],
+      ["__OS_UPDATES_SCRIPT__", osUpdates.replace(/\s+$/, "")],
     ].reduce(
       (script, [token, value]) => script.split(token).join(value),
       fs.readFileSync(
@@ -154,6 +163,29 @@ export class NextcloudStack extends Stack {
       "bash /tmp/nextcloud-user-data.sh",
       "",
     ].join("\n");
+    // Reader-key commands and the outer shell wrapper sit outside the gzip.
+    // Resolved keys are about 20 and 40 characters.
+    assertLightsailUserDataFits(
+      "nextcloud",
+      [
+        "cat > /root/nextcloud-launch.sh <<'NEXTCLOUD_LAUNCH_EOF'\n",
+        bootstrap,
+        `printf '%s' '${"A".repeat(20)}' > /etc/nextcloud/reader-access-key-id\n`,
+        `printf '%s' '${"B".repeat(40)}' > /etc/nextcloud/reader-secret-access-key\n`,
+        "chmod 600 /etc/nextcloud/reader-access-key-id /etc/nextcloud/reader-secret-access-key\n",
+        "systemctl start nextcloud-apply.service || true\n",
+        "systemctl start nextcloud-apply.timer\n",
+        "systemctl start nextcloud-image-apply.service || true\n",
+        "systemctl start nextcloud-image-apply.timer\n",
+        "NEXTCLOUD_LAUNCH_EOF\n",
+        "chmod 700 /root/nextcloud-launch.sh\n",
+        "bash /root/nextcloud-launch.sh\n",
+        "rc=$?\n",
+        "shred -u /root/nextcloud-launch.sh\n",
+        "rm -f /tmp/nextcloud-user-data.sh\n",
+        "exit $rc\n",
+      ].join(""),
+    );
 
     const webPort = (port: number): lightsail.CfnInstance.PortProperty => ({
       fromPort: port,
