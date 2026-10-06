@@ -1,7 +1,11 @@
-# Pinned upstream tag. Dependabot bumps this file.
 # Lightsail container services run linux/amd64. CI builds with
 # `docker build --platform linux/amd64`.
-FROM searxng/searxng:2026.10.2-19ffbcd30
+# Upstream tags look like 2026.10.2-19ffbcd30. Dependabot treats that
+# commit suffix as not comparable, so it will not bump the tag.
+# This digest is the manifest of searxng/searxng:2026.10.2-19ffbcd30.
+# It is not today's `latest`. Dependabot opens a digest update when
+# `latest` moves.
+FROM searxng/searxng:latest@sha256:c642712fcedcdaa78fac44f71eada86aff510745826ba1bd1a368211fea2ce7f
 
 # The upstream image declares VOLUME on /etc/searxng. A child image's COPY
 # into that path is discarded when the container starts, so settings live

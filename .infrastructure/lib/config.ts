@@ -2,7 +2,11 @@
  * Shared configuration constants for HomeWeb CDK stacks.
  * Centralized to avoid duplication and make updates easier.
  */
+import * as path from "path";
+import { readPinnedImage } from "./image-pin";
+
 const account = "664759038511";
+const imageDir = path.join(__dirname, "../images");
 const mediaConvertRoleName = "homeweb-skatetricks-mediaconvert-role";
 
 export const CONFIG = {
@@ -75,7 +79,9 @@ export const CONFIG = {
     availabilityZone: "us-east-1a",
     runtimeSecretName: "vaultwarden/runtime",
     readerUserName: "vaultwarden-instance",
-    image: "vaultwarden/server:1.37.3",
+    /** FROM line in `.infrastructure/images/vaultwarden/Dockerfile`. */
+    image: readPinnedImage(path.join(imageDir, "vaultwarden/Dockerfile")),
+    imageSecretName: "vaultwarden/images",
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "vaultwarden",
@@ -96,10 +102,12 @@ export const CONFIG = {
     runtimeSecretName: "nextcloud/runtime",
     backupSecretName: "nextcloud-db-backup-user-secret-key",
     readerUserName: "nextcloud-instance",
-    image: "nextcloud:35.0.1-apache",
-    valkeyImage: "valkey/valkey:8-alpine",
-    clamavImage: "clamav/clamav:1.4",
-    postgresImage: "postgres:18-alpine",
+    /** FROM lines under `.infrastructure/images/`. */
+    image: readPinnedImage(path.join(imageDir, "nextcloud/Dockerfile")),
+    valkeyImage: readPinnedImage(path.join(imageDir, "valkey/Dockerfile")),
+    clamavImage: readPinnedImage(path.join(imageDir, "clamav/Dockerfile")),
+    postgresImage: readPinnedImage(path.join(imageDir, "postgres/Dockerfile")),
+    imageSecretName: "nextcloud/images",
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "nextcloud",
