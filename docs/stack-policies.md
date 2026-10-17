@@ -1,4 +1,14 @@
-# Stack policies on the Lightsail instance stacks
+# Stack policies
+
+## Server Bot account
+
+`organization-stack` holds the Organizations member account at logical ID `ServerBotAccount`. The deploy workflow sets a stack policy on that stack after `cdk deploy`. The policy denies `Update:Replace` and `Update:Delete` on `ServerBotAccount` and allows every other update. The stack also has termination protection, set in `OrganizationStack`.
+
+The account resource sets `DeletionPolicy` and `UpdateReplacePolicy` to `Retain`. A stack update cannot replace or delete the account while the stack policy is in place. Stack policies are not enforced when the stack itself is deleted. Termination protection blocks that deletion. If both are lifted, `Retain` still leaves the account open.
+
+`server-bot-operator` is denied `cloudformation:SetStackPolicy`, `UpdateTerminationProtection`, and `DeleteStack` on this stack. The GitHub deploy role is the identity that puts the policy back on each deploy.
+
+## Lightsail instance stacks
 
 `personal-site-stack`, `nextcloud-stack`, and `vaultwarden-stack` each hold one Lightsail instance (logical ID `Instance`) and its static IP (`StaticIp`). The deploy workflow sets a stack policy on all three after `cdk deploy`. The policy denies `Update:Replace` and `Update:Delete` on those two resources and allows every other update. The stacks also have termination protection, set in `.infrastructure/bin/homeweb.ts`.
 

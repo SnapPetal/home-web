@@ -41,6 +41,8 @@ import {
  */
 export class PersonalSiteStack extends Stack {
   public readonly distribution: cloudfront.Distribution;
+  public readonly certificate: acm.Certificate;
+  public readonly webRewrite: cloudfront.Function;
 
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
@@ -109,6 +111,8 @@ export class PersonalSiteStack extends Stack {
         ].join("\n"),
       ),
     });
+    this.certificate = webCertificate;
+    this.webRewrite = webRewrite;
 
     this.distribution = new cloudfront.Distribution(this, "WebDistribution", {
       defaultBehavior: {

@@ -44,6 +44,8 @@ import { CONFIG } from "./config";
  */
 export class EnteStack extends Stack {
   public readonly photosDistribution: cloudfront.Distribution;
+  public readonly webCertificate: acm.Certificate;
+  public readonly webRewrite: cloudfront.Function;
 
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
@@ -243,6 +245,8 @@ export class EnteStack extends Stack {
         ].join("\n"),
       ),
     });
+    this.webCertificate = webCertificate;
+    this.webRewrite = webRewrite;
 
     this.photosDistribution = new cloudfront.Distribution(
       this,
