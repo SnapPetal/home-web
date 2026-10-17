@@ -25,6 +25,8 @@ import { CONFIG } from "./config";
  */
 export class NextcloudMonitoringStack extends Stack {
   public readonly alertTopic: sns.Topic;
+  public readonly monitorFunction: lambda.Function;
+  public readonly monitorLogGroup: logs.LogGroup;
 
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
@@ -54,6 +56,11 @@ export class NextcloudMonitoringStack extends Stack {
       exportName: "homeweb:OperationsAlertsTopicArn",
     });
 
+    this.monitorLogGroup = new logs.LogGroup(this, "NextcloudMonitorLogs", {
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+
     const monitorFn = new nodejs.NodejsFunction(this, "NextcloudMonitorFn", {
       entry: path.join(
         __dirname,
@@ -76,10 +83,7 @@ export class NextcloudMonitoringStack extends Stack {
       // One recovery waits up to 90 s each for stop and start.
       timeout: Duration.seconds(600),
       memorySize: 128,
-      logGroup: new logs.LogGroup(this, "NextcloudMonitorLogs", {
-        retention: logs.RetentionDays.ONE_MONTH,
-        removalPolicy: RemovalPolicy.DESTROY,
-      }),
+      logGroup: this.monitorLogGroup,
       environment: {
         INSTANCE_NAMES: CONFIG.monitoredInstanceNames.join(","),
         SNS_TOPIC_ARN: this.alertTopic.topicArn,
@@ -111,6 +115,7 @@ export class NextcloudMonitoringStack extends Stack {
     );
 
     this.alertTopic.grantPublish(monitorFn);
+    this.monitorFunction = monitorFn;
 
     new events.Rule(this, "NextcloudMonitorSchedule", {
       schedule: events.Schedule.rate(Duration.hours(1)),

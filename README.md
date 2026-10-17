@@ -2,6 +2,21 @@
 
 AWS CDK infrastructure for the HomeWeb and PersonalWeb services.
 
+## Server Bot account
+
+`organization-stack` creates the AWS Organizations member account Server Bot (`thon.becker+serverbot@gmail.com`) in organization `o-u1lpjbo1c7`. The management account stays `664759038511`. ParentIds is omitted, so the account is created in the organization root.
+
+The account is retained. `DeletionPolicy` and `UpdateReplacePolicy` are `Retain`, the stack has termination protection, and the deploy workflow denies `Update:Replace` and `Update:Delete` on logical ID `ServerBotAccount`. Removing the resource from the template, or deleting the stack, does not close the account. The operator role is also denied `organizations:CloseAccount` and `account:CloseAccount`.
+
+Two roles in the management account trust only the new account's root. The session limit on both is one hour.
+
+- `server-bot-readonly` has the AWS managed policies `ReadOnlyAccess` and `AWSBillingReadOnlyAccess`.
+- `server-bot-operator` has those same managed policies plus customer managed policies split so each stays under IAM's size limit: `server-bot-operator-lightsail`, `server-bot-operator-data`, `server-bot-operator-monitor`, `server-bot-operator-deploy`, `server-bot-operator-edge`, and `server-bot-operator-guardrails`. Together they can operate the Lightsail instances, container services, database, snapshots, static IPs, and certificates this repo uses, the repo's S3 buckets (including the S3 Vectors bucket), secrets, the `searxng` and `ente-museum` ECR repositories, CloudWatch alarms and the monitor log group, the Operations Alerts topic, the monitor Lambda, ACM certificates, and CloudFront distributions. The role can update CloudFormation stacks and assume the CDK bootstrap roles `cdk-hnb659fds-*`. The guardrails policy denies Organizations writes other than describe and list, account closure, billing and payment writes, creating IAM users or access keys, and any change to the `server-bot-*` roles or those policies. It also denies stack updates that would change `organization-stack` itself.
+
+Assuming `cdk-hnb659fds-deploy-role-*` uses that role's own permissions, so the denies above do not apply to the assumed session. `DeletionPolicy: Retain` still keeps the account if the stack is deleted.
+
+After the stack is deployed, create the bot's user or role in the new account. This repo does not create it. From the management account, assume `OrganizationAccountAccessRole` in the Server Bot account, then create an IAM role or user whose identity policy allows `sts:AssumeRole` on `server-bot-readonly` or `server-bot-operator`. Check `thon.becker+serverbot@gmail.com` for the AWS welcome mail.
+
 ## Operations Alerts
 
 The `nextcloud-monitoring-stack` owns the shared SNS alert topic. Its display name is `Operations Alerts`, and it has a confirmed email subscription to `thon.becker@gmail.com`.

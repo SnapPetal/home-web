@@ -12,6 +12,10 @@ import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
 import { NextcloudStack } from "../lib/nextcloud-stack";
 import { PersonalSiteStack } from "../lib/personal-site-stack";
+import {
+  ORGANIZATION_STACK_NAME,
+  OrganizationStack,
+} from "../lib/organization-stack";
 import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
@@ -33,7 +37,11 @@ const iamStack = new IamStack(app, "iam-stack", {
   processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
 });
 
-new NextcloudMonitoringStack(app, "nextcloud-monitoring-stack", { env });
+const monitoringStack = new NextcloudMonitoringStack(
+  app,
+  "nextcloud-monitoring-stack",
+  { env },
+);
 
 const enteStack = new EnteStack(app, "ente-stack", { env });
 
@@ -52,7 +60,7 @@ const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", {
 });
 nextcloudStack.addStackDependency(dbBackupStack);
 
-new S3VectorsStack(app, "s3-vectors-stack", {
+const s3VectorsStack = new S3VectorsStack(app, "s3-vectors-stack", {
   env,
   user: iamStack.user,
 });
@@ -81,6 +89,13 @@ new GithubOidcStack(app, "github-oidc-stack", {
         (stack) =>
           `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${stack}/*`,
       ),
+    }),
+    new iam.PolicyStatement({
+      sid: "ProtectServerBotAccountStack",
+      actions: ["cloudformation:SetStackPolicy"],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${ORGANIZATION_STACK_NAME}/*`,
+      ],
     }),
     new iam.PolicyStatement({
       sid: "EcrAuthForSearxng",
@@ -218,4 +233,30 @@ new GithubOidcStack(app, "personal-web-github-oidc-stack", {
       resources: [personalSiteStack.distribution.distributionArn],
     }),
   ],
+});
+
+// The GitHub role does not call Organizations. CloudFormation creates the
+// member account with the CDK bootstrap execution role
+// (cdk-hnb659fds-cfn-exec-role-*), which is not defined in this repo.
+new OrganizationStack(app, ORGANIZATION_STACK_NAME, {
+  env,
+  processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
+  vectorBucketArn: s3VectorsStack.vectorBucketArn,
+  distributionArns: [
+    cdnStack.distribution.distributionArn,
+    enteStack.photosDistribution.distributionArn,
+    personalSiteStack.distribution.distributionArn,
+  ],
+  certificateArns: [
+    cdnStack.certificate.certificateArn,
+    enteStack.webCertificate.certificateArn,
+    personalSiteStack.certificate.certificateArn,
+  ],
+  cloudFrontFunctionArns: [
+    enteStack.webRewrite.functionArn,
+    personalSiteStack.webRewrite.functionArn,
+  ],
+  alertTopicArn: monitoringStack.alertTopic.topicArn,
+  monitorFunctionArn: monitoringStack.monitorFunction.functionArn,
+  monitorLogGroupName: monitoringStack.monitorLogGroup.logGroupName,
 });

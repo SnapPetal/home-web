@@ -19,6 +19,32 @@ export const CONFIG = {
   /** Alert email for SNS notifications */
   alertEmail: "thon.becker@gmail.com",
 
+  /**
+   * Server Bot member account in organization o-u1lpjbo1c7.
+   * organization-stack creates it in this management account.
+   */
+  serverBot: {
+    accountName: "Server Bot",
+    email: "thon.becker+serverbot@gmail.com",
+    /** Default role Organizations preconfigures in the member account. */
+    crossAccountRoleName: "OrganizationAccountAccessRole",
+    readonlyRoleName: "server-bot-readonly",
+    operatorRoleName: "server-bot-operator",
+    /**
+     * Customer managed policies on the operator role. Split so each
+     * document stays under IAM's 6,144 character managed-policy limit.
+     */
+    operatorPolicyNames: [
+      "server-bot-operator-lightsail",
+      "server-bot-operator-data",
+      "server-bot-operator-monitor",
+      "server-bot-operator-deploy",
+      "server-bot-operator-edge",
+      "server-bot-operator-guardrails",
+    ],
+    organizationId: "o-u1lpjbo1c7",
+  },
+
   /** Primary domain for services */
   domain: "thonbecker.com",
 

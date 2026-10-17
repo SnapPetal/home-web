@@ -16,6 +16,8 @@ import { CONFIG } from "./config";
 
 export class CdnWebStack extends Stack {
   public readonly processedMediaBucket: s3.Bucket;
+  public readonly distribution: cloudfront.Distribution;
+  public readonly certificate: acm.Certificate;
 
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
@@ -91,6 +93,8 @@ export class CdnWebStack extends Stack {
       domainNames: [CONFIG.cdnDomain],
       certificate: websiteCert,
     });
+    this.certificate = websiteCert;
+    this.distribution = websiteDist;
 
     // Create Route53 record
     new route53.ARecord(this, "WebsiteDomainAlias", {

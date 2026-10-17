@@ -27,6 +27,8 @@ interface S3VectorsStackProps extends StackProps {
  * deleted by CloudFormation.
  */
 export class S3VectorsStack extends Stack {
+  public readonly vectorBucketArn: string;
+
   constructor(scope: Construct, id: string, props: S3VectorsStackProps) {
     super(scope, id, props);
 
@@ -41,6 +43,7 @@ export class S3VectorsStack extends Stack {
     vectorBucket.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     const bucketArn = vectorBucket.attrVectorBucketArn;
+    this.vectorBucketArn = bucketArn;
 
     // Dedicated external-service identity for the read/query/delete Cloudflare UI.
     // This must not reuse homeweb-services-user, which has unrelated application access.
