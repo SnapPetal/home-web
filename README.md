@@ -9,7 +9,6 @@ The `nextcloud-monitoring-stack` owns the shared SNS alert topic. Its display na
 Current publishers include:
 
 - The hourly Lightsail monitoring Lambda, which checks `nextcloud`, `vaultwarden`, and `personal-web` and restarts an instance after failed status checks
-- Faith Home Aplos sync CloudWatch alarm
 
 The topic also allows AWS Budgets to publish, so billing notifications can be moved to the same alert channel.
 
