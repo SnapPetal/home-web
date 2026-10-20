@@ -141,6 +141,53 @@ export const CONFIG = {
   },
 
   /**
+   * OpenCloud on its own Lightsail instance. File contents use decomposeds3.
+   * Metadata stays on the instance disk. This does not replace Nextcloud.
+   */
+  opencloud: {
+    domainName: "files.thonbecker.biz",
+    instanceName: "opencloud",
+    staticIpName: "opencloud-ip",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "small_3_0",
+    availabilityZone: "us-east-1a",
+    bucketName: "opencloud-files-thonbecker",
+    s3UserName: "opencloud-s3",
+    s3SecretName: "opencloud/s3",
+    runtimeSecretName: "opencloud/runtime",
+    readerUserName: "opencloud-instance",
+    image: readPinnedImage(path.join(imageDir, "opencloud/Dockerfile")),
+    radicaleImage: readPinnedImage(
+      path.join(imageDir, "opencloud-radicale/Dockerfile"),
+    ),
+    imageSecretName: "opencloud/images",
+    dataDir: "/oc/data",
+  },
+
+  /**
+   * mailcow-dockerized on its own Lightsail instance for thonbecker.biz.
+   * DNS records are documented in `.infrastructure/mailcow/README.md` and are
+   * not created here.
+   */
+  mailcow: {
+    domainName: "thonbecker.biz",
+    hostname: "mail.thonbecker.biz",
+    mailFromDomain: "bounce.thonbecker.biz",
+    instanceName: "mailcow",
+    staticIpName: "mailcow-ip",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "large_3_0",
+    availabilityZone: "us-east-1a",
+    runtimeSecretName: "mailcow/runtime",
+    readerUserName: "mailcow-instance",
+    sesUserName: "mailcow-ses-smtp",
+    sesSmtpHost: "email-smtp.us-east-1.amazonaws.com",
+    /** Pinned mailcow-dockerized tag. Revision A of the 2026-09 release. */
+    gitRef: "2026-09a",
+    mailboxes: ["thon@thonbecker.biz", "wendy@thonbecker.biz"],
+  },
+
+  /**
    * Personal site, phase 2. Static files and the Godot export are on S3 and
    * CloudFront. The Spring Boot jar runs on a Lightsail instance. Bucket
    * names match the personal-web CI jobs.

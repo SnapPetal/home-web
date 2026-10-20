@@ -3,8 +3,9 @@
  * https://www.cloudflare.com/ips-v6. Checked 2026-10-03.
  *
  * The same lists are copied into the first-boot nginx `real_ip` config in
- * `.infrastructure/nextcloud/user-data.sh` and
- * `.infrastructure/personal-site/user-data.sh`. Those scripts run only on
+ * `.infrastructure/nextcloud/user-data.sh`,
+ * `.infrastructure/personal-site/user-data.sh`, and
+ * `.infrastructure/opencloud/user-data.sh`. Those scripts run only on
  * first boot, so a firewall update here does not rewrite nginx.
  */
 export const CLOUDFLARE_IPV4: string[] = [

@@ -194,11 +194,15 @@ function operatorPolicyGroups(
     CONFIG.vaultwarden.instanceName,
     CONFIG.nextcloud.instanceName,
     CONFIG.personalSite.instanceName,
+    CONFIG.opencloud.instanceName,
+    CONFIG.mailcow.instanceName,
   ].map((name) => lightsailArn("Instance", name));
   const staticIpArns = [
     CONFIG.vaultwarden.staticIpName,
     CONFIG.nextcloud.staticIpName,
     CONFIG.personalSite.staticIpName,
+    CONFIG.opencloud.staticIpName,
+    CONFIG.mailcow.staticIpName,
   ].map((name) => lightsailArn("StaticIp", name));
   const containerArns = [
     CONFIG.searxng.serviceName,
@@ -225,6 +229,7 @@ function operatorPolicyGroups(
     `arn:${partition}:s3:::${CONFIG.ente.webBucketName}`,
     `arn:${partition}:s3:::${CONFIG.personalSite.webBucketName}`,
     `arn:${partition}:s3:::${CONFIG.personalSite.releaseBucketName}`,
+    `arn:${partition}:s3:::${CONFIG.opencloud.bucketName}`,
     props.processedMediaBucketArn,
   ];
 
@@ -240,6 +245,10 @@ function operatorPolicyGroups(
     CONFIG.nextcloud.backupSecretName,
     CONFIG.nextcloud.imageSecretName,
     CONFIG.personalSite.runtimeSecretName,
+    CONFIG.opencloud.runtimeSecretName,
+    CONFIG.opencloud.s3SecretName,
+    CONFIG.opencloud.imageSecretName,
+    CONFIG.mailcow.runtimeSecretName,
     "homeweb-services-user-secret-key",
     "cloudflare/s3v-explorer/credentials",
   ].map(secretArn);
@@ -367,6 +376,18 @@ function operatorPolicyGroups(
       "ManageSiteAndMediaBuckets",
       objectAdmin,
       withObjects(mutableBucketArns),
+    ),
+    allow(
+      "ReadMailcowSesIdentity",
+      [
+        "ses:GetEmailIdentity",
+        "ses:GetIdentityDkimAttributes",
+        "ses:GetIdentityVerificationAttributes",
+        "ses:GetIdentityMailFromDomainAttributes",
+      ],
+      [
+        `arn:${partition}:ses:${region}:${account}:identity/${CONFIG.mailcow.domainName}`,
+      ],
     ),
     allow(
       "ManageGlacierBackupBucket",
@@ -788,7 +809,7 @@ function operatorPolicyGroups(
       id: "DataPolicy",
       name: CONFIG.serverBot.operatorPolicyNames[1],
       description:
-        "Manage the HomeWeb S3 buckets, S3 Vectors bucket, secrets, and ECR repositories.",
+        "Manage the HomeWeb S3 buckets, S3 Vectors bucket, secrets, ECR repositories, and the mailcow SES identity.",
       statements: data,
     },
     {
