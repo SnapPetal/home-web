@@ -95,6 +95,8 @@ export class MailcowStack extends Stack {
       bundling: {
         forceDockerBundling: true,
         esbuildVersion: "0.28",
+        // Node.js 24 Lambda does not include the AWS SDK.
+        bundleAwsSDK: true,
       },
       timeout: Duration.seconds(60),
       description:
@@ -120,7 +122,8 @@ export class MailcowStack extends Stack {
     const fillRuntime = new CustomResource(this, "RuntimeFill", {
       serviceToken: provider.serviceToken,
       properties: {
-        SecretId: runtimeSecret.secretName,
+        // Complete ARN, including the Secrets Manager suffix.
+        SecretId: runtimeSecret.secretArn,
         AccessKeyId: sesAccessKey.ref,
         SecretAccessKey: sesAccessKey.attrSecretAccessKey,
         Region: CONFIG.region,

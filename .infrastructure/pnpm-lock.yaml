@@ -218,6 +218,9 @@ importers:
       '@aws-sdk/client-lightsail':
         specifier: 3.1152.0
         version: 3.1152.0
+      '@aws-sdk/client-secrets-manager':
+        specifier: 3.1149.0
+        version: 3.1149.0
       '@aws-sdk/client-sns':
         specifier: 3.1152.0
         version: 3.1152.0
@@ -254,6 +257,10 @@ packages:
 
   '@aws-sdk/client-lightsail@3.1152.0':
     resolution: {integrity: sha512-szcUcy5u6ls53mU2qiQwPovJ10aFX23FMxF2rnU9qo6/6VSa5OO6m8xIoA6B9nWLu24/jqzEuS/R8CvsOwaUDw==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-secrets-manager@3.1149.0':
+    resolution: {integrity: sha512-HzMpERTdEuAoKn042iwbkSs4hqW4u3ryLd5LLU/QDcgKZl4hIfZk2hQRrrcQ/P4isWfMDAi+LV/W2JZidiyB5w==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-sns@3.1152.0':
@@ -483,6 +490,17 @@ snapshots:
   '@aws-cdk/cloud-assembly-schema@54.24.0': {}
 
   '@aws-sdk/client-lightsail@3.1152.0':
+    dependencies:
+      '@aws-sdk/core': 3.978.3
+      '@aws-sdk/credential-provider-node': 3.972.86
+      '@aws-sdk/types': 3.974.6
+      '@smithy/core': 3.35.2
+      '@smithy/fetch-http-handler': 5.8.0
+      '@smithy/node-http-handler': 4.12.1
+      '@smithy/types': 4.19.0
+      tslib: 2.8.1
+
+  '@aws-sdk/client-secrets-manager@3.1149.0':
     dependencies:
       '@aws-sdk/core': 3.978.3
       '@aws-sdk/credential-provider-node': 3.972.86
