@@ -38,6 +38,8 @@ export class MailcowStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
+    // Domain identity thonbecker.biz. This does not import, replace, or
+    // delete the existing SES identity mail.thonbecker.biz.
     const identity = new ses.EmailIdentity(this, "DomainIdentity", {
       identity: ses.Identity.domain(CONFIG.mailcow.domainName),
       mailFromDomain: CONFIG.mailcow.mailFromDomain,

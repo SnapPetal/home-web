@@ -4,7 +4,8 @@
 # Installs Docker and clones mailcow-dockerized at the pinned tag. A timer
 # reads mailcow/runtime and starts the stack once the SES SMTP password is
 # present. Mailbox passwords are generated into that secret. They are not in
-# git. All outbound mail is forced through Amazon SES.
+# git. The apply script also adds bookings@ -> thon@. All outbound mail is
+# forced through Amazon SES.
 #
 # The reader access key is appended by the CDK stack. It is not in git.
 # This script runs only on the first boot. Later edits here do not re-run.
@@ -446,6 +447,31 @@ for local_part, name, password in mailboxes:
     })
     if not ok(body):
         print(f"failed to add mailbox {local_part}", file=sys.stderr)
+        sys.exit(1)
+
+alias = f"bookings@{domain}"
+alias_target = f"thon@{domain}"
+status, body = api("GET", "/api/v1/get/alias/all")
+alias_exists = False
+if status == 200:
+    try:
+        alias_rows = json.loads(body)
+    except json.JSONDecodeError:
+        alias_rows = []
+    if isinstance(alias_rows, list):
+        alias_exists = any(
+            isinstance(row, dict) and str(row.get("address", "")).lower() == alias
+            for row in alias_rows
+        )
+if not alias_exists:
+    status, body = api("POST", "/api/v1/add/alias", {
+        "active": "1",
+        "address": alias,
+        "goto": alias_target,
+        "sogo_visible": "1",
+    })
+    if not ok(body):
+        print(f"failed to add alias {alias}", file=sys.stderr)
         sys.exit(1)
 
 status, body = api("GET", "/api/v1/get/relayhost/all")

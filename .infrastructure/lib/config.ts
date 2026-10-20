@@ -171,6 +171,11 @@ export const CONFIG = {
    */
   mailcow: {
     domainName: "thonbecker.biz",
+    /**
+     * SMTP hostname for the Lightsail host. Booking mail is
+     * bookings@thonbecker.biz, an alias of thon@. The SES identity
+     * mail.thonbecker.biz is a different object and is left alone.
+     */
     hostname: "mail.thonbecker.biz",
     mailFromDomain: "bounce.thonbecker.biz",
     instanceName: "mailcow",

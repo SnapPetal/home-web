@@ -9,7 +9,9 @@ Mailboxes created by `.infrastructure/mailcow/user-data.sh` after the API is up:
 - `thon@thonbecker.biz`
 - `wendy@thonbecker.biz`
 
-Passwords are generated into Secrets Manager secret `mailcow/runtime` (`thonPassword`, `wendyPassword`, `adminPassword`). The mailcow UI admin user is `admin`. Nothing in git is a password. If the post-install script cannot reach the API, create the same two mailboxes in the UI and copy the passwords from that secret. Do not invent new ones in the repo.
+The same script then creates the alias `bookings@thonbecker.biz` -> `thon@thonbecker.biz`. That address is the booking sender. `mail.thonbecker.biz` in this file is the SMTP hostname, not a From address. The existing SES identity `mail.thonbecker.biz` is not created or deleted here.
+
+Passwords are generated into Secrets Manager secret `mailcow/runtime` (`thonPassword`, `wendyPassword`, `adminPassword`). The mailcow UI admin user is `admin`. Nothing in git is a password. If the post-install script cannot reach the API, create the same two mailboxes and the `bookings@` alias in the UI and copy the passwords from that secret. Do not invent new ones in the repo. User data does not re-run. On a host that already booted, add the alias in the UI.
 
 ## Records
 
