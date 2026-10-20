@@ -113,6 +113,9 @@ export class OrganizationStack extends Stack {
     this.operatorRole.addManagedPolicy(
       iam.ManagedPolicy.fromAwsManagedPolicyName("AWSBillingReadOnlyAccess"),
     );
+    // Description, ManagedPolicyName, and Path on AWS::IAM::ManagedPolicy
+    // require replacement. These policies keep fixed names, so a replacement
+    // collides with the existing policy (409). Change statements only.
     for (const group of operatorPolicyGroups(this, props)) {
       const policy = new iam.ManagedPolicy(this, group.id, {
         managedPolicyName: group.name,
@@ -809,7 +812,7 @@ function operatorPolicyGroups(
       id: "DataPolicy",
       name: CONFIG.serverBot.operatorPolicyNames[1],
       description:
-        "Manage the HomeWeb S3 buckets, S3 Vectors bucket, secrets, ECR repositories, and the mailcow SES identity.",
+        "Manage the HomeWeb S3 buckets, S3 Vectors bucket, secrets, and ECR repositories.",
       statements: data,
     },
     {
