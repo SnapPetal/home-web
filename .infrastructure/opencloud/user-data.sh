@@ -25,8 +25,8 @@ ln -sf /snap/bin/aws /usr/local/bin/aws
 systemctl enable --now docker
 systemctl enable nginx
 
-# micro_3_0 has 1 GB of RAM. A small swap file keeps a personal OpenCloud
-# process from being killed when Docker and nginx are also up.
+# small_3_0 has 2 GB of RAM. A 1 GB swap file covers Docker and nginx
+# alongside OpenCloud for a few users.
 if [ ! -f /swapfile ]; then
   fallocate -l 1G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=1024
   chmod 600 /swapfile

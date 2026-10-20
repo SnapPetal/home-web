@@ -149,7 +149,7 @@ export const CONFIG = {
     instanceName: "opencloud",
     staticIpName: "opencloud-ip",
     blueprintId: "ubuntu_24_04",
-    bundleId: "micro_3_0",
+    bundleId: "small_3_0",
     availabilityZone: "us-east-1a",
     bucketName: "opencloud-files-thonbecker",
     s3UserName: "opencloud-s3",

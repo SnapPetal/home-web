@@ -15,4 +15,4 @@ File contents go to S3 bucket `opencloud-files-thonbecker` through the decompose
 5. Set `cutoverReady` to `yes`. The apply timer starts OpenCloud. Until then it waits.
 6. The admin user is `admin`. The password is `adminPassword` in `opencloud/runtime`. It is generated when the secret is created and is not in git.
 
-Calendars and contacts are at `https://files.thonbecker.biz/caldav/` and `https://files.thonbecker.biz/carddav/`. Clients that discover `.well-known` can use `https://files.thonbecker.biz`. Use an OpenCloud app token as the password. The bundle is `micro_3_0` (1 GB RAM) with a 1 GB swap file. If the process is killed under load, the next size is `small_3_0`.
+Calendars and contacts are at `https://files.thonbecker.biz/caldav/` and `https://files.thonbecker.biz/carddav/`. Clients that discover `.well-known` can use `https://files.thonbecker.biz`. Use an OpenCloud app token as the password. The bundle is `small_3_0` (2 vCPU, 2 GB RAM, 60 GB SSD, $12/month) with a 1 GB swap file, sized for a few users.

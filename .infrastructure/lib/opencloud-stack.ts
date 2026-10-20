@@ -218,7 +218,7 @@ export class OpencloudStack extends Stack {
       ipv6Cidrs: CLOUDFLARE_IPV6,
     });
 
-    // micro_3_0 is 2 vCPU, 1 GB RAM, 40 GB SSD, $7/month.
+    // small_3_0 is 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month.
     const instance = new lightsail.CfnInstance(this, "Instance", {
       instanceName: CONFIG.opencloud.instanceName,
       blueprintId: CONFIG.opencloud.blueprintId,
