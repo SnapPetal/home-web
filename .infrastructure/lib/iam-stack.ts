@@ -102,10 +102,20 @@ export class IamStack extends Stack {
           actions: ["iam:PassRole"],
           resources: [this.mediaConvertRole.roleArn],
         }),
+        // Policy document only. Description, managedPolicyName, and path
+        // replace this named policy. The SES identity mail.thonbecker.biz
+        // is not this resource and is left alone.
         new iam.PolicyStatement({
           effect: iam.Effect.ALLOW,
           actions: ["ses:SendEmail", "ses:SendRawEmail"],
-          resources: ["*"],
+          resources: [
+            `arn:aws:ses:${CONFIG.region}:${CONFIG.account}:identity/${CONFIG.mailcow.domainName}`,
+          ],
+          conditions: {
+            StringLike: {
+              "ses:FromAddress": `*@${CONFIG.mailcow.domainName}`,
+            },
+          },
         }),
       ],
     });
