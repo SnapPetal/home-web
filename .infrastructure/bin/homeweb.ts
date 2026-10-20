@@ -11,6 +11,8 @@ import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
 import { NextcloudStack } from "../lib/nextcloud-stack";
+import { OpencloudStack } from "../lib/opencloud-stack";
+import { MailcowStack } from "../lib/mailcow-stack";
 import { PersonalSiteStack } from "../lib/personal-site-stack";
 import {
   ORGANIZATION_STACK_NAME,
@@ -60,6 +62,16 @@ const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", {
 });
 nextcloudStack.addStackDependency(dbBackupStack);
 
+new OpencloudStack(app, "opencloud-stack", {
+  env,
+  terminationProtection: true,
+});
+
+new MailcowStack(app, "mailcow-stack", {
+  env,
+  terminationProtection: true,
+});
+
 const s3VectorsStack = new S3VectorsStack(app, "s3-vectors-stack", {
   env,
   user: iamStack.user,
@@ -75,8 +87,9 @@ new GithubOidcStack(app, "github-oidc-stack", {
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
   // Direct calls from the SearXNG and Ente deploy scripts.
   // CDK deploys go through the bootstrap roles; image push and the Lightsail
-  // deployment do not. Vaultwarden and Nextcloud are Lightsail instances.
-  // Their boot scripts read Secrets Manager with their own IAM users, not this role.
+  // deployment do not. Vaultwarden, Nextcloud, OpenCloud, and mailcow are
+  // Lightsail instances. Their boot scripts read Secrets Manager with their
+  // own IAM users, not this role.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
       sid: "ProtectLightsailInstanceStacks",
@@ -85,6 +98,8 @@ new GithubOidcStack(app, "github-oidc-stack", {
         "personal-site-stack",
         "nextcloud-stack",
         "vaultwarden-stack",
+        "opencloud-stack",
+        "mailcow-stack",
       ].map(
         (stack) =>
           `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${stack}/*`,

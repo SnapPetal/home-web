@@ -10,7 +10,7 @@ The account resource sets `DeletionPolicy` and `UpdateReplacePolicy` to `Retain`
 
 ## Lightsail instance stacks
 
-`personal-site-stack`, `nextcloud-stack`, and `vaultwarden-stack` each hold one Lightsail instance (logical ID `Instance`) and its static IP (`StaticIp`). The deploy workflow sets a stack policy on all three after `cdk deploy`. The policy denies `Update:Replace` and `Update:Delete` on those two resources and allows every other update. The stacks also have termination protection, set in `.infrastructure/bin/homeweb.ts`.
+`personal-site-stack`, `nextcloud-stack`, `vaultwarden-stack`, `opencloud-stack`, and `mailcow-stack` each hold one Lightsail instance (logical ID `Instance`) and its static IP (`StaticIp`). The deploy workflow sets a stack policy on all five after `cdk deploy`. The policy denies `Update:Replace` and `Update:Delete` on those two resources and allows every other update. The stacks also have termination protection, set in `.infrastructure/bin/homeweb.ts`.
 
 In-place changes, such as user data, firewall ports, tags, IAM, buckets, and CloudFront, deploy normally. A change that would replace the instance or the static IP fails the CloudFormation update. CloudFormation rolls back with nothing touched. Replacements come from changes such as the bundle, blueprint, availability zone, or instance name.
 

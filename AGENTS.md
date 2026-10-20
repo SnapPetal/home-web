@@ -53,7 +53,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 
 - `CdnWebStack -> IamStack`: `CdnWebStack` exports the processed-media bucket ARN. `IamStack` imports it to scope access for Bedrock, Polly, S3, MediaConvert, and SES. `IamStack` exposes the `homeweb-services-user` IAM user for the PersonalWeb runtime.
 - `IamStack -> S3VectorsStack`: `S3VectorsStack` grants the PersonalWeb service user vector-store management access and creates the separate `cloudflare-s3v-explorer` IAM user with scoped read/query/delete-vector access. Its generated credentials are retained in the `cloudflare/s3v-explorer/credentials` Secrets Manager secret for controlled handoff to the Cloudflare Worker.
-- `CdnWebStack`, `EnteStack`, `PersonalSiteStack`, `NextcloudMonitoringStack`, and `S3VectorsStack` -> `OrganizationStack`: the operator policy is scoped to those stacks' buckets, distributions, certificates, alert topic, monitor Lambda, and vector bucket.
+- `CdnWebStack`, `EnteStack`, `PersonalSiteStack`, `NextcloudMonitoringStack`, `S3VectorsStack`, `OpencloudStack`, and `MailcowStack` -> `OrganizationStack`: the operator policy is scoped to those stacks' buckets, distributions, certificates, alert topic, monitor Lambda, vector bucket, OpenCloud files bucket, and the SES identity.
 
 ### Independent Stacks
 
@@ -64,6 +64,8 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `SearxngStack`: Lightsail container service `searxng` (Nano: 0.25 vCPU, 512 MB, scale 1) for SearXNG at `search.thonbecker.biz`. The image and settings live in `.infrastructure/searxng/`. Limiter and Valkey are off because Cloudflare Access already restricts the site.
 - `VaultwardenStack`: Lightsail instance `vaultwarden` (Ubuntu 24.04, `micro_3_0`: 2 vCPU, 1 GB, 40 GB SSD) at `vault.thonbecker.biz`. Official image pin: `.infrastructure/images/vaultwarden/Dockerfile`. Database `vaultwarden` on the Lightsail Postgres `personal-database`. Attachments, Sends, the icon cache, and the RSA key stay on `/vw-data`. Launch script: `.infrastructure/vaultwarden/user-data.sh`.
 - `NextcloudStack`: Lightsail instance `nextcloud` (Ubuntu 24.04, `medium_3_0`: 2 vCPU, 4 GB, 80 GB SSD) at `cloud.thonbecker.biz`. Official image pins: `.infrastructure/images/nextcloud/Dockerfile`, plus Valkey, ClamAV, and the Postgres `pg_dump` client under `.infrastructure/images/`. Database `nextcloud` on the Lightsail Postgres `personal-database`. Files stay on `/nc`. Launch script: `.infrastructure/nextcloud/user-data.sh`.
+- `OpencloudStack`: separate Lightsail instance `opencloud` (Ubuntu 24.04, `micro_3_0`: 2 vCPU, 1 GB, 40 GB SSD) at `files.thonbecker.biz`. Stable image pin `.infrastructure/images/opencloud/Dockerfile` (`opencloudeu/opencloud`, not rolling) plus Radicale. File contents use the decomposeds3 driver in bucket `opencloud-files-thonbecker`. Metadata stays on `/oc`. Launch script: `.infrastructure/opencloud/user-data.sh`. This stack does not modify Nextcloud.
+- `MailcowStack`: separate Lightsail instance `mailcow` (Ubuntu 24.04, `large_3_0`: 2 vCPU, 8 GB, 160 GB SSD) at `mail.thonbecker.biz` for `thon@thonbecker.biz` and `wendy@thonbecker.biz`. Inbound mail hits this host. All outbound mail relays through SES. DNS is not created in code; see `.infrastructure/mailcow/README.md`. Launch script: `.infrastructure/mailcow/user-data.sh`.
 - `PersonalSiteStack`: Static site and Godot export on bucket `personal-site-thonbecker` and CloudFront for `thonbecker.biz` and `www.thonbecker.biz`. Spring Boot runs as a systemd service on Lightsail instance `personal-web` (Ubuntu 24.04, `small_3_0`, Temurin 25, no container) for `app.thonbecker.biz` and `booking.thonbecker.biz`. Database `dbmaster` on `personal-database`. Launch script: `.infrastructure/personal-site/user-data.sh`.
 
 ### Patterns
@@ -75,15 +77,17 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 
 ### Nightly OS maintenance
 
-`nextcloud`, `vaultwarden`, and `personal-web` are Ubuntu 24.04 Lightsail instances. First boot installs `unattended-upgrades` and `apt-listchanges` and allows only `${distro_id}:${distro_codename}-security`. `${distro_codename}-updates` and backports stay off. Lightsail Ubuntu comes up in UTC. User data sets the host timezone to `America/Chicago` so the reboot clock is local. `unattended-upgrades` sets `Automatic-Reboot` and reboots only when `/var/run/reboot-required` exists. A logged-in session does not block that reboot. ufw stays off.
+`nextcloud`, `vaultwarden`, `personal-web`, `opencloud`, and `mailcow` are Ubuntu 24.04 Lightsail instances. First boot installs `unattended-upgrades` and `apt-listchanges` and allows only `${distro_id}:${distro_codename}-security`. `${distro_codename}-updates` and backports stay off. Lightsail Ubuntu comes up in UTC. User data sets the host timezone to `America/Chicago` so the reboot clock is local. `unattended-upgrades` sets `Automatic-Reboot` and reboots only when `/var/run/reboot-required` exists. A logged-in session does not block that reboot. ufw stays off.
 
 | Instance | Package lists | unattended-upgrade | Reboot if required |
 | --- | --- | --- | --- |
 | nextcloud | 02:45 | 02:50 | 03:10 |
 | vaultwarden | 03:00 | 03:05 | 03:25 |
 | personal-web | 03:15 | 03:20 | 03:40 |
+| opencloud | 03:30 | 03:35 | 03:55 |
+| mailcow | 03:45 | 03:50 | 04:00 |
 
-Times are America/Chicago. Package install starts before the reboot time so `shutdown` can still land that same night. If the upgrade is still running at the reboot time, the reboot waits until that clock time the next night. After a reboot, Docker's `unless-stopped` policy and the existing apply timers (`nextcloud-apply`, `vaultwarden-apply`, `personal-web-apply`) bring services back. The nightly log is `/var/log/unattended-upgrades/unattended-upgrades.log`. Configuration runs append one line to `/var/log/os-maintenance.log`.
+Times are America/Chicago. Package install starts before the reboot time so `shutdown` can still land that same night. If the upgrade is still running at the reboot time, the reboot waits until that clock time the next night. After a reboot, Docker's `unless-stopped` policy and the existing apply timers (`nextcloud-apply`, `vaultwarden-apply`, `personal-web-apply`, `opencloud-apply`, `mailcow-apply`) bring services back. The nightly log is `/var/log/unattended-upgrades/unattended-upgrades.log`. Configuration runs append one line to `/var/log/os-maintenance.log`.
 
 User data does not re-run, and a user-data change does not replace the instance. The instances already running need one paste over Lightsail browser SSH: `.infrastructure/nextcloud/install-os-updates.sh`, `.infrastructure/vaultwarden/install-os-updates.sh`, and `.infrastructure/personal-site/install-os-updates.sh`.
 
