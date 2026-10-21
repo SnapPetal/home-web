@@ -10,6 +10,7 @@ import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as organizations from "aws-cdk-lib/aws-organizations";
 import { CONFIG } from "./config";
+import { PERSONAL_DATABASE_STACK_NAME } from "./personal-database-stack";
 
 /**
  * CloudFormation stack name. The id passed in `bin/homeweb.ts` and the
@@ -577,6 +578,16 @@ function operatorPolicyGroups(
         "cloudformation:UntagResource",
       ],
       ["*"],
+    ),
+    // The deploy workflow sets the database stack policy. This role may set
+    // it too. organization-stack stays denied in the guardrails policy.
+    // Instance stacks are unchanged: this role has no SetStackPolicy there.
+    allow(
+      "SetPersonalDatabaseStackPolicy",
+      ["cloudformation:SetStackPolicy"],
+      [
+        `arn:${partition}:cloudformation:${region}:${account}:stack/${PERSONAL_DATABASE_STACK_NAME}/*`,
+      ],
     ),
     allow(
       "AssumeCdkBootstrapRoles",
