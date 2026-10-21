@@ -26,6 +26,14 @@ import {
   gzipBashForLightsail,
 } from "./lightsail-user-data";
 
+interface PersonalSiteStackProps extends StackProps {
+  /**
+   * IAM user behind PERSONAL_AWS_ACCESS_KEY_ID. The jar reads
+   * opencloud/calendar-app-tokens with that key. Created in iam-stack.
+   */
+  servicesUser: iam.IUser;
+}
+
 /**
  * Personal site. Static files and the Godot web export are on S3 and
  * CloudFront. The Spring Boot jar runs under systemd on a Lightsail
@@ -47,7 +55,7 @@ export class PersonalSiteStack extends Stack {
   public readonly certificate: acm.Certificate;
   public readonly webRewrite: cloudfront.Function;
 
-  constructor(scope: Construct, id: string, props?: StackProps) {
+  constructor(scope: Construct, id: string, props: PersonalSiteStackProps) {
     super(scope, id, props);
 
     const webBucket = new s3.Bucket(this, "WebBucket", {
@@ -163,6 +171,26 @@ export class PersonalSiteStack extends Stack {
     );
     reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
+    // The instance reader only fetches personal-web/runtime and the jar.
+    // Spring Boot calls Secrets Manager with the services user's key.
+    const calendarTokenRead = new iam.Policy(
+      this,
+      "OpencloudCalendarAppTokenRead",
+      {
+        policyName: "personal-web-opencloud-calendar-app-token",
+        statements: [
+          new iam.PolicyStatement({
+            sid: "ReadOpencloudCalendarAppTokens",
+            actions: ["secretsmanager:GetSecretValue"],
+            resources: [
+              `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:opencloud/calendar-app-tokens-*`,
+            ],
+          }),
+        ],
+      },
+    );
+    calendarTokenRead.attachToUser(props.servicesUser);
+
     const accessKey = new iam.CfnAccessKey(this, "InstanceReaderAccessKey", {
       userName: reader.userName,
     });
@@ -176,8 +204,12 @@ export class PersonalSiteStack extends Stack {
       {
         secretName: CONFIG.personalSite.runtimeSecretName,
         description:
-          "PersonalWeb database, AWS, Nextcloud, Cloudflare Access, and Origin CA material. Read by the instance at boot. Not stored in git.",
+          "PersonalWeb database, AWS credentials, Cloudflare Access, and Origin CA material. Read by the instance at boot. Not stored in git.",
         generateSecretString: {
+          // Changing SecretStringTemplate creates a new secret version and
+          // replaces the live JSON, including the database password and the
+          // Origin CA key. nextcloudUsername and nextcloudAppPassword stay
+          // for that reason. The jar no longer reads them.
           secretStringTemplate: JSON.stringify({
             dbHost: "REPLACE_ME",
             dbPort: "5432",

@@ -201,7 +201,9 @@ new GithubOidcStack(app, "github-oidc-stack", {
 const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
   env,
   terminationProtection: true,
+  servicesUser: iamStack.user,
 });
+personalSiteStack.addStackDependency(iamStack);
 
 // personal-web has no CDK app. Its CI publishes the static site and the jar.
 new GithubOidcStack(app, "personal-web-github-oidc-stack", {
