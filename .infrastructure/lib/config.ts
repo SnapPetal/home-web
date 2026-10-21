@@ -221,4 +221,24 @@ export const CONFIG = {
     databaseName: "personal-database",
     databaseDbName: "dbmaster",
   },
+
+  /**
+   * Existing Lightsail Postgres in us-east-1. PersonalDatabaseStack imports
+   * this database. Nextcloud, Vaultwarden, Ente, and the personal site open
+   * their own databases on it. Values match the live database; several of
+   * them are immutable and a mismatch replaces it.
+   */
+  personalDatabase: {
+    relationalDatabaseName: "personal-database",
+    blueprintId: "postgres_18",
+    bundleId: "micro_2_0",
+    availabilityZone: "us-east-1a",
+    masterUsername: "dbmasteruser",
+    masterDatabaseName: "dbmaster",
+    publiclyAccessible: false,
+    /** Automated backups on. Lightsail calls this backupRetentionEnabled. */
+    backupRetention: true,
+    preferredBackupWindow: "03:42-04:12",
+    preferredMaintenanceWindow: "thu:08:59-thu:09:29",
+  },
 } as const;

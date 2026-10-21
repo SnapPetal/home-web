@@ -50,7 +50,29 @@ jobs:
             fi
           done
           pnpm cdk synth
-          pnpm cdk deploy --all --require-approval never
+          # personal-database-stack is omitted on purpose. It adopts the
+          # existing Lightsail database personal-database and must be imported
+          # once with `pnpm cdk import personal-database-stack` before any
+          # deploy of that stack. `cdk deploy` (including `--all`) would try
+          # to create the database. Do not put the stack in this list, and do
+          # not switch this command back to `--all`, until that import has
+          # succeeded.
+          pnpm cdk deploy --require-approval never \
+            cdn-page-stack \
+            iam-stack \
+            nextcloud-monitoring-stack \
+            ente-stack \
+            db-backup-stack \
+            s3-vectors-stack \
+            searxng-stack \
+            vaultwarden-stack \
+            nextcloud-stack \
+            opencloud-stack \
+            mailcow-stack \
+            personal-site-stack \
+            github-oidc-stack \
+            personal-web-github-oidc-stack \
+            organization-stack
       # Stack policies are not a CDK setting. Deny replacing or deleting the
       # Lightsail instance and static IP; in-place updates still apply. To
       # replace one on purpose, see docs/stack-policies.md.
