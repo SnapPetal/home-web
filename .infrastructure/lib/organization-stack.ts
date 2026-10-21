@@ -436,6 +436,21 @@ function operatorPolicyGroups(
       ],
       secretArns,
     ),
+    // CreateSecret is not on the named secrets above. New secrets under
+    // opencloud/ only; no delete, and no other prefix.
+    allow(
+      "CreateOpencloudSecrets",
+      [
+        "secretsmanager:CreateSecret",
+        "secretsmanager:PutSecretValue",
+        "secretsmanager:TagResource",
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetSecretValue",
+      ],
+      [
+        `arn:${partition}:secretsmanager:${region}:${account}:secret:opencloud/*`,
+      ],
+    ),
     allow("ListSecrets", ["secretsmanager:ListSecrets"], ["*"]),
 
     allow("EcrAuth", ["ecr:GetAuthorizationToken"], ["*"]),
