@@ -191,41 +191,18 @@ function operatorPolicyGroups(
   const region = stack.region;
   const account = stack.account;
   const partition = stack.partition;
-  const lightsailArn = (type: string, name: string) =>
-    `arn:${partition}:lightsail:${region}:${account}:${type}/${name}`;
-
-  const instanceArns = [
-    CONFIG.vaultwarden.instanceName,
-    CONFIG.nextcloud.instanceName,
-    CONFIG.personalSite.instanceName,
-    CONFIG.opencloud.instanceName,
-    CONFIG.mailcow.instanceName,
-  ].map((name) => lightsailArn("Instance", name));
-  const staticIpArns = [
-    CONFIG.vaultwarden.staticIpName,
-    CONFIG.nextcloud.staticIpName,
-    CONFIG.personalSite.staticIpName,
-    CONFIG.opencloud.staticIpName,
-    CONFIG.mailcow.staticIpName,
-  ].map((name) => lightsailArn("StaticIp", name));
-  const containerArns = [
-    CONFIG.searxng.serviceName,
-    CONFIG.ente.serviceName,
-  ].map((name) => lightsailArn("ContainerService", name));
-  const lightsailCertificateArns = [
-    CONFIG.searxng.certificateName,
-    CONFIG.ente.certificateName,
-  ].map((name) => lightsailArn("Certificate", name));
-  const databaseArn = lightsailArn(
-    "RelationalDatabase",
-    CONFIG.ente.databaseName,
-  );
-  const instanceSnapshotArns = [
-    `arn:${partition}:lightsail:${region}:${account}:InstanceSnapshot/*`,
-  ];
-  const databaseSnapshotArns = [
-    `arn:${partition}:lightsail:${region}:${account}:RelationalDatabaseSnapshot/*`,
-  ];
+  // Lightsail authorizes on the resource UUID
+  // (arn:aws:lightsail:region:account:Instance/<uuid>), not the name.
+  // Instance/nextcloud never matches the instance Lightsail evaluates.
+  const lightsailTypeArn = (type: string) =>
+    `arn:${partition}:lightsail:${region}:${account}:${type}/*`;
+  const instanceArns = [lightsailTypeArn("Instance")];
+  const staticIpArns = [lightsailTypeArn("StaticIp")];
+  const containerArns = [lightsailTypeArn("ContainerService")];
+  const lightsailCertificateArns = [lightsailTypeArn("Certificate")];
+  const databaseArn = lightsailTypeArn("RelationalDatabase");
+  const instanceSnapshotArns = [lightsailTypeArn("InstanceSnapshot")];
+  const databaseSnapshotArns = [lightsailTypeArn("RelationalDatabaseSnapshot")];
 
   const photosBucketArn = `arn:${partition}:s3:::${CONFIG.ente.photosBucketName}`;
   const glacierBucketArn = `arn:${partition}:s3:::nextcloud-glacier-backups-thonbecker`;
@@ -291,6 +268,7 @@ function operatorPolicyGroups(
 
   const lightsail = [
     allow("ReadLightsail", ["lightsail:Get*"], ["*"]),
+    // AttachStaticIp is authorized on the instance and the static IP.
     allow(
       "OperateLightsailInstances",
       [
@@ -304,7 +282,7 @@ function operatorPolicyGroups(
         "lightsail:UpdateInstanceMetadataOptions",
         "lightsail:AttachStaticIp",
       ],
-      instanceArns,
+      [...instanceArns, ...staticIpArns],
     ),
     allow(
       "DetachLightsailStaticIps",
