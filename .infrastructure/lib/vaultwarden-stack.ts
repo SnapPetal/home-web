@@ -12,8 +12,11 @@ import * as path from "path";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
-import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 import { CONFIG } from "./config";
+import {
+  cloudflareProxiedInstancePorts,
+  enforceInstancePublicPorts,
+} from "./lightsail-public-ports";
 import {
   assertLightsailUserDataFits,
   gzipBashForLightsail,
@@ -165,13 +168,7 @@ export class VaultwardenStack extends Stack {
       ].join(""),
     );
 
-    const webPort = (port: number): lightsail.CfnInstance.PortProperty => ({
-      fromPort: port,
-      toPort: port,
-      protocol: "tcp",
-      cidrs: CLOUDFLARE_IPV4,
-      ipv6Cidrs: CLOUDFLARE_IPV6,
-    });
+    const ports = cloudflareProxiedInstancePorts();
 
     // micro_3_0 is 2 vCPU, 1 GB RAM, 40 GB SSD, $7/month.
     const instance = new lightsail.CfnInstance(this, "Instance", {
@@ -186,18 +183,7 @@ export class VaultwardenStack extends Stack {
           autoSnapshotAddOnRequest: { snapshotTimeOfDay: "08:00" },
         },
       ],
-      networking: {
-        ports: [
-          webPort(80),
-          webPort(443),
-          {
-            fromPort: 22,
-            toPort: 22,
-            protocol: "tcp",
-            cidrListAliases: ["lightsail-connect"],
-          },
-        ],
-      },
+      networking: { ports },
       // Lightsail prepends its own commands and runs user data with /bin/sh.
       // Write the bash script to disk and run it with bash, then remove it
       // because it contains the reader access key.
@@ -230,6 +216,7 @@ export class VaultwardenStack extends Stack {
       ]),
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    enforceInstancePublicPorts(instance, ports);
     instance.node.addDependency(runtimeSecret);
     instance.node.addDependency(imageSecret);
 

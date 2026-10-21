@@ -19,6 +19,10 @@ import * as ses from "aws-cdk-lib/aws-ses";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { CONFIG } from "./config";
 import {
+  enforceInstancePublicPorts,
+  mailcowInstancePorts,
+} from "./lightsail-public-ports";
+import {
   assertLightsailUserDataFits,
   gzipBashForLightsail,
 } from "./lightsail-user-data";
@@ -197,13 +201,7 @@ export class MailcowStack extends Stack {
       ].join(""),
     );
 
-    const publicPort = (port: number): lightsail.CfnInstance.PortProperty => ({
-      fromPort: port,
-      toPort: port,
-      protocol: "tcp",
-      cidrs: ["0.0.0.0/0"],
-      ipv6Cidrs: ["::/0"],
-    });
+    const ports = mailcowInstancePorts();
 
     // large_3_0 is 2 vCPU, 8 GB RAM, 160 GB SSD, $44/month.
     // mailcow with ClamAV wants at least 6 GB.
@@ -219,24 +217,7 @@ export class MailcowStack extends Stack {
           autoSnapshotAddOnRequest: { snapshotTimeOfDay: "08:00" },
         },
       ],
-      networking: {
-        ports: [
-          publicPort(25),
-          publicPort(465),
-          publicPort(587),
-          publicPort(143),
-          publicPort(993),
-          publicPort(4190),
-          publicPort(80),
-          publicPort(443),
-          {
-            fromPort: 22,
-            toPort: 22,
-            protocol: "tcp",
-            cidrListAliases: ["lightsail-connect"],
-          },
-        ],
-      },
+      networking: { ports },
       userData: Fn.join("", [
         "cat > /root/mailcow-launch.sh <<'MAILCOW_LAUNCH_EOF'\n",
         bootstrap,
@@ -264,6 +245,7 @@ export class MailcowStack extends Stack {
       ]),
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    enforceInstancePublicPorts(instance, ports);
     instance.node.addDependency(runtimeSecret);
     instance.node.addDependency(fillRuntime);
 
