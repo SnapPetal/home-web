@@ -1,8 +1,10 @@
 /**
  * Cloudflare ranges published at https://www.cloudflare.com/ips-v4 and
- * https://www.cloudflare.com/ips-v6. Checked 2026-10-03.
+ * https://www.cloudflare.com/ips-v6. Checked 2026-10-21.
  *
- * The same lists are copied into the first-boot nginx `real_ip` config in
+ * The proxied Lightsail instance firewalls open TCP 80 and 443 to these
+ * ranges. The same lists are copied into the first-boot nginx `real_ip`
+ * config in
  * `.infrastructure/nextcloud/user-data.sh`,
  * `.infrastructure/personal-site/user-data.sh`, and
  * `.infrastructure/opencloud/user-data.sh`. Those scripts run only on
