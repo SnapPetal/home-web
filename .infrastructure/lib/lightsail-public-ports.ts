@@ -117,17 +117,14 @@ export function enforceInstancePublicPorts(
     memorySize: 256,
     description: `Replace the ${instanceName} Lightsail firewall with the rules in this stack.`,
   });
+  // Lightsail authorizes this call on the instance ARN, which is
+  // arn:aws:lightsail:region:account:Instance/<uuid>. Instance/<name>
+  // does not match. GetInstance is not called.
   fn.addToRolePolicy(
     new iam.PolicyStatement({
       sid: "PutInstancePublicPorts",
       actions: ["lightsail:PutInstancePublicPorts"],
-      resources: [
-        stack.formatArn({
-          service: "lightsail",
-          resource: "Instance",
-          resourceName: instanceName,
-        }),
-      ],
+      resources: [instance.attrInstanceArn],
     }),
   );
 
