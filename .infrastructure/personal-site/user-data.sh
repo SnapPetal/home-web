@@ -140,8 +140,8 @@ if ready != "yes":
     sys.exit(0)
 required = (
     "dbHost", "dbUser", "dbPassword", "awsAccessKeyId", "awsSecretAccessKey",
-    "nextcloudUsername", "nextcloudAppPassword", "cfAccessIssuer",
-    "cfAccessAudience", "perenualApiKey", "originCert", "originKey",
+    "cfAccessIssuer", "cfAccessAudience", "perenualApiKey", "originCert",
+    "originKey",
 )
 for key in required:
     value = str(secret.get(key, "")).strip()
@@ -174,8 +174,6 @@ env = "".join([
     line("PERSONAL_AWS_ACCESS_KEY_ID", secret["awsAccessKeyId"].strip()),
     line("PERSONAL_AWS_SECRET_ACCESS_KEY", secret["awsSecretAccessKey"]),
     line("PERSONAL_AWS_REGION", str(secret.get("awsRegion") or "__AWS_REGION__").strip()),
-    line("PERSONAL_NEXTCLOUD_USERNAME", secret["nextcloudUsername"].strip()),
-    line("PERSONAL_NEXTCLOUD_APP_PASSWORD", secret["nextcloudAppPassword"]),
     line("PERSONAL_CF_ACCESS_ISSUER", secret["cfAccessIssuer"].strip()),
     line("PERSONAL_CF_ACCESS_AUDIENCE", secret["cfAccessAudience"].strip()),
     line("PERSONAL_CF_ACCESS_ADMIN_EMAIL", str(secret.get("cfAccessAdminEmail") or "thon.becker@gmail.com").strip()),
