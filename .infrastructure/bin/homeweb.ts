@@ -117,6 +117,13 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ),
     }),
     new iam.PolicyStatement({
+      sid: "ProtectPersonalDatabaseStack",
+      actions: ["cloudformation:SetStackPolicy"],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${PERSONAL_DATABASE_STACK_NAME}/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
       sid: "ProtectServerBotAccountStack",
       actions: ["cloudformation:SetStackPolicy"],
       resources: [

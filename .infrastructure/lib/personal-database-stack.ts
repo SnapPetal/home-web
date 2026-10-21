@@ -11,9 +11,8 @@ import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import { CONFIG } from "./config";
 
 /**
- * CloudFormation stack name. The id passed in `bin/homeweb.ts` must use this
- * name. `.github/workflows/deploy.yml` must not deploy it until the database
- * has been imported.
+ * CloudFormation stack name. The id passed in `bin/homeweb.ts` and the
+ * deploy list in `.github/workflows/deploy.yml` must use this name.
  */
 export const PERSONAL_DATABASE_STACK_NAME = "personal-database-stack";
 
@@ -35,10 +34,10 @@ const APP_TAGS = ["Project", "ManagedBy", "Environment"] as const;
  * Existing Lightsail Postgres `personal-database` (account 664759038511,
  * us-east-1). This stack adopts that database. It does not create another.
  *
- * Do not `cdk deploy` this stack before `cdk import`. Deploy creates a new
- * AWS::Lightsail::Database. The name is already in use, so the create fails.
- * If CloudFormation auto-import is on, deploy would adopt the live database
- * and then apply any difference in this template.
+ * The live database was imported (`cdk import`, IMPORT_COMPLETE). A deploy
+ * updates this stack. It does not create a second database. Keep the
+ * logical ID `Database`. CloudFormation treats a logical-ID change as a
+ * delete plus a create.
  *
  * MasterUserPassword is omitted. CloudFormation marks it optional, and it is
  * mutually exclusive with RotateMasterUserPassword. A value here is applied
@@ -53,8 +52,11 @@ const APP_TAGS = ["Project", "ManagedBy", "Environment"] as const;
  * MasterUsername, and MasterDatabaseName. DeletionPolicy and
  * UpdateReplacePolicy are Retain, so a replacement attempt keeps the old
  * database instead of deleting it. Retain does not cancel the replacement.
- * Termination protection blocks deleting the stack. A stack policy is not
- * set here; the GitHub deploy role cannot call SetStackPolicy on this stack.
+ * The deploy workflow's stack policy does: it denies Update:Replace and
+ * Update:Delete on logical ID Database. Termination protection blocks
+ * deleting the stack. The GitHub deploy role may call SetStackPolicy on
+ * this stack so that step can run. server-bot-operator may call it on
+ * this stack only.
  */
 export class PersonalDatabaseStack extends Stack {
   public readonly database: lightsail.CfnDatabase;

@@ -18,6 +18,16 @@ User data runs only on first boot. A user data change updates the template and l
 
 Image pins are the `FROM` lines Dependabot updates. Nextcloud and Vaultwarden copy those pins into an image secret and into the launch script. Neither update replaces the instance. The launch script does not run again, so the instance that is already up does not see a new pin until `nextcloud-image-apply` or `vaultwarden-image-apply` is installed. See the image-pin section in the README.
 
+## Lightsail database
+
+`personal-database-stack` holds the imported Lightsail Postgres database `personal-database` at logical ID `Database`. The deploy workflow sets a stack policy on that stack after `cdk deploy`. The policy denies `Update:Replace` and `Update:Delete` on `Database` and allows every other update. The stack has termination protection, set in `PersonalDatabaseStack`.
+
+`DeletionPolicy` and `UpdateReplacePolicy` are `Retain`. A stack update cannot replace or delete the database while the stack policy is in place. Stack policies are not enforced when the stack itself is deleted. Termination protection blocks that deletion. If both are lifted, `Retain` still leaves the database in the account.
+
+The GitHub deploy role `GitHubActionsHomeWebProdDeploy` may call `cloudformation:SetStackPolicy` on this stack, the five instance stacks, and `organization-stack`. That role puts the deny policy back on each deploy. `server-bot-operator` may call `cloudformation:SetStackPolicy` on `personal-database-stack` only. It is still denied that action on `organization-stack`, and it has no `SetStackPolicy` on the instance stacks.
+
+Properties that replace the database: `RelationalDatabaseName`, `AvailabilityZone`, `RelationalDatabaseBlueprintId`, `RelationalDatabaseBundleId`, `MasterUsername`, and `MasterDatabaseName`. To replace it on purpose, snapshot the database, lift this stack's policy with the command in the next section, and merge. The workflow puts the deny policy back.
+
 ## Replacing an instance on purpose
 
 1. Snapshot the instance in the Lightsail console, or with `aws lightsail create-instance-snapshot`.
