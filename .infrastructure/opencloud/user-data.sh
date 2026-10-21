@@ -143,7 +143,10 @@ type = none
 EOF
 chown -R 1000:1000 /oc
 
+# Migration added enable_app_auth here. OpenCloud 7.2 reads
+# PROXY_ENABLE_APP_AUTH (auth_middleware.allow_app_auth). Keep both.
 cat >/oc/config/proxy.yaml <<'EOF'
+enable_app_auth: true
 additional_policies:
   - name: default
     routes:
@@ -177,7 +180,13 @@ chown 1000:1000 /oc/config/proxy.yaml
 cat >/usr/local/sbin/opencloud-apply <<'EOF'
 #!/bin/bash
 # Fetch runtime and S3 secrets and start OpenCloud when cutover is ready.
+# CalDAV/CardDAV app tokens need auth-app supervised by `opencloud server`
+# and proxy app auth left on. A manual `opencloud auth-app server` dies
+# when the container stops.
 set -euo pipefail
+
+# Stale copy from the migration. The live proxy config is /oc/config/proxy.yaml.
+rm -f /root/proxy.yaml.premigration
 
 runtime_secret_id="__RUNTIME_SECRET_ID__"
 s3_secret_id="__S3_SECRET_ID__"
@@ -275,9 +284,12 @@ env_text = "\n".join(
         env_line("OC_URL", f"https://{domain}"),
         env_line("OC_LOG_LEVEL", "warning"),
         env_line("OC_INSECURE", "true"),
+        # Supervised with `opencloud server`. Does not replace existing tokens.
+        env_line("OC_ADD_RUN_SERVICES", "auth-app"),
         env_line("PROXY_TLS", "false"),
         env_line("PROXY_HTTP_ADDR", "0.0.0.0:9200"),
         env_line("PROXY_ENABLE_BASIC_AUTH", "true"),
+        env_line("PROXY_ENABLE_APP_AUTH", "true"),
         env_line("IDM_CREATE_DEMO_USERS", "false"),
         env_line("IDM_ADMIN_PASSWORD", password),
         env_line("STORAGE_USERS_DRIVER", "decomposeds3"),
@@ -297,6 +309,17 @@ Path("/etc/ssl/opencloud/origin.pem").write_text(cert, encoding="utf-8")
 Path("/etc/ssl/opencloud/origin.key").write_text(key, encoding="utf-8")
 Path("/etc/ssl/opencloud/origin.pem").chmod(0o644)
 Path("/etc/ssl/opencloud/origin.key").chmod(0o600)
+PY
+
+# Re-apply keeps the migration proxy flag without rewriting CalDAV routes.
+python3 - <<'PY'
+from pathlib import Path
+
+path = Path("/oc/config/proxy.yaml")
+if path.is_file():
+    text = path.read_text(encoding="utf-8")
+    if "enable_app_auth:" not in text:
+        path.write_text("enable_app_auth: true\n" + text, encoding="utf-8")
 PY
 unset RUNTIME_JSON S3_JSON AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
