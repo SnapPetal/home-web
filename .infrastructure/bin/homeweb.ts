@@ -15,6 +15,10 @@ import { OpencloudStack } from "../lib/opencloud-stack";
 import { MailcowStack } from "../lib/mailcow-stack";
 import { PersonalSiteStack } from "../lib/personal-site-stack";
 import {
+  PERSONAL_DATABASE_STACK_NAME,
+  PersonalDatabaseStack,
+} from "../lib/personal-database-stack";
+import {
   ORGANIZATION_STACK_NAME,
   OrganizationStack,
 } from "../lib/organization-stack";
@@ -68,6 +72,13 @@ new OpencloudStack(app, "opencloud-stack", {
 });
 
 new MailcowStack(app, "mailcow-stack", {
+  env,
+  terminationProtection: true,
+});
+
+// Existing Lightsail Postgres. Adopt it with `cdk import`. Do not deploy
+// this stack before that import. See PersonalDatabaseStack.
+new PersonalDatabaseStack(app, PERSONAL_DATABASE_STACK_NAME, {
   env,
   terminationProtection: true,
 });
