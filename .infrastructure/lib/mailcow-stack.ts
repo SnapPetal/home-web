@@ -6,6 +6,7 @@ import {
   CfnOutput,
   CustomResource,
   Duration,
+  SecretValue,
 } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as fs from "fs";
@@ -53,11 +54,19 @@ export class MailcowStack extends Stack {
     const sesUser = new iam.User(this, "SesSmtpUser", {
       userName: CONFIG.mailcow.sesUserName,
     });
+    // SMTP submission uses SendRawEmail. SendEmail is the SES API action.
+    // ses:FromAddress is the message From header, so *@thonbecker.biz covers
+    // thon@, wendy@, and the bookings@ alias.
     sesUser.addToPolicy(
       new iam.PolicyStatement({
-        sid: "SendRawEmailFromDomain",
-        actions: ["ses:SendRawEmail"],
+        sid: "SendFromThonbeckerBiz",
+        actions: ["ses:SendEmail", "ses:SendRawEmail"],
         resources: [identity.emailIdentityArn],
+        conditions: {
+          StringLike: {
+            "ses:FromAddress": `*@${CONFIG.mailcow.domainName}`,
+          },
+        },
       }),
     );
     sesUser.applyRemovalPolicy(RemovalPolicy.RETAIN);
@@ -66,6 +75,21 @@ export class MailcowStack extends Stack {
       userName: sesUser.userName,
     });
     sesAccessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const sesSmtpSecret = new secretsmanager.Secret(this, "SesSmtp", {
+      secretName: CONFIG.mailcow.sesSmtpSecretName,
+      description:
+        "SES SMTP username and derived password for the mailcow relay. A custom resource fills this. Not stored in git.",
+      secretStringValue: SecretValue.unsafePlainText(
+        JSON.stringify({
+          host: CONFIG.mailcow.sesSmtpHost,
+          port: "587",
+          username: "REPLACE_ME",
+          password: "REPLACE_ME",
+        }),
+      ),
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
 
     const runtimeSecret = new secretsmanager.Secret(this, "MailcowRuntime", {
       secretName: CONFIG.mailcow.runtimeSecretName,
@@ -115,21 +139,22 @@ export class MailcowStack extends Stack {
           "secretsmanager:GetSecretValue",
           "secretsmanager:PutSecretValue",
         ],
-        resources: [runtimeSecret.secretArn],
+        resources: [runtimeSecret.secretArn, sesSmtpSecret.secretArn],
       }),
     );
 
     const provider = new cr.Provider(this, "RuntimeFillerProvider", {
       onEventHandler: filler,
     });
-    // The IAM secret key is a CloudFormation dynamic reference. The Lambda
-    // writes the derived SMTP password into Secrets Manager and does not
-    // return it. The template does not contain the password.
+    // Fn::GetAtt passes the IAM secret key to the filler. The Lambda derives
+    // the SMTP password, writes it to Secrets Manager, and does not return
+    // or log it. The template does not contain either secret.
     const fillRuntime = new CustomResource(this, "RuntimeFill", {
       serviceToken: provider.serviceToken,
       properties: {
         // Complete ARN, including the Secrets Manager suffix.
         SecretId: runtimeSecret.secretArn,
+        SmtpSecretId: sesSmtpSecret.secretArn,
         AccessKeyId: sesAccessKey.ref,
         SecretAccessKey: sesAccessKey.attrSecretAccessKey,
         Region: CONFIG.region,
@@ -138,6 +163,7 @@ export class MailcowStack extends Stack {
       },
     });
     fillRuntime.node.addDependency(runtimeSecret);
+    fillRuntime.node.addDependency(sesSmtpSecret);
 
     const reader = new iam.User(this, "InstanceReader", {
       userName: CONFIG.mailcow.readerUserName,
@@ -274,6 +300,11 @@ export class MailcowStack extends Stack {
     });
     new CfnOutput(this, "RuntimeSecretName", {
       value: runtimeSecret.secretName,
+    });
+    new CfnOutput(this, "SesSmtpSecretName", {
+      value: sesSmtpSecret.secretName,
+      description:
+        "SMTP username and derived password for email-smtp.us-east-1.amazonaws.com:587. Not the IAM secret key.",
     });
     new CfnOutput(this, "SesSmtpHost", {
       value: `${CONFIG.mailcow.sesSmtpHost}:587`,

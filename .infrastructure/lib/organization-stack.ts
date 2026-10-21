@@ -426,6 +426,11 @@ function operatorPolicyGroups(
       ],
       secretArns,
     ),
+    allow(
+      "ReadMailcowSesSmtp",
+      ["secretsmanager:GetSecretValue"],
+      [secretArn(CONFIG.mailcow.sesSmtpSecretName)],
+    ),
     // CreateSecret is not on the named secrets above. New secrets under
     // opencloud/ only; no delete, and no other prefix.
     allow(

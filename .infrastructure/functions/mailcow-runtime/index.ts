@@ -86,8 +86,15 @@ export async function handler(
   const physicalId = event.PhysicalResourceId || "mailcow-runtime";
   if (event.RequestType === "Delete") return { PhysicalResourceId: physicalId };
   const props = event.ResourceProperties || {};
-  if (!props.SecretId || !props.AccessKeyId || !props.SecretAccessKey) {
-    throw new Error("SecretId, AccessKeyId, and SecretAccessKey are required");
+  if (
+    !props.SecretId ||
+    !props.SmtpSecretId ||
+    !props.AccessKeyId ||
+    !props.SecretAccessKey
+  ) {
+    throw new Error(
+      "SecretId, SmtpSecretId, AccessKeyId, and SecretAccessKey are required",
+    );
   }
   const region = props.Region || process.env.AWS_REGION || "us-east-1";
   const client = new SecretsManagerClient({ region });
@@ -99,21 +106,49 @@ export async function handler(
     fill(secret, key, `${crypto.randomBytes(24).toString("hex")}Aa1!`);
   }
   fill(secret, "sogoKey", crypto.randomBytes(8).toString("hex"));
+  const port = String(props.Port || "587");
+  const smtpPassword = sesSmtpPassword(props.SecretAccessKey, region);
   secret.sesHost = props.Host;
-  secret.sesPort = String(props.Port || "587");
+  secret.sesPort = port;
   secret.sesUsername = props.AccessKeyId;
-  secret.sesPassword = sesSmtpPassword(props.SecretAccessKey, region);
-  const secretString = JSON.stringify(secret);
+  secret.sesPassword = smtpPassword;
+  await putSecret(
+    client,
+    props.SecretId,
+    JSON.stringify(secret),
+    "mailcow/runtime",
+  );
+  // SMTP username is the access key id. The password is the SES SigV4
+  // derivation. The IAM secret key is not stored.
+  await putSecret(
+    client,
+    props.SmtpSecretId,
+    JSON.stringify({
+      host: props.Host,
+      port,
+      username: props.AccessKeyId,
+      password: smtpPassword,
+    }),
+    "mailcow/ses-smtp",
+  );
+  return { PhysicalResourceId: physicalId };
+}
+
+async function putSecret(
+  client: SecretsManagerClient,
+  secretId: string,
+  secretString: string,
+  label: string,
+): Promise<void> {
   if (secretString.length < 2 || secretString.length > 65536) {
     throw new Error(
-      `mailcow/runtime secret string length ${secretString.length} is invalid`,
+      `${label} secret string length ${secretString.length} is invalid`,
     );
   }
   await client.send(
     new PutSecretValueCommand({
-      SecretId: props.SecretId,
+      SecretId: secretId,
       SecretString: secretString,
     }),
   );
-  return { PhysicalResourceId: physicalId };
 }

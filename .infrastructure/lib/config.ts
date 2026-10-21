@@ -186,6 +186,7 @@ export const CONFIG = {
     runtimeSecretName: "mailcow/runtime",
     readerUserName: "mailcow-instance",
     sesUserName: "mailcow-ses-smtp",
+    sesSmtpSecretName: "mailcow/ses-smtp",
     sesSmtpHost: "email-smtp.us-east-1.amazonaws.com",
     /** Pinned mailcow-dockerized tag. Revision A of the 2026-09 release. */
     gitRef: "2026-09a",
