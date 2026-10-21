@@ -285,6 +285,17 @@ function operatorPolicyGroups(
       [...instanceArns, ...staticIpArns],
     ),
     allow(
+      "GetLightsailInstanceAccessDetails",
+      ["lightsail:GetInstanceAccessDetails"],
+      instanceArns,
+    ),
+    // DownloadDefaultKeyPair has no resource type.
+    allow(
+      "DownloadLightsailDefaultKeyPair",
+      ["lightsail:DownloadDefaultKeyPair"],
+      ["*"],
+    ),
+    allow(
       "DetachLightsailStaticIps",
       ["lightsail:DetachStaticIp"],
       staticIpArns,
