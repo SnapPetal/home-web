@@ -17,7 +17,7 @@
     "@aws-sdk/client-secrets-manager": "3.1152.0",
     "@modelcontextprotocol/sdk": "1.32.1",
     "express": "5.3.0",
-    "imapflow": "1.2.16",
+    "imapflow": "2.5.7",
     "mailparser": "3.9.47",
     "zod": "4.6.7"
   },
