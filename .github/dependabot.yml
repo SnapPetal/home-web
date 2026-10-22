@@ -34,6 +34,9 @@ updates:
       # ts-node does not support TypeScript 7.x yet (aligned on 5.9.x)
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Stay on the Node LTS major the runtime uses (currently 24).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions. Major bumps (checkout v7 -> v8) stay individual PRs.
   - package-ecosystem: "github-actions"
@@ -290,6 +293,9 @@ updates:
     ignore:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Stay on the Node LTS major the runtime uses (currently 24).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "docker"
     directory: "/mailcow-mcp"
@@ -303,3 +309,15 @@ updates:
       - "dependencies"
     commit-message:
       prefix: "chore(mailcow-mcp)"
+    ignore:
+      # Odd Node majors are not LTS. Dependabot compares tags only, so list
+      # them. 25 is EOL. 27, 29, and 31 are Current or Alpha until their
+      # October promotion. Even majors such as 26 stay eligible.
+      # Docker ignore versions use Bundler ranges. ">= 25, < 26" matches
+      # both 25-bookworm-slim and 25.x.y tags.
+      - dependency-name: "node"
+        versions:
+          - ">= 25, < 26"
+          - ">= 27, < 28"
+          - ">= 29, < 30"
+          - ">= 31, < 32"
