@@ -585,6 +585,11 @@ WantedBy=timers.target
 EOF
 systemctl daemon-reload
 systemctl enable mailcow-apply.timer
+# Extra ClamAV databases, the tlsrpt alias, and MTA-STS. User data does not
+# re-run, so the host that is already up needs install-hardening.sh once.
+bash <<'INSTALL_HARDENING_EOF'
+__INSTALL_HARDENING__
+INSTALL_HARDENING_EOF
 # Security pocket only. Lists 03:45, upgrade 03:50, reboot 04:00 America/Chicago
 # if /var/run/reboot-required exists. Does not reboot during first boot.
 bash -s -- 04:00 03:50 03:45 <<'OS_UPDATES_EOF'

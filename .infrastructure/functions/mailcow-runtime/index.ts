@@ -112,6 +112,38 @@ export async function handler(
   secret.sesPort = port;
   secret.sesUsername = props.AccessKeyId;
   secret.sesPassword = smtpPassword;
+  // Overwritten on every update so a mode or id change reaches the host
+  // timer without another SSH paste. These are not credentials.
+  const mode = props.MtaStsMode || "";
+  const policyId = props.MtaStsId || "";
+  const maxAge = props.MtaStsMaxAge || "";
+  const mx = props.MtaStsMx || "";
+  const tlsRptLocalPart = props.TlsRptLocalPart || "";
+  if (mode !== "testing" && mode !== "enforce" && mode !== "none") {
+    throw new Error("MtaStsMode must be testing, enforce, or none");
+  }
+  if (!/^[0-9]{14}$/.test(policyId)) {
+    throw new Error("MtaStsId must be 14 digits");
+  }
+  const maxAgeNumber = Number(maxAge);
+  if (
+    !/^[1-9][0-9]{0,7}$/.test(maxAge) ||
+    maxAgeNumber < 1 ||
+    maxAgeNumber > 31536000
+  ) {
+    throw new Error("MtaStsMaxAge is invalid");
+  }
+  if (!/^[a-z0-9.-]+\.[a-z0-9.-]+$/.test(mx)) {
+    throw new Error("MtaStsMx is invalid");
+  }
+  if (!/^[a-z0-9._+-]+$/.test(tlsRptLocalPart)) {
+    throw new Error("TlsRptLocalPart is invalid");
+  }
+  secret.mtaStsMode = mode;
+  secret.mtaStsId = policyId;
+  secret.mtaStsMaxAge = maxAge;
+  secret.mtaStsMx = mx;
+  secret.tlsRptLocalPart = tlsRptLocalPart;
   await putSecret(
     client,
     props.SecretId,

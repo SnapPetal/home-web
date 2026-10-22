@@ -99,7 +99,10 @@ export class MailcowStack extends Stack {
     const runtimeSecret = new secretsmanager.Secret(this, "MailcowRuntime", {
       secretName: CONFIG.mailcow.runtimeSecretName,
       description:
-        "mailcow mailbox passwords, database passwords, and SES SMTP credentials. A custom resource fills this on create. Not stored in git.",
+        "mailcow mailbox passwords, database passwords, SES SMTP credentials, and the MTA-STS policy fields. A custom resource fills this. Not stored in git.",
+      // Do not add keys here. A change to SecretStringTemplate publishes a new
+      // secret version and replaces the passwords. The runtime filler writes
+      // the MTA-STS fields into the existing JSON.
       generateSecretString: {
         secretStringTemplate: JSON.stringify({
           adminPassword: "REPLACE_ME",
@@ -165,6 +168,11 @@ export class MailcowStack extends Stack {
         Region: CONFIG.region,
         Host: CONFIG.mailcow.sesSmtpHost,
         Port: "587",
+        MtaStsMode: CONFIG.mailcow.mtaStsMode,
+        MtaStsId: CONFIG.mailcow.mtaStsId,
+        MtaStsMaxAge: CONFIG.mailcow.mtaStsMaxAge,
+        MtaStsMx: CONFIG.mailcow.hostname,
+        TlsRptLocalPart: CONFIG.mailcow.tlsRptLocalPart,
       },
     });
     fillRuntime.node.addDependency(runtimeSecret);
@@ -444,6 +452,10 @@ export class MailcowStack extends Stack {
       }),
     );
 
+    const hardening = fs.readFileSync(
+      path.join(__dirname, "../mailcow/install-hardening.sh"),
+      "utf8",
+    );
     const osUpdates = fs.readFileSync(
       path.join(
         __dirname,
@@ -459,6 +471,7 @@ export class MailcowStack extends Stack {
       ["__MAILCOW_GIT_REF__", CONFIG.mailcow.gitRef],
       ["__SES_SMTP_HOST__", CONFIG.mailcow.sesSmtpHost],
       ["__OS_UPDATES_SCRIPT__", osUpdates.replace(/\s+$/, "")],
+      ["__INSTALL_HARDENING__", hardening.replace(/\s+$/, "")],
     ].reduce(
       (script, [token, value]) => script.split(token).join(value),
       fs.readFileSync(path.join(__dirname, "../mailcow/user-data.sh"), "utf8"),
@@ -477,6 +490,8 @@ export class MailcowStack extends Stack {
         "chmod 600 /etc/mailcow/reader-access-key-id /etc/mailcow/reader-secret-access-key\n",
         "systemctl start mailcow-apply.service || true\n",
         "systemctl start mailcow-apply.timer\n",
+        "systemctl start mailcow-hardening.service || true\n",
+        "systemctl start mailcow-hardening.timer\n",
         "MAILCOW_LAUNCH_EOF\n",
         "chmod 700 /root/mailcow-launch.sh\n",
         "bash /root/mailcow-launch.sh\n",
@@ -514,6 +529,8 @@ export class MailcowStack extends Stack {
             "chmod 600 /etc/mailcow/reader-access-key-id /etc/mailcow/reader-secret-access-key",
             "systemctl start mailcow-apply.service || true",
             "systemctl start mailcow-apply.timer",
+            "systemctl start mailcow-hardening.service || true",
+            "systemctl start mailcow-hardening.timer",
             "",
           ].join("\n"),
           {
@@ -540,6 +557,8 @@ export class MailcowStack extends Stack {
       attachedTo: instance.ref,
     });
     staticIp.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    // AWS::Lightsail::StaticIp has no reverse-DNS property, and the Lightsail
+    // API cannot set a PTR. The record is the support form in mailcow/README.md.
 
     new CfnOutput(this, "InstanceName", {
       value: CONFIG.mailcow.instanceName,
