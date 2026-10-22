@@ -102,6 +102,10 @@ services:
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c"]
     command: ["opencloud init || true; exec opencloud server"]
+    # Wins over env_file. opencloud-apply writes the same list, so a
+    # re-apply cannot leave this service on auth-app alone.
+    environment:
+      OC_ADD_RUN_SERVICES: "auth-app,collaboration"
     env_file:
       - /etc/opencloud/env
     ports:
@@ -186,7 +190,8 @@ cat >/usr/local/sbin/opencloud-apply <<'EOF'
 # and proxy app auth left on. A manual `opencloud auth-app server` dies
 # when the container stops.
 # Collaboration (Euro Office / WOPI) is part of this script. Re-running it
-# rewrites the env, app-registry.yaml, and the office CSP sources.
+# rewrites the env, the opencloud service's OC_ADD_RUN_SERVICES line in
+# compose.yml, app-registry.yaml, and the office CSP sources.
 set -euo pipefail
 
 # Stale copy from the migration. The live proxy config is /oc/config/proxy.yaml.
@@ -308,7 +313,8 @@ env_text = "\n".join(
         env_line("OC_INSECURE", "true"),
         # auth-app stays. collaboration is the WOPI service from
         # opencloud-compose weboffice/euro-office.yml. Both are supervised
-        # by `opencloud server`.
+        # by `opencloud server`. compose.yml sets the same value on the
+        # opencloud service, and that mapping wins over this env file.
         env_line("OC_ADD_RUN_SERVICES", "auth-app,collaboration"),
         env_line("PROXY_TLS", "false"),
         env_line("PROXY_HTTP_ADDR", "0.0.0.0:9200"),
@@ -372,8 +378,57 @@ if path.is_file():
     if "enable_app_auth:" not in text:
         path.write_text("enable_app_auth: true\n" + text, encoding="utf-8")
 PY
+
+# compose environment wins over env_file. Keep the opencloud service on
+# auth-app,collaboration even when this host's compose.yml was edited by hand.
+python3 - <<'PY'
+import re
+import sys
+from pathlib import Path
+
+path = Path("/etc/opencloud/compose.yml")
+if not path.is_file():
+    print("opencloud compose.yml is missing", file=sys.stderr)
+    sys.exit(1)
+text = path.read_text(encoding="utf-8")
+line = 'OC_ADD_RUN_SERVICES: "auth-app,collaboration"'
+parts = re.split(r"(?=^  [A-Za-z0-9_]+:\s*$)", text, flags=re.M)
+changed = False
+out = []
+for part in parts:
+    if not part.startswith("  opencloud:"):
+        out.append(part)
+        continue
+    found = re.search(r"^([ \t]*)OC_ADD_RUN_SERVICES\s*:.*$", part, re.M)
+    if found:
+        replacement = f"{found.group(1)}{line}"
+        updated = re.sub(
+            r"^([ \t]*)OC_ADD_RUN_SERVICES\s*:.*$",
+            replacement,
+            part,
+            count=1,
+            flags=re.M,
+        )
+    else:
+        needle = "    env_file:\n"
+        if needle not in part:
+            print(
+                "opencloud compose.yml has no env_file on the opencloud service",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        updated = part.replace(
+            needle,
+            f"    environment:\n      {line}\n{needle}",
+            1,
+        )
+    changed = changed or updated != part
+    out.append(updated)
+if changed:
+    path.write_text("".join(out), encoding="utf-8")
+PY
 stamp=/var/lib/opencloud-applied.sha
-current=$(sha256sum /etc/opencloud/env /etc/ssl/opencloud/origin.pem /etc/ssl/opencloud/origin.key /oc/config/proxy.yaml /oc/config/app-registry.yaml /oc/config/csp.yaml | sha256sum | awk '{print $1}')
+current=$(sha256sum /etc/opencloud/env /etc/ssl/opencloud/origin.pem /etc/ssl/opencloud/origin.key /oc/config/proxy.yaml /oc/config/app-registry.yaml /oc/config/csp.yaml /etc/opencloud/compose.yml | sha256sum | awk '{print $1}')
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$current" ] \
   && systemctl is-active --quiet nginx \
   && docker compose -f /etc/opencloud/compose.yml ps --status running -q opencloud | grep -q . \
