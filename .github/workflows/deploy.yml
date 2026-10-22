@@ -50,9 +50,116 @@ jobs:
             fi
           done
           pnpm cdk synth
+          # DescribeStackResource on nextcloud-stack, and DeleteStack plus
+          # UpdateTerminationProtection on onlyoffice-stack, are added to
+          # GitHubActionsHomeWebProdDeploy below. CDK itself uses the
+          # bootstrap roles, which this role can already assume.
+          pnpm cdk deploy github-oidc-stack --exclusively --require-approval never
+
+          # IAM on the role this job already assumed can take a few seconds
+          # to include the statements just deployed.
+          static_ip_status=""
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            set +e
+            static_ip_status=$(aws cloudformation describe-stack-resource \
+              --stack-name nextcloud-stack \
+              --logical-resource-id StaticIp \
+              --query "StackResourceDetail.ResourceStatus" \
+              --output text 2>&1)
+            static_ip_rc=$?
+            set -e
+            if [ "$static_ip_rc" -eq 0 ]; then
+              break
+            fi
+            if echo "$static_ip_status" | grep -q "StaticIp does not exist"; then
+              static_ip_status="ABSENT"
+              break
+            fi
+            echo "Attempt ${attempt}: cannot read nextcloud StaticIp yet."
+            echo "$static_ip_status"
+            if [ "$attempt" -eq 10 ]; then
+              exit 1
+            fi
+            sleep 15
+          done
+
+          # DeletionPolicy on the deployed StaticIp is Retain. CloudFormation
+          # uses that previous policy when the resource leaves the template,
+          # which would keep nextcloud-ip allocated. The prepare update keeps
+          # the resource and sets DeletionPolicy to Delete. The deploy below
+          # then removes it, and CloudFormation releases the address.
+          prepare_static_ip=no
+          case "$static_ip_status" in
+            ABSENT|DELETE_COMPLETE)
+              echo "nextcloud StaticIp is already gone (${static_ip_status})."
+              ;;
+            CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE)
+              echo "nextcloud StaticIp is ${static_ip_status}. Will set DeletionPolicy to Delete before removing it."
+              prepare_static_ip=yes
+              ;;
+            *)
+              echo "Refusing to continue while nextcloud StaticIp is ${static_ip_status}."
+              exit 1
+              ;;
+          esac
+
+          # The live nextcloud policy denies Update:Delete on StaticIp.
+          # Drop that deny before the template removes the address. Instance
+          # replace and delete stay denied.
+          instance_only='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          aws cloudformation set-stack-policy --stack-name nextcloud-stack --stack-policy-body "$instance_only"
+          if [ "$prepare_static_ip" = yes ]; then
+            pnpm cdk deploy nextcloud-stack --exclusively --require-approval never \
+              -c prepareNextcloudStaticIpRelease=true
+          fi
+
+          # A stack left in ROLLBACK_COMPLETE cannot be updated. Only a delete
+          # is accepted. This matches that status only, and only onlyoffice-stack.
+          # Termination protection is set at create time, including when the
+          # create later rolls back, so turn it off immediately before the delete.
+          onlyoffice_status=$(aws cloudformation describe-stacks --stack-name onlyoffice-stack --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
+          if [ "$onlyoffice_status" = "ROLLBACK_IN_PROGRESS" ]; then
+            echo "onlyoffice-stack is ROLLBACK_IN_PROGRESS. Waiting."
+            aws cloudformation wait stack-rollback-complete --stack-name onlyoffice-stack
+            onlyoffice_status=$(aws cloudformation describe-stacks --stack-name onlyoffice-stack --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
+          fi
+          if [ "$onlyoffice_status" = "DELETE_IN_PROGRESS" ]; then
+            echo "onlyoffice-stack is DELETE_IN_PROGRESS. Waiting."
+            aws cloudformation wait stack-delete-complete --stack-name onlyoffice-stack
+            onlyoffice_status=""
+          fi
+          if [ "$onlyoffice_status" = "ROLLBACK_COMPLETE" ]; then
+            echo "onlyoffice-stack is ROLLBACK_COMPLETE. Deleting only this stack so it can be created again."
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              set +e
+              aws cloudformation update-termination-protection \
+                --stack-name onlyoffice-stack \
+                --no-enable-termination-protection
+              term_rc=$?
+              set -e
+              if [ "$term_rc" -eq 0 ]; then
+                break
+              fi
+              echo "Attempt ${attempt}: could not clear onlyoffice-stack termination protection."
+              if [ "$attempt" -eq 10 ]; then
+                exit "$term_rc"
+              fi
+              sleep 15
+            done
+            aws cloudformation delete-stack --stack-name onlyoffice-stack
+            aws cloudformation wait stack-delete-complete --stack-name onlyoffice-stack
+          elif [ -n "$onlyoffice_status" ]; then
+            echo "onlyoffice-stack status is ${onlyoffice_status}. Leaving it in place."
+          else
+            echo "onlyoffice-stack is not present."
+          fi
+
           # personal-database-stack is imported. After this deploy, the
           # database protection step denies replace and delete of logical
-          # ID Database.
+          # ID Database. onlyoffice-stack depends on nextcloud-stack, so
+          # nextcloud-ip is released before onlyoffice-ip is allocated.
           pnpm cdk deploy --require-approval never \
             cdn-page-stack \
             iam-stack \
@@ -72,16 +179,22 @@ jobs:
             personal-web-github-oidc-stack \
             organization-stack
       # Stack policies are not a CDK setting. Deny replacing or deleting the
-      # Lightsail instance and static IP; in-place updates still apply. To
-      # replace one on purpose, see docs/stack-policies.md.
+      # Lightsail instance. Stacks that still have a static IP also deny
+      # replacing or deleting that IP. nextcloud-stack does not have one.
+      # In-place updates still apply. To replace an instance on purpose, see
+      # docs/stack-policies.md.
       - name: Protect Lightsail instances from replacement
         run: |
-          policy='{"Statement":[
+          instance_and_ip='{"Statement":[
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/StaticIp"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          for stack in personal-site-stack nextcloud-stack vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
-            aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$policy"
+          instance_only='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          aws cloudformation set-stack-policy --stack-name nextcloud-stack --stack-policy-body "$instance_only"
+          for stack in personal-site-stack vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
+            aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$instance_and_ip"
           done
       # Same deny for the imported Lightsail database. In-place updates still
       # apply. To replace it on purpose, see docs/stack-policies.md.

@@ -67,10 +67,15 @@ const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", {
 });
 nextcloudStack.addStackDependency(dbBackupStack);
 
-new OnlyofficeStack(app, "onlyoffice-stack", {
+const onlyofficeStack = new OnlyofficeStack(app, "onlyoffice-stack", {
   env,
   terminationProtection: true,
 });
+// Lightsail allows 5 static IPs. onlyoffice-stack allocates onlyoffice-ip,
+// so the nextcloud-stack update that releases nextcloud-ip has to finish
+// first. CDK deploys a dependency before the stack that depends on it,
+// including when several stacks are passed to one `cdk deploy`.
+onlyofficeStack.addStackDependency(nextcloudStack);
 
 new OpencloudStack(app, "opencloud-stack", {
   env,
@@ -135,6 +140,28 @@ new GithubOidcStack(app, "github-oidc-stack", {
       actions: ["cloudformation:SetStackPolicy"],
       resources: [
         `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${ORGANIZATION_STACK_NAME}/*`,
+      ],
+    }),
+    // A failed first create stays in ROLLBACK_COMPLETE, and CloudFormation
+    // refuses to update that status. The deploy workflow deletes this stack
+    // only in that status, after turning termination protection off.
+    new iam.PolicyStatement({
+      sid: "RecoverOnlyofficeRollback",
+      actions: [
+        "cloudformation:DeleteStack",
+        "cloudformation:UpdateTerminationProtection",
+      ],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/onlyoffice-stack/*`,
+      ],
+    }),
+    // Used to see whether nextcloud-stack still has logical ID StaticIp
+    // before the two-step release of nextcloud-ip.
+    new iam.PolicyStatement({
+      sid: "ReadNextcloudStackResources",
+      actions: ["cloudformation:DescribeStackResource"],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/nextcloud-stack/*`,
       ],
     }),
     new iam.PolicyStatement({
