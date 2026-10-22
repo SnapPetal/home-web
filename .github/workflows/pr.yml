@@ -32,3 +32,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm cdk synth
+      - name: Test Mailcow MCP server
+        working-directory: mailcow-mcp
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test

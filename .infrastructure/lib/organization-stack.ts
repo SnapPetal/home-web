@@ -100,6 +100,19 @@ export class OrganizationStack extends Stack {
       iam.ManagedPolicy.fromAwsManagedPolicyName("AWSBillingReadOnlyAccess"),
     );
     this.readonlyRole.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    // Token secret only. No RotateSecret, and not the IMAP app password.
+    this.readonlyRole.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ReadMailcowMcpToken",
+        actions: [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret",
+        ],
+        resources: [
+          `arn:${this.partition}:secretsmanager:${this.region}:${this.account}:secret:${CONFIG.mailcow.mcpTokenSecretName}-*`,
+        ],
+      }),
+    );
 
     this.operatorRole = new iam.Role(this, "OperatorRole", {
       roleName: CONFIG.serverBot.operatorRoleName,
@@ -239,6 +252,7 @@ function operatorPolicyGroups(
   const ecrArns = [
     CONFIG.searxng.repositoryName,
     CONFIG.ente.repositoryName,
+    CONFIG.mailcow.mcpRepositoryName,
   ].map(
     (name) => `arn:${partition}:ecr:${region}:${account}:repository/${name}`,
   );
@@ -432,6 +446,23 @@ function operatorPolicyGroups(
       "ReadMailcowSesSmtp",
       ["secretsmanager:GetSecretValue"],
       [secretArn(CONFIG.mailcow.sesSmtpSecretName)],
+    ),
+    // Token secret only. RotateSecret starts the existing 30-day rotation.
+    // It does not grant PutSecretValue or access to any other secret.
+    allow(
+      "RotateMailcowMcpToken",
+      [
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:RotateSecret",
+      ],
+      [secretArn(CONFIG.mailcow.mcpTokenSecretName)],
+    ),
+    // App password only. Read it. Do not rotate it.
+    allow(
+      "ReadMailcowMcpAppPassword",
+      ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+      [secretArn(CONFIG.mailcow.mcpAppPasswordSecretName)],
     ),
     // Origin CA and cutover fields. This secret only.
     allow(

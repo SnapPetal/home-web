@@ -11,6 +11,7 @@ import {
 import { Construct } from "constructs";
 import * as fs from "fs";
 import * as path from "path";
+import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
@@ -38,6 +39,10 @@ import {
  *
  * User data runs only on first boot. Let's Encrypt on the instance obtains
  * the certificate after the DNS-only A record exists.
+ *
+ * The MCP server is a second container on this instance. Its bearer token
+ * rotates every 30 days. The IMAP app password does not. User data does not
+ * install that container; see mailcow/install-mcp.sh.
  */
 export class MailcowStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -183,6 +188,246 @@ export class MailcowStack extends Stack {
       userName: reader.userName,
     });
     accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    // Plain bearer token. Rotation moves AWSCURRENT forward and leaves the
+    // previous value in AWSPREVIOUS. This is not the IMAP app password.
+    const tokenSecret = new secretsmanager.Secret(this, "McpToken", {
+      secretName: CONFIG.mailcow.mcpTokenSecretName,
+      description:
+        "Bearer token for the Mailcow MCP server. Rotates every 30 days. AWSPREVIOUS stays valid until the next rotation. Not the IMAP app password.",
+      generateSecretString: {
+        excludePunctuation: true,
+        passwordLength: 48,
+        requireEachIncludedType: true,
+      },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const readonlyRoleArn = `arn:aws:iam::${CONFIG.account}:role/${CONFIG.serverBot.readonlyRoleName}`;
+    const operatorRoleArn = `arn:aws:iam::${CONFIG.account}:role/${CONFIG.serverBot.operatorRoleName}`;
+    tokenSecret.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "ServerBotReadonlyReadMcpToken",
+        principals: [new iam.ArnPrincipal(readonlyRoleArn)],
+        actions: [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret",
+        ],
+        resources: ["*"],
+      }),
+    );
+    tokenSecret.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "ServerBotOperatorRotateMcpToken",
+        principals: [new iam.ArnPrincipal(operatorRoleArn)],
+        actions: [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:RotateSecret",
+        ],
+        resources: ["*"],
+      }),
+    );
+
+    const rotator = new nodejs.NodejsFunction(this, "McpTokenRotator", {
+      entry: path.join(__dirname, "../functions/mailcow-mcp-token/index.ts"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_24_X,
+      architecture: lambda.Architecture.X86_64,
+      bundling: {
+        forceDockerBundling: true,
+        esbuildVersion: "0.28",
+        bundleAwsSDK: true,
+      },
+      timeout: Duration.seconds(30),
+      description:
+        "Rotate the Mailcow MCP bearer token. Does not rotate the IMAP app password.",
+    });
+    rotator.addToRolePolicy(
+      new iam.PolicyStatement({
+        sid: "RotateMailcowMcpToken",
+        actions: [
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:PutSecretValue",
+          "secretsmanager:UpdateSecretVersionStage",
+        ],
+        resources: [tokenSecret.secretArn],
+      }),
+    );
+    // A stack update must not rotate the token. The schedule is 30 days.
+    tokenSecret.addRotationSchedule("McpTokenRotation", {
+      rotationLambda: rotator,
+      automaticallyAfter: Duration.days(30),
+      rotateImmediatelyOnUpdate: false,
+    });
+
+    // IMAP app password. GenerateSecretString runs only on create, so a
+    // password filled in later is kept. There is no rotation schedule.
+    const appPasswordSecret = new secretsmanager.Secret(this, "McpAppPassword", {
+      secretName: CONFIG.mailcow.mcpAppPasswordSecretName,
+      description:
+        "IMAP-only Mailcow app password for the MCP server. Do not rotate. Not the mailbox password in mailcow/runtime.",
+      generateSecretString: {
+        secretStringTemplate: JSON.stringify({
+          username: CONFIG.mailcow.mcpMailbox,
+          password: "REPLACE_ME",
+        }),
+        generateStringKey: "generatedUnused",
+        excludePunctuation: true,
+        passwordLength: 8,
+      },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    // Read only. RotateSecret is not granted, and there is no rotation schedule.
+    appPasswordSecret.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "ServerBotOperatorReadMcpAppPassword",
+        principals: [new iam.ArnPrincipal(operatorRoleArn)],
+        actions: [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret",
+        ],
+        resources: ["*"],
+      }),
+    );
+
+    const originSecret = new secretsmanager.Secret(this, "McpOrigin", {
+      secretName: CONFIG.mailcow.mcpOriginSecretName,
+      description:
+        "Cloudflare Origin CA certificate for the Mailcow MCP hostname. Read by the instance. Not stored in git.",
+      generateSecretString: {
+        secretStringTemplate: JSON.stringify({
+          originCert: "REPLACE_ME",
+          originKey: "REPLACE_ME",
+          cutoverReady: "no",
+        }),
+        generateStringKey: "generatedUnused",
+        excludePunctuation: true,
+        passwordLength: 8,
+      },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    const imageSecret = new secretsmanager.Secret(this, "McpImage", {
+      secretName: CONFIG.mailcow.mcpImageSecretName,
+      description:
+        "Mailcow MCP image reference. The deploy workflow writes the ECR digest. Not a credential.",
+      secretStringValue: SecretValue.unsafePlainText(
+        JSON.stringify({ image: "" }),
+      ),
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    const mcpUser = new iam.User(this, "McpReader", {
+      userName: CONFIG.mailcow.mcpReaderUserName,
+    });
+    mcpUser.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ReadMailcowMcpMailboxSecrets",
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: [tokenSecret.secretArn, appPasswordSecret.secretArn],
+      }),
+    );
+    mcpUser.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    const mcpAccessKey = new iam.CfnAccessKey(this, "McpReaderAccessKey", {
+      userName: mcpUser.userName,
+    });
+    mcpAccessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const mcpAwsSecret = new secretsmanager.Secret(this, "McpAws", {
+      secretName: CONFIG.mailcow.mcpAwsSecretName,
+      description:
+        "Access key for the mailcow-mcp IAM user. The instance reader copies it onto the host. Not stored in git.",
+      secretStringValue: SecretValue.unsafePlainText(
+        JSON.stringify({
+          accessKeyId: "REPLACE_ME",
+          secretAccessKey: "REPLACE_ME",
+        }),
+      ),
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const mcpKeyFiller = new nodejs.NodejsFunction(this, "McpKeyFiller", {
+      entry: path.join(
+        __dirname,
+        "../functions/mailcow-mcp-credentials/index.ts",
+      ),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_24_X,
+      architecture: lambda.Architecture.X86_64,
+      bundling: {
+        forceDockerBundling: true,
+        esbuildVersion: "0.28",
+        bundleAwsSDK: true,
+      },
+      timeout: Duration.seconds(60),
+      description:
+        "Store the mailcow-mcp access key once. A later update does not replace a filled key.",
+    });
+    mcpKeyFiller.addToRolePolicy(
+      new iam.PolicyStatement({
+        sid: "FillMailcowMcpAws",
+        actions: [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:PutSecretValue",
+        ],
+        resources: [mcpAwsSecret.secretArn],
+      }),
+    );
+    const mcpKeyProvider = new cr.Provider(this, "McpKeyFillerProvider", {
+      onEventHandler: mcpKeyFiller,
+    });
+    const fillMcpKey = new CustomResource(this, "McpKeyFill", {
+      serviceToken: mcpKeyProvider.serviceToken,
+      properties: {
+        SecretId: mcpAwsSecret.secretArn,
+        AccessKeyId: mcpAccessKey.ref,
+        SecretAccessKey: mcpAccessKey.attrSecretAccessKey,
+        Region: CONFIG.region,
+      },
+    });
+    fillMcpKey.node.addDependency(mcpAwsSecret);
+
+    const repository = new ecr.Repository(this, "McpRepository", {
+      repositoryName: CONFIG.mailcow.mcpRepositoryName,
+      imageScanOnPush: true,
+      imageTagMutability: ecr.TagMutability.MUTABLE,
+      removalPolicy: RemovalPolicy.RETAIN,
+      lifecycleRules: [
+        {
+          description: "Keep the last 10 Mailcow MCP images",
+          maxImageCount: 10,
+        },
+      ],
+    });
+    reader.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "ReadMailcowMcpHostSecrets",
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: [
+          imageSecret.secretArn,
+          originSecret.secretArn,
+          mcpAwsSecret.secretArn,
+        ],
+      }),
+    );
+    reader.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "EcrAuthForMailcowMcp",
+        actions: ["ecr:GetAuthorizationToken"],
+        resources: ["*"],
+      }),
+    );
+    reader.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "PullMailcowMcpImage",
+        actions: [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
+          "ecr:GetDownloadUrlForLayer",
+        ],
+        resources: [repository.repositoryArn],
+      }),
+    );
 
     const osUpdates = fs.readFileSync(
       path.join(
@@ -333,6 +578,30 @@ export class MailcowStack extends Stack {
     });
     new CfnOutput(this, "SshUserName", {
       value: instance.attrUserName,
+    });
+    new CfnOutput(this, "McpHostname", {
+      value: CONFIG.mailcow.mcpHostname,
+      description:
+        "Proxied hostname for the MCP server. Do not proxy mail.thonbecker.biz.",
+    });
+    new CfnOutput(this, "McpRepositoryUri", {
+      value: repository.repositoryUri,
+    });
+    new CfnOutput(this, "McpImageSecretName", {
+      value: imageSecret.secretName,
+    });
+    new CfnOutput(this, "McpTokenSecretName", {
+      value: tokenSecret.secretName,
+      description:
+        "Bearer token. Readonly can GetSecretValue and DescribeSecret. Operator can also RotateSecret. AWSCURRENT is the token to send.",
+    });
+    new CfnOutput(this, "McpAppPasswordSecretName", {
+      value: appPasswordSecret.secretName,
+      description:
+        "IMAP app password. Operator can GetSecretValue and DescribeSecret. There is no rotation schedule.",
+    });
+    new CfnOutput(this, "McpOriginSecretName", {
+      value: originSecret.secretName,
     });
   }
 }
