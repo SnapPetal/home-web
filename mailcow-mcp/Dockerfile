@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS build
+FROM node:25-bookworm-slim AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@12.14.0 --activate
 COPY package.json pnpm-lock.yaml ./
@@ -8,7 +8,7 @@ COPY src ./src
 RUN pnpm build
 RUN pnpm prune --prod
 
-FROM node:24-bookworm-slim
+FROM node:25-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 ENV HOME=/tmp
