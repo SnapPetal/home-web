@@ -73,11 +73,11 @@ The Nextcloud instance cron dumps database `vaultwarden`. The files on `/vw-data
 
 `nextcloud-stack` runs Nextcloud on a Lightsail instance named `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`: 2 vCPU, 4 GB RAM, 80 GB SSD, $24/month). The official image pins are the `FROM` lines under `.infrastructure/images/` (`nextcloud`, `valkey`, `clamav`, and the `postgres` client the Glacier job uses for `pg_dump`). Cron is the image's `/cron.sh`. Client Push uses the `notify_push` binary from the `custom_apps` directory. There is no Collabora, OnlyOffice, or imaginary.
 
-The instance has static IP `nextcloud-ip` and automatic snapshots at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). The attached static IP is free. The database is `nextcloud` on the Lightsail Postgres `personal-database`. User files are on `/nc/data`.
+The instance has no static IP. `nextcloud-ip` was released so `onlyoffice-ip` can be allocated (Lightsail allows 5). Automatic snapshots still run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). The database is `nextcloud` on the Lightsail Postgres `personal-database`. User files are on `/nc/data`.
 
 `.infrastructure/nextcloud/check-disk.sh` reports the size of `/nc/data`, `/nc/cloud-storage`, `/nc/config`, `/nc/custom_apps`, and `/nc/themes`, and fails when that total exceeds 64 GiB (the 80 GB system disk minus 16 GiB for Ubuntu, images, and ClamAV definitions). If a rebuilt instance needs more, attach a Lightsail block disk as `/dev/xvdf` before its first boot. The first boot formats an empty disk and mounts it at `/nc`.
 
-Nginx terminates a Cloudflare Origin CA certificate for `cloud.thonbecker.biz` (stored as `originCert` and `originKey` in `nextcloud/runtime`) and proxies to `127.0.0.1:8080`. The proxied A record points at the static IP with SSL mode Full (strict). The WAF rule on `/login` stays. Ports 80 and 443 allow Cloudflare only. SSH is the Lightsail browser client only.
+Nginx terminates a Cloudflare Origin CA certificate for `cloud.thonbecker.biz` (stored as `originCert` and `originKey` in `nextcloud/runtime`) and proxies to `127.0.0.1:8080`. The proxied A record points at the instance's public IP with SSL mode Full (strict). That address changes when the instance stops. The WAF rule on `/login` stays. Ports 80 and 443 allow Cloudflare only. SSH is the Lightsail browser client only.
 
 `nextcloud/runtime` holds the database credentials plus the Ente and Vaultwarden database users used by the Glacier job. Nextcloud itself connects with `/nc/config/config.php`. Never generate a new config secret or instance id. The containers start only while `cutoverReady` is `yes` and `/nc/config/config.php` plus a non-empty `/nc/data` are on disk.
 

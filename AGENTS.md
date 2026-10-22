@@ -151,7 +151,7 @@ The Cloudflare WAF rule on `vault.thonbecker.biz/admin` stays on the proxied hos
 
 Nextcloud is Lightsail instance `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`, 4 GB, 80 GB). It runs the official images pinned under `.infrastructure/images/` (`nextcloud`, `valkey`, `clamav`) and a second container using `/cron.sh`. `notify_push` runs from the `custom_apps` binary when that binary is present. There is no Collabora, OnlyOffice, or imaginary service. ffmpeg, ghostscript, and imagemagick are not in the official image. User data does not re-run. `nextcloud-image-apply` reads `nextcloud/images` and recreates containers when a pin changes. The instance already running needs `.infrastructure/nextcloud/install-image-updater.sh` once. Do not replace the instance to pick up an image pin.
 
-The instance has a static IP and automatic snapshots at 08:00 UTC. Lightsail keeps the 7 most recent daily snapshots. Ports 80 and 443 accept Cloudflare's published ranges only. Port 22 accepts the `lightsail-connect` alias only. Do not enable ufw.
+The instance has no static IP. `nextcloud-ip` was released so `onlyoffice-ip` can be allocated under Lightsail's limit of 5. Automatic snapshots run at 08:00 UTC. Lightsail keeps the 7 most recent daily snapshots. Ports 80 and 443 accept Cloudflare's published ranges only. Port 22 accepts the `lightsail-connect` alias only. Do not enable ufw.
 
 The database is `nextcloud` on Lightsail Postgres `personal-database`. Public mode stays off. `/nc/data` is the Nextcloud data directory. `/nc/cloud-storage` is the local external storage mount at `/var/www/cloud-storage`. `/nc/config/config.php` is the Nextcloud config. Valkey data is `/nc/valkey`.
 

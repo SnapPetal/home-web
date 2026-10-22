@@ -32,6 +32,9 @@ import { assertLightsailUserDataFits } from "./lightsail-user-data";
  * the containers once `cutoverReady` is `yes` and the rsync is in place.
  * TLS is a Cloudflare Origin CA certificate. Cloudflare proxies the hostname
  * in Full (strict).
+ *
+ * This stack does not allocate a Lightsail static IP. `nextcloud-ip` was
+ * released so `onlyoffice-ip` can be created under the account limit of 5.
  */
 export class NextcloudStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -255,22 +258,25 @@ export class NextcloudStack extends Stack {
     instance.node.addDependency(runtimeSecret);
     instance.node.addDependency(imageSecret);
 
-    const staticIp = new lightsail.CfnStaticIp(this, "StaticIp", {
-      staticIpName: CONFIG.nextcloud.staticIpName,
-      attachedTo: instance.ref,
-    });
-    staticIp.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    // The deployed StaticIp resource has DeletionPolicy Retain. CloudFormation
+    // applies the previous template's deletion policy when a resource is
+    // removed, so dropping StaticIp in one update would leave nextcloud-ip
+    // allocated. The deploy workflow first passes
+    // -c prepareNextcloudStaticIpRelease=true, which keeps logical ID StaticIp
+    // and sets DeletionPolicy to Delete. The next deploy omits the resource,
+    // and CloudFormation releases the address. The name and attachment have
+    // to match the live resource; a rename would allocate a second address
+    // before the first one is freed. The steady-state template has no static IP.
+    if (this.node.tryGetContext("prepareNextcloudStaticIpRelease") === "true") {
+      const staticIp = new lightsail.CfnStaticIp(this, "StaticIp", {
+        staticIpName: "nextcloud-ip",
+        attachedTo: instance.ref,
+      });
+      staticIp.applyRemovalPolicy(RemovalPolicy.DESTROY);
+    }
 
     new CfnOutput(this, "InstanceName", {
       value: CONFIG.nextcloud.instanceName,
-    });
-    new CfnOutput(this, "StaticIpAddress", {
-      value: staticIp.attrIpAddress,
-      description:
-        "Cloudflare proxied A record target for cloud.thonbecker.biz. Ports 80 and 443 accept Cloudflare only.",
-    });
-    new CfnOutput(this, "StaticIpName", {
-      value: CONFIG.nextcloud.staticIpName,
     });
     new CfnOutput(this, "DomainName", {
       value: CONFIG.nextcloud.domainName,

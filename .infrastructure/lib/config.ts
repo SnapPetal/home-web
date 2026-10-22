@@ -121,7 +121,6 @@ export const CONFIG = {
   nextcloud: {
     domainName: "cloud.thonbecker.biz",
     instanceName: "nextcloud",
-    staticIpName: "nextcloud-ip",
     blueprintId: "ubuntu_24_04",
     bundleId: "medium_3_0",
     availabilityZone: "us-east-1a",

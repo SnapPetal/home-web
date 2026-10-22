@@ -67,10 +67,15 @@ const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", {
 });
 nextcloudStack.addStackDependency(dbBackupStack);
 
-new OnlyofficeStack(app, "onlyoffice-stack", {
+const onlyofficeStack = new OnlyofficeStack(app, "onlyoffice-stack", {
   env,
   terminationProtection: true,
 });
+// Lightsail allows 5 static IPs. onlyoffice-stack allocates onlyoffice-ip,
+// so the nextcloud-stack update that releases nextcloud-ip has to finish
+// first. CDK deploys a dependency before the stack that depends on it,
+// including when several stacks are passed to one `cdk deploy`.
+onlyofficeStack.addStackDependency(nextcloudStack);
 
 new OpencloudStack(app, "opencloud-stack", {
   env,
@@ -135,6 +140,80 @@ new GithubOidcStack(app, "github-oidc-stack", {
       actions: ["cloudformation:SetStackPolicy"],
       resources: [
         `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${ORGANIZATION_STACK_NAME}/*`,
+      ],
+    }),
+    // A failed first create stays in ROLLBACK_COMPLETE, and CloudFormation
+    // refuses to update that status. The deploy workflow deletes this stack
+    // only in that status, after turning termination protection off.
+    // Retain on the instance, reader user, and secrets leaves those behind
+    // when the create rolls back. The same branch deletes exactly those
+    // names before the stack delete. Lightsail authorizes DeleteInstance on
+    // the instance UUID, not the name, so the resource is Instance/*. The
+    // workflow always passes --instance-name onlyoffice.
+    new iam.PolicyStatement({
+      sid: "RecoverOnlyofficeRollback",
+      actions: [
+        "cloudformation:DeleteStack",
+        "cloudformation:UpdateTerminationProtection",
+      ],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/onlyoffice-stack/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "DeleteRetainedOnlyofficeInstance",
+      actions: ["lightsail:DeleteInstance"],
+      resources: [
+        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:Instance/*`,
+      ],
+    }),
+    // GetInstance does not support a resource ARN.
+    new iam.PolicyStatement({
+      sid: "ReadRetainedOnlyofficeInstance",
+      actions: ["lightsail:GetInstance"],
+      resources: ["*"],
+    }),
+    new iam.PolicyStatement({
+      sid: "DeleteRetainedOnlyofficeUser",
+      actions: [
+        "iam:GetUser",
+        "iam:ListAccessKeys",
+        "iam:DeleteAccessKey",
+        "iam:ListUserPolicies",
+        "iam:DeleteUserPolicy",
+        "iam:ListAttachedUserPolicies",
+        "iam:DeleteUser",
+      ],
+      resources: [
+        `arn:aws:iam::${CONFIG.account}:user/${CONFIG.onlyoffice.readerUserName}`,
+      ],
+    }),
+    // DetachUserPolicy is authorized on the user and on the managed policy.
+    // This stack's user has an inline policy. The detach is here so an
+    // attached policy, if one was left behind, can be removed from this user.
+    new iam.PolicyStatement({
+      sid: "DetachRetainedOnlyofficeUserPolicies",
+      actions: ["iam:DetachUserPolicy"],
+      resources: [
+        `arn:aws:iam::${CONFIG.account}:user/${CONFIG.onlyoffice.readerUserName}`,
+        `arn:aws:iam::${CONFIG.account}:policy/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "DeleteRetainedOnlyofficeSecrets",
+      actions: ["secretsmanager:DescribeSecret", "secretsmanager:DeleteSecret"],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.onlyoffice.runtimeSecretName}-*`,
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.onlyoffice.imageSecretName}-*`,
+      ],
+    }),
+    // Used to see whether nextcloud-stack still has logical ID StaticIp
+    // before the two-step release of nextcloud-ip.
+    new iam.PolicyStatement({
+      sid: "ReadNextcloudStackResources",
+      actions: ["cloudformation:DescribeStackResource"],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/nextcloud-stack/*`,
       ],
     }),
     new iam.PolicyStatement({
