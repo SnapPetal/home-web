@@ -229,6 +229,8 @@ function operatorPolicyGroups(
     CONFIG.opencloud.runtimeSecretName,
     CONFIG.opencloud.s3SecretName,
     CONFIG.opencloud.imageSecretName,
+    CONFIG.onlyoffice.runtimeSecretName,
+    CONFIG.onlyoffice.imageSecretName,
     CONFIG.mailcow.runtimeSecretName,
     "homeweb-services-user-secret-key",
     "cloudflare/s3v-explorer/credentials",

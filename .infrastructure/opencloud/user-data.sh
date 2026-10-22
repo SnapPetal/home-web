@@ -4,7 +4,9 @@
 # Installs Docker and nginx. A timer reads opencloud/runtime and opencloud/s3
 # and starts OpenCloud only after cutoverReady is yes and the Origin CA
 # material is PEM. File contents use the decomposeds3 driver. Metadata,
-# config, and Radicale collections stay on this disk.
+# config, and Radicale collections stay on this disk. Euro Office
+# collaboration settings are written by opencloud-apply, so a re-run on
+# this host picks them up without replacing the instance.
 #
 # The reader access key is appended by the CDK stack. It is not in git.
 # This script runs only on the first boot. Later edits here do not re-run.
@@ -183,6 +185,8 @@ cat >/usr/local/sbin/opencloud-apply <<'EOF'
 # CalDAV/CardDAV app tokens need auth-app supervised by `opencloud server`
 # and proxy app auth left on. A manual `opencloud auth-app server` dies
 # when the container stops.
+# Collaboration (Euro Office / WOPI) is part of this script. Re-running it
+# rewrites the env, app-registry.yaml, and the office CSP sources.
 set -euo pipefail
 
 # Stale copy from the migration. The live proxy config is /oc/config/proxy.yaml.
@@ -190,8 +194,10 @@ rm -f /root/proxy.yaml.premigration
 
 runtime_secret_id="__RUNTIME_SECRET_ID__"
 s3_secret_id="__S3_SECRET_ID__"
+office_secret_id="__OFFICE_SECRET_ID__"
 region="__AWS_REGION__"
 domain="__DOMAIN__"
+office_domain="__OFFICE_DOMAIN__"
 key_id_file=/etc/opencloud/reader-access-key-id
 secret_file=/etc/opencloud/reader-secret-access-key
 
@@ -226,10 +232,13 @@ read_secret() {
 
 runtime_json=$(read_secret "$runtime_secret_id")
 s3_json=$(read_secret "$s3_secret_id")
+office_json=$(read_secret "$office_secret_id")
 export RUNTIME_JSON="$runtime_json"
 export S3_JSON="$s3_json"
+export OFFICE_JSON="$office_json"
 export DOMAIN="$domain"
-unset runtime_json s3_json
+export OFFICE_DOMAIN="$office_domain"
+unset runtime_json s3_json office_json
 
 python3 - <<'PY'
 import json
@@ -240,6 +249,7 @@ from pathlib import Path
 try:
     runtime = json.loads(os.environ["RUNTIME_JSON"])
     s3 = json.loads(os.environ["S3_JSON"])
+    office = json.loads(os.environ["OFFICE_JSON"])
 except json.JSONDecodeError:
     print("OpenCloud secret is not JSON", file=sys.stderr)
     sys.exit(1)
@@ -273,7 +283,19 @@ for field in ("accessKeyId", "secretAccessKey", "bucket", "region", "endpoint"):
         sys.exit(1)
 
 domain = os.environ["DOMAIN"]
+office_domain = os.environ["OFFICE_DOMAIN"].strip()
 password = str(runtime["adminPassword"]).strip()
+jwt = str(office.get("jwtSecret", "")).strip()
+if jwt in {"", "REPLACE_ME"}:
+    print(
+        "onlyoffice/runtime jwtSecret is missing. "
+        "Euro Office and OpenCloud share that secret.",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+if office_domain == "":
+    print("office domain is empty", file=sys.stderr)
+    sys.exit(1)
 
 def env_line(name, value):
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')
@@ -284,12 +306,29 @@ env_text = "\n".join(
         env_line("OC_URL", f"https://{domain}"),
         env_line("OC_LOG_LEVEL", "warning"),
         env_line("OC_INSECURE", "true"),
-        # Supervised with `opencloud server`. Does not replace existing tokens.
-        env_line("OC_ADD_RUN_SERVICES", "auth-app"),
+        # auth-app stays. collaboration is the WOPI service from
+        # opencloud-compose weboffice/euro-office.yml. Both are supervised
+        # by `opencloud server`.
+        env_line("OC_ADD_RUN_SERVICES", "auth-app,collaboration"),
         env_line("PROXY_TLS", "false"),
         env_line("PROXY_HTTP_ADDR", "0.0.0.0:9200"),
         env_line("PROXY_ENABLE_BASIC_AUTH", "true"),
         env_line("PROXY_ENABLE_APP_AUTH", "true"),
+        env_line("PROXY_CSP_CONFIG_FILE_LOCATION", "/etc/opencloud/csp.yaml"),
+        env_line("EURO_OFFICE_DOMAIN", office_domain),
+        env_line("COLLABORATION_WOPI_SRC", f"https://{domain}"),
+        env_line("COLLABORATION_APP_NAME", "__OFFICE_APP_NAME__"),
+        env_line("COLLABORATION_APP_PRODUCT", "__OFFICE_APP_PRODUCT__"),
+        env_line("COLLABORATION_APP_ADDR", f"https://{office_domain}"),
+        env_line(
+            "COLLABORATION_APP_ICON",
+            f"https://{office_domain}/web-apps/apps/documenteditor/main/resources/img/favicon.ico",
+        ),
+        env_line("COLLABORATION_APP_INSECURE", "false"),
+        env_line("COLLABORATION_CS3API_DATAGATEWAY_INSECURE", "false"),
+        env_line("COLLABORATION_APP_PROOF_DISABLE", "true"),
+        # Same secret the document server uses as JWT_SECRET.
+        env_line("COLLABORATION_WOPI_SECRET", jwt),
         env_line("IDM_CREATE_DEMO_USERS", "false"),
         env_line("IDM_ADMIN_PASSWORD", password),
         env_line("STORAGE_USERS_DRIVER", "decomposeds3"),
@@ -311,6 +350,18 @@ Path("/etc/ssl/opencloud/origin.pem").chmod(0o644)
 Path("/etc/ssl/opencloud/origin.key").chmod(0o600)
 PY
 
+# Re-running this script rewrites the Euro Office app registry and the CSP
+# sources OpenCloud merges with its built-in policy.
+cat >/oc/config/app-registry.yaml <<'APP_REGISTRY_EOF'
+__APP_REGISTRY_YAML__
+APP_REGISTRY_EOF
+cat >/oc/config/csp.yaml <<'CSP_EOF'
+__CSP_YAML__
+CSP_EOF
+chown 1000:1000 /oc/config/app-registry.yaml /oc/config/csp.yaml
+chmod 644 /oc/config/app-registry.yaml /oc/config/csp.yaml
+unset RUNTIME_JSON S3_JSON OFFICE_JSON AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+
 # Re-apply keeps the migration proxy flag without rewriting CalDAV routes.
 python3 - <<'PY'
 from pathlib import Path
@@ -321,10 +372,8 @@ if path.is_file():
     if "enable_app_auth:" not in text:
         path.write_text("enable_app_auth: true\n" + text, encoding="utf-8")
 PY
-unset RUNTIME_JSON S3_JSON AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-
 stamp=/var/lib/opencloud-applied.sha
-current=$(sha256sum /etc/opencloud/env /etc/ssl/opencloud/origin.pem /etc/ssl/opencloud/origin.key /oc/config/proxy.yaml | sha256sum | awk '{print $1}')
+current=$(sha256sum /etc/opencloud/env /etc/ssl/opencloud/origin.pem /etc/ssl/opencloud/origin.key /oc/config/proxy.yaml /oc/config/app-registry.yaml /oc/config/csp.yaml | sha256sum | awk '{print $1}')
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$current" ] \
   && systemctl is-active --quiet nginx \
   && docker compose -f /etc/opencloud/compose.yml ps --status running -q opencloud | grep -q . \
