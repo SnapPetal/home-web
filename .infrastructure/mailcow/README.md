@@ -29,13 +29,34 @@ Replace `<STATIC_IP>` with the `StaticIpAddress` output of `mailcow-stack`.
 | `_submission._tcp` | SRV | `0 1 587 mail.thonbecker.biz` | n/a |
 | `_submissions._tcp` | SRV | `0 1 465 mail.thonbecker.biz` | n/a |
 | `_smtps._tcp` | SRV | `0 1 465 mail.thonbecker.biz` | n/a |
-| `_imap._tcp` | SRV | `0 1 143 mail.thonbecker.biz` | n/a |
 | `_imaps._tcp` | SRV | `0 1 993 mail.thonbecker.biz` | n/a |
-| `_sieve._tcp` | SRV | `0 1 4190 mail.thonbecker.biz` | n/a |
 
 SPF authorizes Amazon SES only. The Lightsail host is not an allowed sender. Outbound mail is forced through `email-smtp.us-east-1.amazonaws.com:587` by Postfix `relayhost`, and mailcow's sender-dependent transport map is cleared so it cannot bypass that hop.
 
 `aspf=r` matches the custom MAIL FROM subdomain. `adkim=s` matches SES Easy DKIM, which signs `d=thonbecker.biz`. Leave DMARC at `p=none` until reports look clean, then change it to `p=quarantine`.
+
+Do not publish `_imap._tcp` (port 143) or `_sieve._tcp` (port 4190). The Lightsail firewall does not accept those ports. Delete the records if they are already in the zone. IMAP clients use 993.
+
+### MTA-STS and TLS-RPT
+
+mailcow 2026-09 serves the policy. `mailcow-hardening` writes mode `testing`, MX `mail.thonbecker.biz`, and max age 86400, then pins the policy id to `20261022000100`. That id is `mtaStsId` in `.infrastructure/lib/config.ts`. The policy URL is `https://mta-sts.thonbecker.biz/.well-known/mta-sts.txt`. Publish these before expecting a certificate. `mta-sts` stays DNS only so Let's Encrypt HTTP-01 reaches the instance. Do not proxy it.
+
+| Name | Type | Value | Proxy |
+| --- | --- | --- | --- |
+| `_mta-sts` | TXT | `v=STSv1; id=20261022000100;` | n/a |
+| `mta-sts` | CNAME | `mail.thonbecker.biz` | DNS only |
+| `_smtp._tls` | TXT | `v=TLSRPTv1; rua=mailto:tlsrpt@thonbecker.biz` | n/a |
+
+`tlsrpt@thonbecker.biz` is an alias of `thon@thonbecker.biz`, created by the same timer. Reports are mail. There is no separate TLS-RPT mailbox to read.
+
+`testing` asks senders to report TLS failures and not to reject mail. To switch to `enforce` later:
+
+1. In `.infrastructure/lib/config.ts`, set `mtaStsMode` to `enforce` and set `mtaStsId` to a new 14-digit value. Any new value works. A timestamp such as `20261115090000` is enough.
+2. Deploy `mailcow-stack`. The runtime filler writes the new mode and id into `mailcow/runtime` on every update. `mailcow-hardening.timer` must already be installed (paste `install-hardening.sh` once on a host that booted before this change). The timer applies the new fields. Do not run `update.sh`.
+3. Change the `_mta-sts` TXT to `v=STSv1; id=<that new id>;` in the same change. Senders keep the previous policy until `max_age` (86400 seconds) expires.
+4. Leave `_smtp._tls` as it is. Watch mail to `tlsrpt@` before considering the policy settled.
+
+The certificate name is requested only while the policy is active and `mta-sts.thonbecker.biz` resolves to this host. The timer restarts `acme-mailcow` once per policy id after that DNS match, so the name is not left until the daily ACME sleep ends.
 
 ### SES Easy DKIM
 
@@ -68,7 +89,18 @@ SES DKIM uses different selectors, so both TXT records stay.
 
 ### Reverse DNS
 
-Set the Lightsail static IP's rDNS to `mail.thonbecker.biz` after the A record exists. Lightsail calls this reverse DNS on the static IP. Inbound servers and SES both behave better when the PTR matches the A record.
+`AWS::Lightsail::StaticIp` has no reverse-DNS property, and the Lightsail API cannot set a PTR. CDK does not create this record. Set it with the AWS support form after the DNS-only A record `mail.thonbecker.biz` points at `184.195.87.6` (`mailcow-ip`).
+
+The form is [Request to remove email sending limitations](https://support.console.aws.amazon.com/support/contacts#/rdns-limits). Sign in as the account root user. The same form lifts the default outbound port 25 quota. Outbound mail from this host still uses the SES relay. The PTR is what inbound servers see for the MX.
+
+1. Open the Lightsail console in `us-east-1` as the root user, then open the form.
+2. Email address: the account address already filled in, or `thon.becker@gmail.com`.
+3. Use case: personal mail for `thonbecker.biz`. Inbound MX is Lightsail instance `mailcow`, static IP `mailcow-ip` (`184.195.87.6`). Outbound mail is relayed through Amazon SES and is not sent directly from the instance. The A record `mail.thonbecker.biz` already points at that address. Please set the PTR and forward-confirmed reverse DNS.
+4. Elastic IP address: `184.195.87.6`.
+5. Reverse DNS record: `mail.thonbecker.biz`.
+6. Submit. AWS sends a request id. A reply can take up to 48 hours.
+
+Confirm with `dig -x 184.195.87.6`. The answer should be `mail.thonbecker.biz`. Deleting `mailcow-ip` later requires a second support request to remove the PTR first.
 
 CalDAV and CardDAV for this domain are served by OpenCloud Radicale at `https://files.thonbecker.biz`, not by mailcow. Do not publish `_caldavs` or `_carddavs` SRV records pointing at `mail.thonbecker.biz`.
 
@@ -96,7 +128,7 @@ Do this only after the A record is DNS-only, Let's Encrypt has issued for `mail.
 
 ## Firewall
 
-The Lightsail firewall allows TCP 25, 465, 587, 143, 993, 4190, 80, and 443 from the internet. TCP 22 allows the `lightsail-connect` alias only. ufw stays off. POP3 (110/995) is not opened. The MCP server does not add a port. `mail.thonbecker.biz` stays DNS-only, so 443 cannot be limited to Cloudflare. The `mcp-mail` vhost allows Cloudflare source addresses only.
+The Lightsail firewall allows TCP 25, 465, 587, 993, 80, and 443 from the internet. TCP 22 allows the `lightsail-connect` alias only. ufw stays off. POP3 (110/995), cleartext IMAP (143), and ManageSieve (4190) are not opened. IMAP clients use 993. The MCP server does not add a port. `mail.thonbecker.biz` stays DNS-only, so 443 cannot be limited to Cloudflare. The `mcp-mail` vhost allows Cloudflare source addresses only. `PutInstancePublicPorts` replaces the whole set on deploy, which closes 143 and 4190 if they were opened earlier.
 
 ## MCP server
 
@@ -118,3 +150,23 @@ User data does not install the container. After the first deploy, paste `.infras
 6. Assistants assume `server-bot-readonly` or `server-bot-operator` and call `GetSecretValue` on `mailcow/mcp-token`. Send `Authorization: Bearer <token>` to `https://mcp-mail.thonbecker.biz/mcp`.
 
 `operator` can call `RotateSecret` on `mailcow/mcp-token` when a token should be replaced before the 30-day schedule. That does not rotate the app password.
+
+## Extra ClamAV signatures
+
+`mailcow-hardening` adds low-false-positive Sanesecurity databases to `data/conf/clamav/freshclam.conf` and lets freshclam download them. Mailcow's clamd container already rsyncs `junk.ndb`, `jurlbl.ndb`, `jurbla.ndb`, `phish.ndb`, `phishtank.ndb`, `scam.ndb`, `spamimg.hdb`, `blurl.ndb`, `rogue.hdb`, `sanesecurity.ftm`, and `sigwhitelist.ign2`. The extra set is MiscreantPunch099 Low, porcupine, bofhland malware hashes and URLs, malwarehash, hackingteam, winnow malware links, shelter, and bofhland phishing URLs. Spam, foxhole, badmacro, and the discontinued stub files are not added. The extra files are about 1 MB. The timer refuses the set if those files grow past 800 MB, which keeps the RAM increase under about 1 GB.
+
+A mailcow update can replace `freshclam.conf`. The timer writes the block back. It does not run `update.sh`.
+
+## Mailcow release check
+
+`.github/workflows/mailcow-update-check.yml` runs every Monday at 15:00 UTC. It compares `gitRef` in `.infrastructure/lib/config.ts` with the latest `mailcow/mailcow-dockerized` release. When they differ it opens a pull request that changes only that pin. Merging the pull request does not update `/opt/mailcow-dockerized` and does not run `update.sh`. Run Mailcow's own update on the host when you want that release.
+
+## Hardening timer
+
+`mailcow-apply` does not gain this work by itself. `mailcow-hardening.timer` runs `/usr/local/sbin/mailcow-hardening` every five minutes until the databases, the `tlsrpt@` alias, and the MTA-STS policy are in place, then it keeps them there. User data installs the timer on first boot. The instance that is already running does not re-run user data. Paste `.infrastructure/mailcow/install-hardening.sh` once over Lightsail browser SSH:
+
+```bash
+sudo bash install-hardening.sh
+```
+
+Do not replace the instance. The log is `/var/log/mailcow-hardening.log`.

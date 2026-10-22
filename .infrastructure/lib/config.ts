@@ -209,7 +209,11 @@ export const CONFIG = {
     sesUserName: "mailcow-ses-smtp",
     sesSmtpSecretName: "mailcow/ses-smtp",
     sesSmtpHost: "email-smtp.us-east-1.amazonaws.com",
-    /** Pinned mailcow-dockerized tag. Revision A of the 2026-09 release. */
+    /**
+     * Pinned mailcow-dockerized release tag, including any revision letter.
+     * .github/workflows/mailcow-update-check.yml opens a PR when this is not
+     * the latest release. That PR does not run update.sh.
+     */
     gitRef: "2026-09a",
     mailboxes: ["thon@thonbecker.biz", "wendy@thonbecker.biz"],
     /**
@@ -225,6 +229,17 @@ export const CONFIG = {
     mcpOriginSecretName: "mailcow/mcp-origin",
     mcpAwsSecretName: "mailcow/mcp-aws",
     mcpReaderUserName: "mailcow-mcp",
+    /**
+     * Policy mailcow serves at https://mta-sts.thonbecker.biz/.well-known/mta-sts.txt.
+     * testing logs TLS failures and does not reject mail. The runtime filler
+     * copies these into mailcow/runtime on every update. Bump mtaStsId when
+     * mode or the MX host changes, and publish that same id on _mta-sts.
+     */
+    mtaStsMode: "testing",
+    mtaStsId: "20261022000100",
+    mtaStsMaxAge: "86400",
+    /** Local part aliased to thon@ by mailcow-hardening. TLS-RPT reports land there. */
+    tlsRptLocalPart: "tlsrpt",
   },
 
   /**

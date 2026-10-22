@@ -54,18 +54,16 @@ export function cloudflareProxiedInstancePorts(): lightsail.CfnInstance.PortProp
 }
 
 /**
- * Inbound mail, the web UI, and the Let's Encrypt HTTP-01 check.
- * POP3 (110) and POP3S (995) stay closed. See mailcow/README.md.
- * SSH is the shared browser-console rule, not 0.0.0.0/0.
+ * Inbound SMTP, submission, IMAPS, and the web UI / Let's Encrypt HTTP-01 check.
+ * POP3 (110/995), cleartext IMAP (143), and ManageSieve (4190) stay closed.
+ * See mailcow/README.md. SSH is the shared browser-console rule.
  */
 export function mailcowInstancePorts(): lightsail.CfnInstance.PortProperty[] {
   return [
     publicTcpPort(25),
     publicTcpPort(465),
     publicTcpPort(587),
-    publicTcpPort(143),
     publicTcpPort(993),
-    publicTcpPort(4190),
     publicTcpPort(80),
     publicTcpPort(443),
     browserSshPort(),
