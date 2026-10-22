@@ -37,3 +37,14 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm test
+
+  # The deploy job publishes this image. Tests install from the repo root, so
+  # they do not catch a Dockerfile that omits a file the lockfile requires.
+  mailcow-mcp-image:
+    name: Mailcow MCP image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - name: Build Mailcow MCP image
+        run: docker build --platform linux/amd64 --pull -t mailcow-mcp:pr mailcow-mcp
