@@ -131,7 +131,125 @@ jobs:
             onlyoffice_status=""
           fi
           if [ "$onlyoffice_status" = "ROLLBACK_COMPLETE" ]; then
-            echo "onlyoffice-stack is ROLLBACK_COMPLETE. Deleting only this stack so it can be created again."
+            echo "onlyoffice-stack is ROLLBACK_COMPLETE. Removing retained leftovers, then deleting only this stack."
+            # Retain kept these when the create rolled back. Each call is
+            # skipped when the object is already gone. Names are fixed:
+            # instance onlyoffice, user onlyoffice-instance, secrets
+            # onlyoffice/runtime and onlyoffice/images.
+            set +e
+            instance_lookup=$(aws lightsail get-instance --instance-name onlyoffice --query "instance.name" --output text 2>&1)
+            instance_rc=$?
+            set -e
+            if [ "$instance_rc" -eq 0 ]; then
+              if [ "$instance_lookup" != "onlyoffice" ]; then
+                echo "Refusing to delete Lightsail instance ${instance_lookup}."
+                exit 1
+              fi
+              echo "Deleting Lightsail instance onlyoffice."
+              # Automatic snapshots are an add-on. DeleteInstance rejects the
+              # call until that add-on is removed. Existing snapshots stay.
+              aws lightsail delete-instance --instance-name onlyoffice --force-delete-add-ons
+              for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do
+                set +e
+                instance_lookup=$(aws lightsail get-instance --instance-name onlyoffice --query "instance.name" --output text 2>&1)
+                instance_rc=$?
+                set -e
+                if [ "$instance_rc" -ne 0 ]; then
+                  if echo "$instance_lookup" | grep -Eq "NotFoundException|DoesNotExist"; then
+                    echo "Lightsail instance onlyoffice is gone."
+                    break
+                  fi
+                  echo "$instance_lookup"
+                  exit "$instance_rc"
+                fi
+                if [ "$attempt" -eq 40 ]; then
+                  echo "Lightsail instance onlyoffice is still present."
+                  exit 1
+                fi
+                sleep 15
+              done
+            elif echo "$instance_lookup" | grep -Eq "NotFoundException|DoesNotExist"; then
+              echo "Lightsail instance onlyoffice is already gone."
+            else
+              echo "$instance_lookup"
+              exit "$instance_rc"
+            fi
+
+            set +e
+            user_lookup=$(aws iam get-user --user-name onlyoffice-instance --query "User.UserName" --output text 2>&1)
+            user_rc=$?
+            set -e
+            if [ "$user_rc" -eq 0 ]; then
+              if [ "$user_lookup" != "onlyoffice-instance" ]; then
+                echo "Refusing to delete IAM user ${user_lookup}."
+                exit 1
+              fi
+              echo "Deleting IAM user onlyoffice-instance."
+              access_keys=$(aws iam list-access-keys --user-name onlyoffice-instance --query "AccessKeyMetadata[].AccessKeyId" --output text)
+              if [ -n "$access_keys" ] && [ "$access_keys" != "None" ]; then
+                for key_id in $access_keys; do
+                  aws iam delete-access-key --user-name onlyoffice-instance --access-key-id "$key_id"
+                done
+              fi
+              inline_policies=$(aws iam list-user-policies --user-name onlyoffice-instance --query "PolicyNames[]" --output text)
+              if [ -n "$inline_policies" ] && [ "$inline_policies" != "None" ]; then
+                for policy_name in $inline_policies; do
+                  aws iam delete-user-policy --user-name onlyoffice-instance --policy-name "$policy_name"
+                done
+              fi
+              attached_policies=$(aws iam list-attached-user-policies --user-name onlyoffice-instance --query "AttachedPolicies[].PolicyArn" --output text)
+              if [ -n "$attached_policies" ] && [ "$attached_policies" != "None" ]; then
+                for policy_arn in $attached_policies; do
+                  aws iam detach-user-policy --user-name onlyoffice-instance --policy-arn "$policy_arn"
+                done
+              fi
+              # DeleteUser is eventually consistent with the key and policy deletes.
+              for attempt in 1 2 3 4 5 6 7 8 9 10; do
+                set +e
+                delete_user_out=$(aws iam delete-user --user-name onlyoffice-instance 2>&1)
+                delete_user_rc=$?
+                set -e
+                if [ "$delete_user_rc" -eq 0 ]; then
+                  break
+                fi
+                if echo "$delete_user_out" | grep -q "NoSuchEntity"; then
+                  break
+                fi
+                if echo "$delete_user_out" | grep -q "DeleteConflict" && [ "$attempt" -lt 10 ]; then
+                  echo "Attempt ${attempt}: onlyoffice-instance still has credentials or policies."
+                  sleep 5
+                  continue
+                fi
+                echo "$delete_user_out"
+                exit "$delete_user_rc"
+              done
+            elif echo "$user_lookup" | grep -q "NoSuchEntity"; then
+              echo "IAM user onlyoffice-instance is already gone."
+            else
+              echo "$user_lookup"
+              exit "$user_rc"
+            fi
+
+            for secret_name in onlyoffice/runtime onlyoffice/images; do
+              set +e
+              secret_lookup=$(aws secretsmanager describe-secret --secret-id "$secret_name" --query "Name" --output text 2>&1)
+              secret_rc=$?
+              set -e
+              if [ "$secret_rc" -eq 0 ]; then
+                if [ "$secret_lookup" != "$secret_name" ]; then
+                  echo "Refusing to delete secret ${secret_lookup}."
+                  exit 1
+                fi
+                echo "Deleting secret ${secret_name}."
+                aws secretsmanager delete-secret --secret-id "$secret_name" --force-delete-without-recovery
+              elif echo "$secret_lookup" | grep -q "ResourceNotFoundException"; then
+                echo "Secret ${secret_name} is already gone."
+              else
+                echo "$secret_lookup"
+                exit "$secret_rc"
+              fi
+            done
+
             for attempt in 1 2 3 4 5 6 7 8 9 10; do
               set +e
               aws cloudformation update-termination-protection \
