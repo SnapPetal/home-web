@@ -212,6 +212,19 @@ export const CONFIG = {
     /** Pinned mailcow-dockerized tag. Revision A of the 2026-09 release. */
     gitRef: "2026-09a",
     mailboxes: ["thon@thonbecker.biz", "wendy@thonbecker.biz"],
+    /**
+     * MCP server on the same instance. mcp-mail is proxied. mail stays
+     * DNS-only. The app password secret is not rotated.
+     */
+    mcpHostname: "mcp-mail.thonbecker.biz",
+    mcpMailbox: "thon@thonbecker.biz",
+    mcpRepositoryName: "mailcow-mcp",
+    mcpImageSecretName: "mailcow/mcp-image",
+    mcpTokenSecretName: "mailcow/mcp-token",
+    mcpAppPasswordSecretName: "mailcow/mcp-app-password",
+    mcpOriginSecretName: "mailcow/mcp-origin",
+    mcpAwsSecretName: "mailcow/mcp-aws",
+    mcpReaderUserName: "mailcow-mcp",
   },
 
   /**

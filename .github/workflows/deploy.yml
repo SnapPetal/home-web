@@ -342,3 +342,7 @@ jobs:
       # ente/runtime still contains placeholders.
       - name: Deploy Ente museum and photos web
         run: .infrastructure/ente/deploy.sh
+      # Image push only. The mailcow host timer pulls the digest. The script
+      # does not SSH and does not read the app password or the bearer token.
+      - name: Publish Mailcow MCP image
+        run: .infrastructure/mailcow/mcp-deploy.sh

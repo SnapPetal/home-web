@@ -96,4 +96,25 @@ Do this only after the A record is DNS-only, Let's Encrypt has issued for `mail.
 
 ## Firewall
 
-The Lightsail firewall allows TCP 25, 465, 587, 143, 993, 4190, 80, and 443 from the internet. TCP 22 allows the `lightsail-connect` alias only. ufw stays off. POP3 (110/995) is not opened.
+The Lightsail firewall allows TCP 25, 465, 587, 143, 993, 4190, 80, and 443 from the internet. TCP 22 allows the `lightsail-connect` alias only. ufw stays off. POP3 (110/995) is not opened. The MCP server does not add a port. `mail.thonbecker.biz` stays DNS-only, so 443 cannot be limited to Cloudflare. The `mcp-mail` vhost allows Cloudflare source addresses only.
+
+## MCP server
+
+`mailcow-mcp/` is an IMAP MCP server for `thon@thonbecker.biz`. It runs as a container on this instance and is reached at `https://mcp-mail.thonbecker.biz/mcp`. It can list folders, search, read, and append a draft. It does not send mail and it has no delete, move, or flag tools.
+
+`mailcow/mcp-token` is the bearer token. Secrets Manager rotates it every 30 days. `AWSCURRENT` is the token to send. `AWSPREVIOUS` stays valid until the next rotation. `server-bot-readonly` can `GetSecretValue` and `DescribeSecret` on that secret only. `server-bot-operator` can those two actions plus `RotateSecret` on that secret only.
+
+`mailcow/mcp-app-password` is the IMAP-only app password. It has no rotation schedule. `server-bot-operator` can `GetSecretValue` and `DescribeSecret` on it. `server-bot-readonly` cannot. Do not rotate it. A rotated value stops working until Mailcow is given the same password.
+
+User data does not install the container. After the first deploy, paste `.infrastructure/mailcow/install-mcp.sh` once over Lightsail browser SSH. Later image publishes update `mailcow/mcp-image`, and `mailcow-mcp-apply.timer` pulls the digest. Do not replace the instance. Do not open port 22.
+
+### One-time steps
+
+1. Deploy `mailcow-stack`. The workflow also pushes the MCP image. Note `StaticIpAddress`. It is the existing `mailcow-ip`.
+2. In the mailbox UI for `thon@thonbecker.biz`, create an app password with IMAP only. Put that value in `mailcow/mcp-app-password` field `password`. Leave `username` as `thon@thonbecker.biz`. Do not turn on rotation.
+3. Create a Cloudflare Origin CA certificate for `mcp-mail.thonbecker.biz`. A wildcard `*.thonbecker.biz` certificate also matches. Put the PEM in `mailcow/mcp-origin` fields `originCert` and `originKey`. Set `cutoverReady` to `yes`.
+4. Create a proxied A record `mcp-mail` pointing at `StaticIpAddress`. SSL mode Full (strict). Do not enable Cloudflare Access. Do not proxy `mail`.
+5. On the `mailcow` host, Lightsail browser SSH as `ubuntu`: `sudo bash install-mcp.sh`. The script is `.infrastructure/mailcow/install-mcp.sh`.
+6. Assistants assume `server-bot-readonly` or `server-bot-operator` and call `GetSecretValue` on `mailcow/mcp-token`. Send `Authorization: Bearer <token>` to `https://mcp-mail.thonbecker.biz/mcp`.
+
+`operator` can call `RotateSecret` on `mailcow/mcp-token` when a token should be replaced before the 30-day schedule. That does not rotate the app password.

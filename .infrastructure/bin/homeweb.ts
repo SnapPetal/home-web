@@ -107,11 +107,12 @@ new GithubOidcStack(app, "github-oidc-stack", {
   environment: "production",
   roleName: "GitHubActionsHomeWebProdDeploy",
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
-  // Direct calls from the SearXNG and Ente deploy scripts.
+  // Direct calls from the SearXNG, Ente, and Mailcow MCP deploy scripts.
   // CDK deploys go through the bootstrap roles; image push and the Lightsail
   // deployment do not. Vaultwarden, Nextcloud, OpenCloud, OnlyOffice, and
   // mailcow are Lightsail instances. Their boot scripts read Secrets Manager
-  // with their own IAM users, not this role.
+  // with their own IAM users, not this role. The Mailcow MCP image is pushed
+  // here; the host timer pulls it.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
       sid: "ProtectLightsailInstanceStacks",
@@ -298,6 +299,30 @@ new GithubOidcStack(app, "github-oidc-stack", {
       sid: "InvalidateEntePhotosWeb",
       actions: ["cloudfront:CreateInvalidation"],
       resources: [enteStack.photosDistribution.distributionArn],
+    }),
+    new iam.PolicyStatement({
+      sid: "PushMailcowMcpImage",
+      actions: [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:CompleteLayerUpload",
+        "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart",
+        "ecr:PutImage",
+        "ecr:DescribeRepositories",
+        "ecr:DescribeImages",
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+      ],
+      resources: [
+        `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/${CONFIG.mailcow.mcpRepositoryName}`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "PublishMailcowMcpImageSecret",
+      actions: ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.mailcow.mcpImageSecretName}-*`,
+      ],
     }),
   ],
 });
