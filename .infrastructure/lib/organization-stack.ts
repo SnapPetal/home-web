@@ -433,6 +433,16 @@ function operatorPolicyGroups(
       ["secretsmanager:GetSecretValue"],
       [secretArn(CONFIG.mailcow.sesSmtpSecretName)],
     ),
+    // Origin CA and cutover fields. This secret only.
+    allow(
+      "ManageOnlyofficeRuntime",
+      [
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:PutSecretValue",
+        "secretsmanager:DescribeSecret",
+      ],
+      [secretArn(CONFIG.onlyoffice.runtimeSecretName)],
+    ),
     // CreateSecret is not on the named secrets above. New secrets under
     // opencloud/ only; no delete, and no other prefix.
     allow(
