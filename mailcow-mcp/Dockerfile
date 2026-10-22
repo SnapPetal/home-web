@@ -1,7 +1,9 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@12.14.0 --activate
-COPY package.json pnpm-lock.yaml ./
+# The lockfile records the @types/node override from pnpm-workspace.yaml.
+# Frozen install rejects a context that does not include that file.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
