@@ -42,7 +42,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack vaultwarden-stack nextcloud-stack opencloud-stack mailcow-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack organization-stack; do
+          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack vaultwarden-stack nextcloud-stack onlyoffice-stack opencloud-stack mailcow-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack organization-stack; do
             status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
             if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
               echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
@@ -63,6 +63,7 @@ jobs:
             searxng-stack \
             vaultwarden-stack \
             nextcloud-stack \
+            onlyoffice-stack \
             opencloud-stack \
             mailcow-stack \
             personal-database-stack \
@@ -79,7 +80,7 @@ jobs:
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/StaticIp"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          for stack in personal-site-stack nextcloud-stack vaultwarden-stack opencloud-stack mailcow-stack; do
+          for stack in personal-site-stack nextcloud-stack vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
             aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$policy"
           done
       # Same deny for the imported Lightsail database. In-place updates still

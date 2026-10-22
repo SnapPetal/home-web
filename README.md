@@ -85,6 +85,14 @@ PHP memory is 512 MB and opcache is 128 MB. ffmpeg, ghostscript, and imagemagick
 
 The Glacier cron runs Mon–Sat 02:00 (database dumps of `nextcloud`, `ente_db`, and `vaultwarden`) and Sunday 01:00 (a full archive of the Nextcloud files under maintenance mode). Both upload to `nextcloud-glacier-backups-thonbecker` with the backup IAM user.
 
+## Euro Office
+
+`onlyoffice-stack` runs Euro Office (`ghcr.io/euro-office/documentserver`, the OnlyOffice fork pinned in `.infrastructure/images/onlyoffice/Dockerfile`) on Lightsail instance `onlyoffice` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month) with a 2 GB swap file. The hostname is `office.thonbecker.biz`. DNS is not created in this repo. Create a proxied A record for the stack's static IP, SSL mode Full (strict).
+
+nginx terminates a Cloudflare Origin CA certificate (`originCert` and `originKey` in `onlyoffice/runtime`; a certificate for `office.thonbecker.biz` or `*.thonbecker.biz` matches) and proxies to `127.0.0.1:8080` with WebSocket upgrade. Ports 80 and 443 allow Cloudflare only. SSH is the Lightsail browser client only. The container starts only while `cutoverReady` is `yes`. `jwtSecret` is generated when the secret is created. OpenCloud's collaboration service uses that same value. Do not rotate it without re-running `opencloud-apply`.
+
+The OpenCloud instance bundle is unchanged. User data on that host does not re-run. After discovery answers at `https://office.thonbecker.biz/hosting/discovery`, replace `/usr/local/sbin/opencloud-apply` on the existing host and start `opencloud-apply.service`. The steps are in `.infrastructure/opencloud/README.md`.
+
 ## Personal site
 
 `personal-site-stack` serves `thonbecker.biz` and `www.thonbecker.biz` from S3 and CloudFront, and runs the Spring Boot jar on Lightsail instance `personal-web` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month). Temurin 25 is the JDK. There is no container. The instance has static IP `personal-web-ip` and automatic snapshots at 08:00 UTC (7 daily snapshots, $0.05/GB-month). The attached static IP is free. S3 and CloudFront for this site are request and transfer charges.

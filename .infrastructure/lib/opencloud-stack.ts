@@ -118,6 +118,8 @@ export class OpencloudStack extends Stack {
           `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.opencloud.runtimeSecretName}-*`,
           `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.opencloud.s3SecretName}-*`,
           `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.opencloud.imageSecretName}-*`,
+          // Shared Euro Office JWT. GetSecretValue only. No write, no other secret.
+          `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.onlyoffice.runtimeSecretName}-*`,
         ],
       }),
     );
@@ -178,6 +180,29 @@ export class OpencloudStack extends Stack {
       ["__RUNTIME_SECRET_ID__", CONFIG.opencloud.runtimeSecretName],
       ["__S3_SECRET_ID__", CONFIG.opencloud.s3SecretName],
       ["__IMAGE_SECRET_ID__", CONFIG.opencloud.imageSecretName],
+      ["__OFFICE_SECRET_ID__", CONFIG.onlyoffice.runtimeSecretName],
+      ["__OFFICE_DOMAIN__", CONFIG.onlyoffice.domainName],
+      ["__OFFICE_APP_NAME__", CONFIG.onlyoffice.appName],
+      ["__OFFICE_APP_PRODUCT__", CONFIG.onlyoffice.appProduct],
+      [
+        "__APP_REGISTRY_YAML__",
+        fs
+          .readFileSync(
+            path.join(__dirname, "../opencloud/euro-office/app-registry.yaml"),
+            "utf8",
+          )
+          .replace(/\s+$/, ""),
+      ],
+      [
+        "__CSP_YAML__",
+        fs
+          .readFileSync(
+            path.join(__dirname, "../opencloud/euro-office/csp.yaml"),
+            "utf8",
+          )
+          .replace(/__OFFICE_DOMAIN__/g, CONFIG.onlyoffice.domainName)
+          .replace(/\s+$/, ""),
+      ],
       ["__AWS_REGION__", CONFIG.region],
       ["__OS_UPDATES_SCRIPT__", osUpdates.replace(/\s+$/, "")],
     ].reduce(

@@ -165,6 +165,28 @@ export const CONFIG = {
   },
 
   /**
+   * Euro Office document server for OpenCloud. Own Lightsail instance.
+   * Does not change the OpenCloud bundle or replace that instance.
+   * `jwtSecret` in the runtime secret is shared with OpenCloud collaboration.
+   */
+  onlyoffice: {
+    domainName: "office.thonbecker.biz",
+    instanceName: "onlyoffice",
+    staticIpName: "onlyoffice-ip",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "small_3_0",
+    availabilityZone: "us-east-1a",
+    runtimeSecretName: "onlyoffice/runtime",
+    readerUserName: "onlyoffice-instance",
+    /** FROM line in `.infrastructure/images/onlyoffice/Dockerfile`. */
+    image: readPinnedImage(path.join(imageDir, "onlyoffice/Dockerfile")),
+    imageSecretName: "onlyoffice/images",
+    /** App name registered with OpenCloud. Matches COLLABORATION_APP_NAME. */
+    appName: "Euro-Office",
+    appProduct: "OnlyOffice",
+  },
+
+  /**
    * mailcow-dockerized on its own Lightsail instance for thonbecker.biz.
    * DNS records are documented in `.infrastructure/mailcow/README.md` and are
    * not created here.
