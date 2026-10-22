@@ -278,16 +278,18 @@ export class MailcowStack extends Stack {
       },
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    // Read only. RotateSecret is not granted, and there is no rotation schedule.
+    // Put the app password. RotateSecret is not granted, and there is no
+    // rotation schedule.
     appPasswordSecret.addToResourcePolicy(
       new iam.PolicyStatement({
-        sid: "ServerBotOperatorReadMcpAppPassword",
+        sid: "ServerBotOperatorWriteMcpAppPassword",
         principals: [new iam.ArnPrincipal(operatorRoleArn)],
         actions: [
           "secretsmanager:GetSecretValue",
           "secretsmanager:DescribeSecret",
+          "secretsmanager:PutSecretValue",
         ],
-        resources: ["*"],
+        resources: [appPasswordSecret.secretArn],
       }),
     );
 
@@ -307,6 +309,19 @@ export class MailcowStack extends Stack {
       },
       removalPolicy: RemovalPolicy.RETAIN,
     });
+    // Put the Origin CA material. This secret only.
+    originSecret.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "ServerBotOperatorWriteMcpOrigin",
+        principals: [new iam.ArnPrincipal(operatorRoleArn)],
+        actions: [
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:PutSecretValue",
+        ],
+        resources: [originSecret.secretArn],
+      }),
+    );
 
     const imageSecret = new secretsmanager.Secret(this, "McpImage", {
       secretName: CONFIG.mailcow.mcpImageSecretName,

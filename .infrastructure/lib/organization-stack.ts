@@ -458,11 +458,19 @@ function operatorPolicyGroups(
       ],
       [secretArn(CONFIG.mailcow.mcpTokenSecretName)],
     ),
-    // App password only. Read it. Do not rotate it.
+    // App password and Origin CA only. Write those two. Do not rotate
+    // the app password, and do not grant this on any other secret.
     allow(
-      "ReadMailcowMcpAppPassword",
-      ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
-      [secretArn(CONFIG.mailcow.mcpAppPasswordSecretName)],
+      "WriteMailcowMcpAppPasswordAndOrigin",
+      [
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:PutSecretValue",
+      ],
+      [
+        secretArn(CONFIG.mailcow.mcpAppPasswordSecretName),
+        secretArn(CONFIG.mailcow.mcpOriginSecretName),
+      ],
     ),
     // Origin CA and cutover fields. This secret only.
     allow(
