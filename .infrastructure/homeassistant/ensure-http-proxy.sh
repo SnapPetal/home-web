@@ -255,9 +255,10 @@ def ensure(config_dir: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    # Called with sys.argv[1:]. The config directory is the only argument.
+    if len(argv) != 1:
         raise SystemExit("usage: homeassistant-http-proxy.py /ha/config")
-    sys.stdout.write(ensure(argv[1]) + "\n")
+    sys.stdout.write(ensure(argv[0]) + "\n")
     return 0
 
 
