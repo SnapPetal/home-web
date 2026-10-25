@@ -40,10 +40,12 @@ import {
  * User data runs only on first boot. A later user-data change does not
  * re-run and does not replace the instance. The image pin is
  * `homeassistant/images`. The apply timer reads it. The same timer runs
- * `homeassistant-http-proxy.py`, which writes the reverse-proxy http
- * settings into configuration.yaml and the stable `.storage/http` slot.
- * The host that is already running does not pick that up from user data.
- * Paste `.infrastructure/homeassistant/ensure-http-proxy.sh` once.
+ * `homeassistant-http-proxy.py`, which removes a top-level http block
+ * from configuration.yaml and writes the reverse-proxy settings into
+ * the stable `.storage/http` slot. Home Assistant 2026.10 ignores that
+ * YAML block and 2027.2.0 will stop loading it. The host that is already
+ * running does not pick that up from user data. Paste
+ * `.infrastructure/homeassistant/ensure-http-proxy.sh` once.
  * Lightsail caps user data at 16 KB, so the bash script is gzip-encoded.
  */
 export class HomeassistantStack extends Stack {
@@ -136,17 +138,19 @@ export class HomeassistantStack extends Stack {
         "utf8",
       )
       .replace(/\s+$/, "");
+    const haHttpLine = haConfig
+      .split("\n")
+      .some(
+        (line) => line.trim() === "http:" || line.trim().startsWith("http:#"),
+      );
     if (
-      !haConfig.includes("use_x_forwarded_for: true") ||
-      !haConfig.includes("trusted_proxies:") ||
-      !haConfig.includes("default_config:") ||
-      !haConfig.includes("127.0.0.1") ||
-      !haConfig.includes("::1") ||
-      !haConfig.includes("::ffff:127.0.0.1") ||
-      !haConfig.includes("172.17.0.0/16")
+      haHttpLine ||
+      haConfig.includes("use_x_forwarded_for:") ||
+      haConfig.includes("trusted_proxies:") ||
+      !haConfig.includes("default_config:")
     ) {
       throw new Error(
-        "homeassistant configuration.yaml must trust cloudflared on localhost and the Docker bridge",
+        "homeassistant configuration.yaml must not contain an http block; proxy settings belong in .storage/http",
       );
     }
     const httpProxy = fs
@@ -160,12 +164,17 @@ export class HomeassistantStack extends Stack {
       !httpProxy.includes("172.17.0.0/16") ||
       !httpProxy.includes("::ffff:127.0.0.1") ||
       !httpProxy.includes("yaml_migration_done") ||
+      !httpProxy.includes("def ensure_storage") ||
+      !httpProxy.includes("def ensure_yaml") ||
+      !httpProxy.includes("def patch_apply_script") ||
+      !httpProxy.includes("/var/lib/homeassistant-http-yaml-cleared") ||
       !httpProxy.includes("127.0.0.1") ||
       !httpProxy.includes("::1") ||
+      httpProxy.includes("HTTP_BLOCK") ||
       httpProxy.includes("\nHTTP_PROXY_PY_EOF\n")
     ) {
       throw new Error(
-        "homeassistant-http-proxy.py must set the stable proxy list",
+        "homeassistant-http-proxy.py must set the stable proxy list and must not seed an http block",
       );
     }
     const proxyPaste = fs.readFileSync(
@@ -176,7 +185,9 @@ export class HomeassistantStack extends Stack {
       !proxyPaste.includes(httpProxy) ||
       !proxyPaste.includes("docker stop") ||
       !proxyPaste.includes("/usr/local/sbin/homeassistant-apply") ||
-      !proxyPaste.includes("homeassistant-http-proxy.py")
+      !proxyPaste.includes("homeassistant-http-proxy.py") ||
+      !proxyPaste.includes("patch_apply_script") ||
+      !proxyPaste.includes("/var/lib/homeassistant-http-yaml-cleared")
     ) {
       throw new Error(
         "ensure-http-proxy.sh must update the running apply timer and carry the proxy script",
@@ -187,10 +198,18 @@ export class HomeassistantStack extends Stack {
       .replace(/\s+$/, "")
       .split("__HA_CONFIG__")
       .join(haConfig);
+    const applyHttpLine = applyScript
+      .split("\n")
+      .some(
+        (line) => line.trim() === "http:" || line.trim().startsWith("http:#"),
+      );
     if (
       applyScript.includes("__HA_CONFIG__") ||
-      !applyScript.includes("use_x_forwarded_for: true") ||
+      applyHttpLine ||
+      applyScript.includes("/var/lib/homeassistant-http-proxy.restarted") ||
+      !applyScript.includes("default_config:") ||
       !applyScript.includes("homeassistant-http-proxy.py") ||
+      !applyScript.includes("/var/lib/homeassistant-http-yaml-cleared") ||
       !applyScript.includes(CONFIG.homeassistant.imageSecretName)
     ) {
       throw new Error("homeassistant apply.sh did not receive its config");

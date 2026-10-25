@@ -1,13 +1,15 @@
 #!/bin/bash
 # One paste for the homeassistant host that is already running.
 #
-# User data does not re-run, and this host is not an SSM managed node, so
-# the copy of homeassistant-apply on disk is still the first-boot script.
-# homeassistant-apply.timer runs that script every 60 seconds. This paste:
-#   1. Installs homeassistant-http-proxy.py.
-#   2. Teaches the on-disk apply script to run it, and to restart the
-#      container once when the proxy config changes.
-#   3. Stops Home Assistant, writes the http config, and starts it once.
+# User data does not re-run, and this host is not replaced on deploy.
+# homeassistant-apply.timer runs every 60 seconds. This paste:
+#   1. Installs homeassistant-http-proxy.py. It writes the stable
+#      .storage/http slot and removes a top-level http block from YAML.
+#   2. Teaches the on-disk apply script to run it, strips an http block
+#      from the first-boot seed heredoc, and points the one-time restart
+#      marker at a new path so a host that already restarted for the proxy
+#      list restarts once after the YAML block is removed.
+#   3. Stops Home Assistant, writes the config, and starts it once.
 #
 # Does not replace the instance. Does not open a port. Does not enable ufw.
 # The container uses host networking. cloudflared is a host process pointed
@@ -30,11 +32,11 @@ address ::ffff:127.0.0.1. 172.17.0.0/16 is the host's default Docker bridge.
 cloudflared does not use that bridge; the range is trusted so a connection
 sourced from it is not rejected with HTTP 400.
 
-Home Assistant 2026.10 migrates an http: block in configuration.yaml into
-.storage/http one time, as a pending trial, then ignores the YAML. Nothing
-confirms that trial, so five minutes later it reverts to a stable config
-with no trusted proxies and the public tunnel returns 400. This script
-writes the proxy list into the stable slot and marks the migration done.
+Home Assistant 2026.10 copies an http: block from configuration.yaml into
+.storage/http once, then ignores the YAML. The repair says that block will
+stop working in 2027.2.0 and should be removed. This script deletes a
+top-level http: block and writes the proxy list into the stable storage
+slot, with yaml_migration_done set so an unconfirmed trial is not reverted.
 """
 
 from __future__ import annotations
@@ -56,18 +58,10 @@ REQUIRED_PROXIES = (
     "172.17.0.0/16",
 )
 SERVER_HOST = ["127.0.0.1", "::1"]
-HTTP_BLOCK = """\
-http:
-  server_host:
-    - 127.0.0.1
-    - "::1"
-  use_x_forwarded_for: true
-  trusted_proxies:
-    - 127.0.0.1
-    - "::1"
-    - "::ffff:127.0.0.1"
-    - 172.17.0.0/16
-"""
+# Hosts that already restarted for the proxy list have the old stamp.
+# A new path lets the apply timer restart once after the YAML block is gone.
+OLD_PROXY_STAMP = "/var/lib/homeassistant-http-proxy.restarted"
+PROXY_STAMP = "/var/lib/homeassistant-http-yaml-cleared"
 SEED = """\
 homeassistant:
   name: Home
@@ -75,8 +69,7 @@ homeassistant:
   unit_system: us_customary
 
 default_config:
-
-""" + HTTP_BLOCK
+"""
 STORAGE_DEFAULTS = {
     "server_port": 8123,
     "cors_allowed_origins": ["https://cast.home-assistant.io"],
@@ -88,6 +81,24 @@ STORAGE_DEFAULTS = {
     "error": None,
     "error_message": None,
 }
+_SEED_MARK = "<<'HA_CONFIG_EOF'\n"
+_SEED_END = "\nHA_CONFIG_EOF"
+APPLY_EARLY_EXIT = """\
+  if [ "$state" = "true" ] && [ "$current" = "$image" ]; then
+    exit 0
+  fi"""
+APPLY_PROXY_INSERT = """\
+  if [ "$state" = "true" ] && [ "$current" = "$image" ]; then
+    proxy_status=$(python3 /usr/local/sbin/homeassistant-http-proxy.py /ha/config)
+    if [ "$proxy_status" = "changed" ] && [ ! -f __PROXY_STAMP__ ]; then
+      echo "Restarting Home Assistant once so the YAML http block stays removed"
+      touch __PROXY_STAMP__
+      docker stop -t 30 homeassistant
+      python3 /usr/local/sbin/homeassistant-http-proxy.py /ha/config >/dev/null
+      docker start homeassistant
+    fi
+    exit 0
+  fi""".replace("__PROXY_STAMP__", PROXY_STAMP)
 
 
 def normalize_proxy(value: object) -> str | None:
@@ -110,31 +121,22 @@ def merge_proxies(existing: object) -> list[str]:
     return seen
 
 
-def http_block_ok(text: str) -> bool:
-    for needle in (
-        "use_x_forwarded_for: true",
-        "server_host:",
-        "127.0.0.1",
-        '"::1"',
-        "::ffff:127.0.0.1",
-        "172.17.0.0/16",
-        "default_config:",
-    ):
-        if needle not in text:
-            return False
-    return True
+def _is_http_key(line: str) -> bool:
+    if not line or line[0] in " \t":
+        return False
+    stripped = line.strip()
+    return stripped == "http:" or stripped.startswith("http:#")
 
 
 def find_http_block(text: str) -> tuple[int, int] | None:
     lines = text.splitlines(keepends=True)
     start = None
     for index, line in enumerate(lines):
-        stripped = line.strip()
         if start is None:
-            if stripped == "http:" or stripped.startswith("http:#"):
+            if _is_http_key(line):
                 start = index
             continue
-        if stripped == "":
+        if line.strip() == "":
             continue
         if line[0] in " \t":
             continue
@@ -144,33 +146,32 @@ def find_http_block(text: str) -> tuple[int, int] | None:
     return start, len(lines)
 
 
+def http_block_ok(text: str) -> bool:
+    """True when configuration.yaml has no top-level http: block.
+
+    Proxy settings are not part of this check. They live in .storage/http.
+    """
+    return find_http_block(text) is None
+
+
+def _seed() -> str:
+    return SEED if SEED.endswith("\n") else SEED + "\n"
+
+
 def ensure_yaml(text: str) -> str:
     if not text.strip():
-        return SEED if SEED.endswith("\n") else SEED + "\n"
-    if http_block_ok(text):
-        return text
-    block = HTTP_BLOCK if HTTP_BLOCK.endswith("\n") else HTTP_BLOCK + "\n"
-    found = find_http_block(text)
-    if found is None:
-        base = text if text.endswith("\n") else text + "\n"
-        if "default_config:" not in base:
-            base += "\ndefault_config:\n\n"
-        elif not base.endswith("\n\n"):
-            base += "\n"
-        return base + block
-    lines = text.splitlines(keepends=True)
-    start, end = found
-    head = "".join(lines[:start])
-    tail = "".join(lines[end:])
-    if head and not head.endswith("\n"):
-        head += "\n"
-    if head and not head.endswith("\n\n"):
-        head += "\n"
-    if "default_config:" not in head and "default_config:" not in tail:
-        head += "default_config:\n\n"
-    if tail and not block.endswith("\n\n"):
-        block += "\n"
-    return head + block + tail
+        return _seed()
+    updated = text
+    while True:
+        found = find_http_block(updated)
+        if found is None:
+            break
+        lines = updated.splitlines(keepends=True)
+        start, end = found
+        updated = "".join(lines[:start] + lines[end:])
+    if not updated.strip():
+        return _seed()
+    return updated
 
 
 def ensure_slot(slot: dict) -> None:
@@ -217,6 +218,41 @@ def ensure_storage(document: dict | None) -> dict:
     body["key"] = "http"
     body["data"] = data
     return body
+
+
+def _strip_apply_seed(text: str) -> str:
+    start = text.find(_SEED_MARK)
+    if start < 0:
+        return text
+    body_start = start + len(_SEED_MARK)
+    end = text.find(_SEED_END, body_start)
+    if end < 0:
+        return text
+    body = text[body_start : end + 1]
+    updated = ensure_yaml(body)
+    if not updated.endswith("\n"):
+        updated += "\n"
+    return text[:body_start] + updated + text[end + 1 :]
+
+
+def patch_apply_script(text: str) -> str:
+    """Update the on-disk homeassistant-apply script.
+
+    Strips a top-level http: block from the first-boot seed heredoc and
+    points the one-time restart marker at PROXY_STAMP. A host that already
+    restarted for the proxy list still has the old marker; the new name
+    makes the timer restart once after the YAML block is removed.
+    """
+    if not text.strip():
+        raise SystemExit("homeassistant-apply is not on disk")
+    updated = _strip_apply_seed(text).replace(OLD_PROXY_STAMP, PROXY_STAMP)
+    if "homeassistant-http-proxy.py" in updated:
+        return updated
+    if APPLY_EARLY_EXIT not in updated:
+        raise SystemExit(
+            "homeassistant-apply does not have the image early-exit this paste knows"
+        )
+    return updated.replace(APPLY_EARLY_EXIT, APPLY_PROXY_INSERT, 1)
 
 
 def _write(path: Path, text: str) -> None:
@@ -268,32 +304,25 @@ HTTP_PROXY_PY_EOF
 chmod 755 /usr/local/sbin/homeassistant-http-proxy.py
 
 python3 - <<'PY'
+import importlib.util
 from pathlib import Path
+
+spec = importlib.util.spec_from_file_location(
+    "ha_http_proxy",
+    "/usr/local/sbin/homeassistant-http-proxy.py",
+)
+module = importlib.util.module_from_spec(spec)
+if spec.loader is None:
+    raise SystemExit("homeassistant-http-proxy.py did not load")
+spec.loader.exec_module(module)
 path = Path("/usr/local/sbin/homeassistant-apply")
 text = path.read_text(encoding="utf-8") if path.is_file() else ""
-if "homeassistant-http-proxy.py" in text:
-    print("homeassistant-apply already runs the proxy script")
-    raise SystemExit(0)
-needle = """  if [ "$state" = "true" ] && [ "$current" = "$image" ]; then
-    exit 0
-  fi"""
-insert = """  if [ "$state" = "true" ] && [ "$current" = "$image" ]; then
-    proxy_status=$(python3 /usr/local/sbin/homeassistant-http-proxy.py /ha/config)
-    if [ "$proxy_status" = "changed" ] && [ ! -f /var/lib/homeassistant-http-proxy.restarted ]; then
-      echo "Restarting Home Assistant once so the proxy config is loaded"
-      touch /var/lib/homeassistant-http-proxy.restarted
-      docker stop -t 30 homeassistant
-      python3 /usr/local/sbin/homeassistant-http-proxy.py /ha/config >/dev/null
-      docker start homeassistant
-    fi
-    exit 0
-  fi"""
-if needle not in text:
-    raise SystemExit(
-        "homeassistant-apply does not have the image early-exit this paste knows"
-    )
-path.write_text(text.replace(needle, insert, 1), encoding="utf-8")
-print("homeassistant-apply will keep the proxy config")
+updated = module.patch_apply_script(text)
+if updated == text:
+    print("homeassistant-apply already drops the YAML http block")
+else:
+    path.write_text(updated, encoding="utf-8")
+    print("homeassistant-apply will drop the YAML http block and restart once")
 PY
 
 running=0

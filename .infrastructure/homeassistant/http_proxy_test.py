@@ -20,26 +20,44 @@ import http_proxy  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
+def _http_key_lines(text: str) -> list[str]:
+    return [
+        line
+        for line in text.splitlines()
+        if line.strip() == "http:" or line.strip().startswith("http:#")
+    ]
+
+
 class YamlTest(unittest.TestCase):
-    def test_repository_seed_keeps_default_config_and_proxies(self) -> None:
+    def test_repository_seed_has_no_http_block(self) -> None:
         text = (ROOT / "homeassistant" / "configuration.yaml").read_text(
             encoding="utf-8"
         )
         self.assertIn("default_config:", text)
-        self.assertIn("use_x_forwarded_for: true", text)
-        self.assertIn("172.17.0.0/16", text)
-        self.assertIn('"::1"', text)
-        self.assertIn("::ffff:127.0.0.1", text)
+        self.assertEqual(_http_key_lines(text), [])
+        self.assertNotIn("use_x_forwarded_for", text)
+        self.assertNotIn("trusted_proxies", text)
+        for name in ("honeywell", "ring", "schlage"):
+            self.assertIn(name, text.lower())
         self.assertTrue(http_proxy.http_block_ok(text))
         self.assertEqual(http_proxy.ensure_yaml(text), text)
 
-    def test_empty_file_gets_default_config_and_http(self) -> None:
+    def test_empty_file_gets_default_config_without_http(self) -> None:
         text = http_proxy.ensure_yaml("")
         self.assertIn("default_config:", text)
-        self.assertIn("172.17.0.0/16", text)
+        self.assertIn("homeassistant:", text)
+        self.assertEqual(_http_key_lines(text), [])
+        self.assertNotIn("172.17.0.0/16", text)
+        self.assertNotIn("use_x_forwarded_for", text)
+        self.assertTrue(http_proxy.http_block_ok(text))
         self.assertEqual(http_proxy.ensure_yaml(text), text)
 
-    def test_other_top_level_keys_stay(self) -> None:
+    def test_yaml_without_proxy_keys_is_left_alone(self) -> None:
+        text = "default_config:\n\nautomation: !include automations.yaml\n"
+        self.assertTrue(http_proxy.http_block_ok(text))
+        self.assertEqual(http_proxy.ensure_yaml(text), text)
+
+    def test_top_level_http_block_is_removed(self) -> None:
         original = textwrap.dedent(
             """\
             homeassistant:
@@ -50,18 +68,37 @@ class YamlTest(unittest.TestCase):
             http:
               server_host:
                 - 0.0.0.0
+              use_x_forwarded_for: true
+              trusted_proxies:
+                - 172.17.0.0/16
 
             sensor:
               - platform: time
             """
         )
         updated = http_proxy.ensure_yaml(original)
+        self.assertIn("name: Home", updated)
         self.assertIn("sensor:", updated)
         self.assertIn("platform: time", updated)
         self.assertIn("default_config:", updated)
-        self.assertIn("172.17.0.0/16", updated)
+        self.assertEqual(_http_key_lines(updated), [])
         self.assertNotIn("0.0.0.0", updated)
+        self.assertNotIn("use_x_forwarded_for", updated)
+        self.assertNotIn("172.17.0.0/16", updated)
+        self.assertFalse(http_proxy.http_block_ok(original))
+        self.assertTrue(http_proxy.http_block_ok(updated))
         self.assertEqual(http_proxy.ensure_yaml(updated), updated)
+
+    def test_indented_http_key_stays(self) -> None:
+        text = "shell_command:\n  http: curl http://127.0.0.1:8123/\n"
+        self.assertTrue(http_proxy.http_block_ok(text))
+        self.assertEqual(http_proxy.ensure_yaml(text), text)
+
+    def test_only_http_block_becomes_the_seed(self) -> None:
+        updated = http_proxy.ensure_yaml("http:\n  use_x_forwarded_for: true\n")
+        self.assertEqual(updated, http_proxy.ensure_yaml(""))
+        self.assertEqual(_http_key_lines(updated), [])
+        self.assertIn("default_config:", updated)
 
 
 class StorageTest(unittest.TestCase):
@@ -132,11 +169,11 @@ class EnsureTest(unittest.TestCase):
         self.assertEqual(first, "changed")
         self.assertEqual(second, "unchanged")
 
-    def test_running_config_is_rewritten_once(self) -> None:
+    def test_running_config_drops_the_yaml_block_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root / "configuration.yaml").write_text(
-                "default_config:\n\nhttp:\n  use_x_forwarded_for: false\n",
+                "default_config:\n\nhttp:\n  use_x_forwarded_for: false\n\nsensor:\n  - platform: time\n",
                 encoding="utf-8",
             )
             storage = root / ".storage"
@@ -162,10 +199,119 @@ class EnsureTest(unittest.TestCase):
                 "172.17.0.0/16",
                 saved["data"]["stable"]["trusted_proxies"],
             )
+            self.assertTrue(saved["data"]["yaml_migration_done"])
             yaml_text = (root / "configuration.yaml").read_text(encoding="utf-8")
             self.assertIn("default_config:", yaml_text)
-            self.assertIn("use_x_forwarded_for: true", yaml_text)
+            self.assertIn("platform: time", yaml_text)
+            self.assertEqual(_http_key_lines(yaml_text), [])
+            self.assertNotIn("use_x_forwarded_for", yaml_text)
             self.assertEqual(http_proxy.ensure(tmp), "unchanged")
+
+
+class ApplyScriptTest(unittest.TestCase):
+    def test_already_patched_apply_drops_the_seed_and_old_marker(self) -> None:
+        original = textwrap.dedent(
+            """\
+            config_file=${config_dir}/configuration.yaml
+            if [ ! -f "$config_file" ]; then
+              cat >"$config_file" <<'HA_CONFIG_EOF'
+            homeassistant:
+              name: Home
+
+            default_config:
+
+            http:
+              use_x_forwarded_for: true
+              trusted_proxies:
+                - 172.17.0.0/16
+
+            sensor:
+              - platform: time
+            HA_CONFIG_EOF
+              chmod 644 "$config_file"
+            fi
+            if [ "$state" = "true" ] && [ "$current" = "$image" ]; then
+              proxy_status=$(python3 /usr/local/sbin/homeassistant-http-proxy.py /ha/config)
+              if [ "$proxy_status" = "changed" ] && [ ! -f /var/lib/homeassistant-http-proxy.restarted ]; then
+                echo "Restarting Home Assistant once so the proxy config is loaded"
+                touch /var/lib/homeassistant-http-proxy.restarted
+                docker stop -t 30 homeassistant
+                python3 /usr/local/sbin/homeassistant-http-proxy.py /ha/config >/dev/null
+                docker start homeassistant
+              fi
+              exit 0
+            fi
+            curl http://127.0.0.1:8123/
+            """
+        )
+        updated = http_proxy.patch_apply_script(original)
+        self.assertEqual(_http_key_lines(updated), [])
+        self.assertIn("name: Home", updated)
+        self.assertIn("platform: time", updated)
+        self.assertIn("curl http://127.0.0.1:8123/", updated)
+        self.assertNotIn("use_x_forwarded_for", updated)
+        self.assertNotIn("172.17.0.0/16", updated)
+        self.assertNotIn(http_proxy.OLD_PROXY_STAMP, updated)
+        self.assertIn(http_proxy.PROXY_STAMP, updated)
+        self.assertEqual(updated.count("homeassistant-http-proxy.py"), 2)
+        self.assertEqual(http_proxy.patch_apply_script(updated), updated)
+
+    def test_first_boot_apply_gains_one_restart_and_loses_the_seed_block(self) -> None:
+        original = (
+            "if [ ! -f \"$config_file\" ]; then\n"
+            "  cat >\"$config_file\" <<'HA_CONFIG_EOF'\n"
+            "default_config:\n"
+            "\n"
+            "http:\n"
+            "  server_host:\n"
+            "    - 0.0.0.0\n"
+            "HA_CONFIG_EOF\n"
+            "  chmod 644 \"$config_file\"\n"
+            "fi\n"
+            "  if [ \"$state\" = \"true\" ] && [ \"$current\" = \"$image\" ]; then\n"
+            "    exit 0\n"
+            "  fi\n"
+        )
+        updated = http_proxy.patch_apply_script(original)
+        self.assertEqual(_http_key_lines(updated), [])
+        self.assertNotIn("0.0.0.0", updated)
+        self.assertIn("default_config:", updated)
+        self.assertIn(http_proxy.PROXY_STAMP, updated)
+        self.assertEqual(updated.count("homeassistant-http-proxy.py"), 2)
+        self.assertEqual(updated.count("docker stop -t 30 homeassistant"), 1)
+        self.assertEqual(http_proxy.patch_apply_script(updated), updated)
+
+    def test_repository_apply_seed_is_not_rewritten(self) -> None:
+        config = (ROOT / "homeassistant" / "configuration.yaml").read_text(
+            encoding="utf-8"
+        )
+        apply = (ROOT / "homeassistant" / "apply.sh").read_text(encoding="utf-8")
+        self.assertIn(http_proxy.PROXY_STAMP, apply)
+        self.assertNotIn(http_proxy.OLD_PROXY_STAMP, apply)
+        script = (
+            "cat >\"$config_file\" <<'HA_CONFIG_EOF'\n"
+            + config
+            + "HA_CONFIG_EOF\n"
+            + f"proxy_stamp={http_proxy.PROXY_STAMP}\n"
+            + "python3 /usr/local/sbin/homeassistant-http-proxy.py /ha/config\n"
+        )
+        self.assertEqual(http_proxy.patch_apply_script(script), script)
+        rendered = apply.replace("__HA_CONFIG__", config.rstrip("\n"))
+        self.assertEqual(_http_key_lines(rendered), [])
+        self.assertEqual(http_proxy.patch_apply_script(rendered), rendered)
+
+    def test_missing_apply_script_is_rejected(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            http_proxy.patch_apply_script("   \n")
+        self.assertIn("homeassistant-apply is not on disk", str(caught.exception))
+
+    def test_unknown_apply_script_is_rejected(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            http_proxy.patch_apply_script("echo only\n")
+        self.assertIn(
+            "homeassistant-apply does not have the image early-exit this paste knows",
+            str(caught.exception),
+        )
 
 
 class MainTest(unittest.TestCase):
@@ -217,12 +363,23 @@ class MainTest(unittest.TestCase):
         user_data = (ROOT / "homeassistant" / "user-data.sh").read_text(
             encoding="utf-8"
         )
+        apply = (ROOT / "homeassistant" / "apply.sh").read_text(encoding="utf-8")
         self.assertIn("if len(argv) != 1:", source)
         self.assertIn("ensure(argv[0])", source)
         self.assertIn("main(sys.argv[1:])", source)
         self.assertNotIn("len(argv) != 2", source)
         self.assertNotIn("len(argv) != 2", paste)
+        self.assertNotIn("HTTP_BLOCK", source)
+        self.assertNotIn("HTTP_BLOCK", paste)
+        self.assertIn("def ensure_storage", source)
+        self.assertIn("yaml_migration_done", source)
+        self.assertIn(http_proxy.PROXY_STAMP, source)
+        self.assertIn(http_proxy.OLD_PROXY_STAMP, source)
         self.assertIn(source.rstrip(), paste)
+        self.assertIn("patch_apply_script", paste)
+        self.assertNotIn("already runs the proxy script", paste)
+        self.assertIn(http_proxy.PROXY_STAMP, apply)
+        self.assertNotIn(http_proxy.OLD_PROXY_STAMP, apply)
         self.assertIn("__HTTP_PROXY_PY__", user_data)
 
 
