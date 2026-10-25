@@ -143,19 +143,31 @@ read_secret() {
   return 1
 }
 
-clear_public_domains() {
-  local names_json status
-  names_json=$(mktemp)
+read_public_state() {
   aws lightsail get-container-services \
     --service-name "$SERVICE_NAME" \
     --region "$AWS_REGION" \
-    --query "containerServices[0].publicDomainNames" \
-    --output json >"$names_json"
-  status=$(python3 "$script_dir/clear_public_domains.py" status "$names_json")
-  rm -f "$names_json"
+    --query "containerServices[0].{publicDomainNames:publicDomainNames,publicEndpoint:publicEndpoint}" \
+    --output json >"$1"
+}
+
+clear_public_domains() {
+  local state_json status clear_json
+  state_json=$(mktemp)
+  read_public_state "$state_json"
+  if ! status=$(python3 "$script_dir/clear_public_domains.py" status "$state_json"); then
+    rm -f "$state_json"
+    echo "Could not read Lightsail public domain names" >&2
+    return 1
+  fi
+  rm -f "$state_json"
   case "$status" in
     absent)
       echo "No Lightsail public domain names to remove"
+      return 0
+      ;;
+    endpoint-gone)
+      echo "Lightsail public endpoint is already gone"
       return 0
       ;;
     present) ;;
@@ -164,11 +176,36 @@ clear_public_domains() {
       return 1
       ;;
   esac
-  # The AWS CLI drops an empty publicDomainNames map, and Lightsail then
-  # rejects the call with "must specify at least one parameter to update".
-  # clear_public_domains.py signs a body that still contains the empty map.
+  # AWS CLI 2.37.13 sends {"publicDomainNames":{}} unchanged, and Lightsail
+  # rejects that body with "must specify at least one parameter to update".
+  # An empty domain list on the certificate is a real parameter. The same
+  # CLI keeps the empty array.
+  clear_json=$(mktemp)
+  python3 "$script_dir/clear_public_domains.py" body \
+    "$clear_json" "$SERVICE_NAME" "$CERTIFICATE_NAME"
   echo "Removing Lightsail public domain names before dropping the public endpoint"
-  python3 "$script_dir/clear_public_domains.py" clear "$SERVICE_NAME" "$AWS_REGION"
+  if ! aws lightsail update-container-service \
+    --region "$AWS_REGION" \
+    --cli-input-json "file://${clear_json}"; then
+    rm -f "$clear_json"
+    state_json=$(mktemp)
+    read_public_state "$state_json"
+    status=$(python3 "$script_dir/clear_public_domains.py" status "$state_json" || true)
+    rm -f "$state_json"
+    case "$status" in
+      absent)
+        echo "No Lightsail public domain names to remove"
+        return 0
+        ;;
+      endpoint-gone)
+        echo "Lightsail public endpoint is already gone"
+        return 0
+        ;;
+    esac
+    echo "Could not remove Lightsail public domain names" >&2
+    return 1
+  fi
+  rm -f "$clear_json"
   sleep 10
   wait_for_service ready
 }

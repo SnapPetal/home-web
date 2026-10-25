@@ -3,27 +3,29 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from clear_public_domains import (  # noqa: E402
-    authorization_header,
-    domain_status,
-    main,
-    update_body,
-)
+from clear_public_domains import classify, domain_status, update_document  # noqa: E402
+
+SCRIPT = pathlib.Path(__file__).resolve().parent / "clear_public_domains.py"
+DEPLOY = pathlib.Path(__file__).resolve().parent / "deploy.sh"
 
 
 class StatusTest(unittest.TestCase):
     def test_absent_shapes_are_not_an_update(self) -> None:
-        for payload in (None, {}, {"search-thonbecker-biz": []}, {"search-thonbecker-biz": [""]}):
+        for payload in (
+            None,
+            {},
+            {"search-thonbecker-biz": []},
+            {"search-thonbecker-biz": [""]},
+        ):
             self.assertEqual(domain_status(payload), "absent", payload)
 
     def test_attached_name_is_present(self) -> None:
@@ -32,67 +34,102 @@ class StatusTest(unittest.TestCase):
             "present",
         )
 
-    def test_non_object_is_unreadable(self) -> None:
-        self.assertEqual(domain_status(["search.thonbecker.biz"]), "unreadable")
-        self.assertEqual(domain_status("null"), "unreadable")
+    def test_no_domain_names_skip_even_with_a_public_endpoint(self) -> None:
+        self.assertEqual(
+            classify(
+                {
+                    "publicDomainNames": None,
+                    "publicEndpoint": {"containerName": "searxng", "containerPort": 8080},
+                }
+            ),
+            "absent",
+        )
 
-    def test_empty_status_file_is_unreadable(self) -> None:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as handle:
-            handle.write("\n")
-            handle.flush()
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                code = main(["clear_public_domains.py", "status", handle.name])
-            self.assertEqual(code, 0)
-            self.assertEqual(output.getvalue(), "unreadable\n")
+    def test_missing_endpoint_skips_while_names_remain(self) -> None:
+        self.assertEqual(
+            classify(
+                {
+                    "publicDomainNames": {
+                        "search-thonbecker-biz": ["search.thonbecker.biz"]
+                    },
+                    "publicEndpoint": None,
+                }
+            ),
+            "endpoint-gone",
+        )
+
+    def test_names_and_endpoint_still_need_a_clear(self) -> None:
+        self.assertEqual(
+            classify(
+                {
+                    "publicDomainNames": {
+                        "search-thonbecker-biz": ["search.thonbecker.biz"]
+                    },
+                    "publicEndpoint": {"containerPort": 8080},
+                }
+            ),
+            "present",
+        )
 
 
 class BodyTest(unittest.TestCase):
-    def test_body_contains_an_empty_domain_map(self) -> None:
-        body = json.loads(update_body("searxng"))
-        self.assertEqual(body["serviceName"], "searxng")
-        self.assertEqual(body["publicDomainNames"], {})
-        raw = update_body("searxng")
-        self.assertIn(b'"publicDomainNames":{}', raw)
-
-
-class SignatureTest(unittest.TestCase):
-    def test_s3_get_object_example(self) -> None:
-        # AWS docs, "GET Object" SigV4 example. The signature covers the
-        # payload hash, so an empty map cannot be dropped before signing.
-        payload_hash = (
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        )
-        authorization = authorization_header(
-            method="GET",
-            path="/test.txt",
-            query="",
-            headers={
-                "host": "examplebucket.s3.amazonaws.com",
-                "range": "bytes=0-9",
-                "x-amz-content-sha256": payload_hash,
-                "x-amz-date": "20130524T000000Z",
+    def test_body_clears_the_certificate_domain_list(self) -> None:
+        document = update_document("searxng", "search-thonbecker-biz")
+        self.assertEqual(
+            document,
+            {
+                "serviceName": "searxng",
+                "publicDomainNames": {"search-thonbecker-biz": []},
             },
-            body=b"",
-            region="us-east-1",
-            service="s3",
-            access_key="AKIAIOSFODNN7EXAMPLE",
-            secret_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-            amz_date="20130524T000000Z",
         )
-        self.assertIn(
-            "Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request",
-            authorization,
-        )
-        self.assertIn(
-            "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date",
-            authorization,
-        )
-        self.assertTrue(
-            authorization.endswith(
-                "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
+        self.assertNotEqual(document["publicDomainNames"], {})
+
+
+class CliTest(unittest.TestCase):
+    def test_deploy_status_invocation_exits_zero(self) -> None:
+        deploy = DEPLOY.read_text(encoding="utf-8")
+        self.assertIn('clear_public_domains.py" status', deploy)
+        self.assertIn('clear_public_domains.py" body', deploy)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as handle:
+            json.dump(
+                {"publicDomainNames": {}, "publicEndpoint": {"containerPort": 8080}},
+                handle,
             )
-        )
+            handle.flush()
+            done = subprocess.run(
+                [sys.executable, str(SCRIPT), "status", handle.name],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout, "absent\n")
+        self.assertNotIn("usage:", done.stderr)
+
+    def test_body_subcommand_writes_the_cli_input(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "clear.json"
+            done = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "body",
+                    str(path),
+                    "searxng",
+                    "search-thonbecker-biz",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(
+                json.loads(path.read_text(encoding="utf-8")),
+                {
+                    "serviceName": "searxng",
+                    "publicDomainNames": {"search-thonbecker-biz": []},
+                },
+            )
 
 
 if __name__ == "__main__":
