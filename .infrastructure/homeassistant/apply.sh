@@ -3,6 +3,10 @@
 # User data does not re-run. This script must not replace the instance.
 # /ha/config is kept across image changes. A failed health check is not
 # retried until the image pin changes.
+#
+# homeassistant-http-proxy.py writes configuration.yaml and the stable
+# .storage/http slot. Home Assistant 2026.10 ignores the YAML http block
+# after one boot, and an unconfirmed import reverts after five minutes.
 set -euo pipefail
 secret_id=homeassistant/images
 region=us-east-1
@@ -10,7 +14,9 @@ key_id_file=/etc/homeassistant/reader-access-key-id
 secret_file=/etc/homeassistant/reader-secret-access-key
 config_dir=/ha/config
 config_file=${config_dir}/configuration.yaml
+proxy_py=/usr/local/sbin/homeassistant-http-proxy.py
 failed=/var/lib/homeassistant-image-failed
+proxy_stamp=/var/lib/homeassistant-http-proxy.restarted
 if [ ! -s "$key_id_file" ] || [ ! -s "$secret_file" ]; then
   echo "Home Assistant reader credentials are not on disk yet"
   exit 0
@@ -22,6 +28,53 @@ __HA_CONFIG__
 HA_CONFIG_EOF
   chmod 644 "$config_file"
 fi
+if [ ! -x "$proxy_py" ]; then
+  echo "homeassistant-http-proxy.py is not on disk yet" >&2
+  exit 1
+fi
+
+wait_ready() {
+  local attempt code
+  for attempt in $(seq 1 45); do
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \
+      -H 'X-Forwarded-For: 203.0.113.8' \
+      -H 'X-Forwarded-Proto: https' \
+      http://127.0.0.1:8123/ || true)
+    case "$code" in
+      200|301|302)
+        rm -f "$failed" "$proxy_stamp"
+        echo "Home Assistant accepted a forwarded request on 127.0.0.1:8123"
+        return 0
+        ;;
+      400)
+        echo "Home Assistant rejected a forwarded request from loopback" >&2
+        return 2
+        ;;
+    esac
+    echo "Home Assistant is not ready (attempt ${attempt}, status ${code:-none})" >&2
+    sleep 5
+  done
+  return 1
+}
+
+restart_for_proxy() {
+  touch "$proxy_stamp"
+  docker stop -t 30 homeassistant
+  python3 "$proxy_py" "$config_dir" >/dev/null
+  docker start homeassistant
+  set +e
+  wait_ready
+  ready_rc=$?
+  set -e
+  if [ "$ready_rc" -eq 0 ]; then
+    exit 0
+  fi
+  exit 1
+}
+
+# Write the proxy list before Home Assistant starts. A running process can
+# flush the old slot when it stops, so restart_for_proxy writes it again.
+proxy_status=$(python3 "$proxy_py" "$config_dir")
 export AWS_DEFAULT_REGION="$region"
 export AWS_ACCESS_KEY_ID
 AWS_ACCESS_KEY_ID=$(cat "$key_id_file")
@@ -65,6 +118,10 @@ if docker inspect homeassistant >/dev/null 2>&1; then
   state=$(docker inspect --format '{{.State.Running}}' homeassistant)
   current=$(docker inspect --format '{{.Config.Image}}' homeassistant)
   if [ "$state" = "true" ] && [ "$current" = "$image" ]; then
+    if [ "$proxy_status" = "changed" ] || { [ ! -f "$proxy_stamp" ] && [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 -H 'X-Forwarded-For: 203.0.113.8' -H 'X-Forwarded-Proto: https' http://127.0.0.1:8123/ || true)" = "400" ]; }; then
+      echo "Restarting Home Assistant once so the proxy config is loaded"
+      restart_for_proxy
+    fi
     exit 0
   fi
   if [ "$state" = "true" ]; then
@@ -82,15 +139,16 @@ docker run -d \
   --network host \
   "$image" >/dev/null
 
-for attempt in $(seq 1 45); do
-  if curl -fsS -o /dev/null http://127.0.0.1:8123/; then
-    rm -f "$failed"
-    echo "Home Assistant is answering on 127.0.0.1:8123"
-    exit 0
-  fi
-  echo "Home Assistant is not ready (attempt ${attempt})" >&2
-  sleep 5
-done
+set +e
+wait_ready
+ready_rc=$?
+set -e
+if [ "$ready_rc" -eq 0 ]; then
+  exit 0
+fi
+if [ "$ready_rc" -eq 2 ]; then
+  exit 1
+fi
 if [ "$replaced_running" -eq 1 ]; then
   printf '%s\n' "$pin_hash" > "$failed"
   echo "Home Assistant image update failed the health check. This pin will not be retried." >&2

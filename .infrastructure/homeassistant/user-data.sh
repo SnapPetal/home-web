@@ -4,6 +4,9 @@
 # Installs Docker and cloudflared, seeds /ha/config on first apply, and
 # starts timers. The container listens on localhost. cloudflared stays
 # stopped until homeassistant/cloudflare-tunnel holds a real token.
+# homeassistant-http-proxy.py writes the reverse-proxy http settings.
+# A later edit to this file does not re-run. The host that is already
+# up needs ensure-http-proxy.sh once over Lightsail browser SSH.
 #
 # The reader access key is appended by the CDK stack. It is not in git.
 # This script runs only on the first boot. Later edits here do not re-run
@@ -39,6 +42,11 @@ printf '%s\n' 'vm.swappiness=10' >/etc/sysctl.d/99-homeassistant-swap.conf
 install -d -m 700 /etc/homeassistant
 install -d -m 755 /ha/config
 install -d -m 755 /usr/local/sbin
+
+cat >/usr/local/sbin/homeassistant-http-proxy.py <<'HTTP_PROXY_PY_EOF'
+__HTTP_PROXY_PY__
+HTTP_PROXY_PY_EOF
+chmod 755 /usr/local/sbin/homeassistant-http-proxy.py
 
 cat >/usr/local/sbin/homeassistant-apply <<'APPLY_EOF'
 __APPLY_SCRIPT__

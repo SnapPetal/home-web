@@ -144,55 +144,31 @@ read_secret() {
 }
 
 clear_public_domains() {
-  local names_json clear_json names_rc
+  local names_json status
   names_json=$(mktemp)
   aws lightsail get-container-services \
     --service-name "$SERVICE_NAME" \
     --region "$AWS_REGION" \
     --query "containerServices[0].publicDomainNames" \
     --output json >"$names_json"
-  set +e
-  python3 - "$names_json" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as handle:
-    try:
-        names = json.load(handle) or {}
-    except json.JSONDecodeError:
-        sys.exit(2)
-if not isinstance(names, dict):
-    sys.exit(2)
-sys.exit(0 if any(names.values()) else 1)
-PY
-  names_rc=$?
-  set -e
+  status=$(python3 "$script_dir/clear_public_domains.py" status "$names_json")
   rm -f "$names_json"
-  case "$names_rc" in
-    0) ;;
-    1)
+  case "$status" in
+    absent)
       echo "No Lightsail public domain names to remove"
       return 0
       ;;
+    present) ;;
     *)
       echo "Could not read Lightsail public domain names" >&2
       return 1
       ;;
   esac
+  # The AWS CLI drops an empty publicDomainNames map, and Lightsail then
+  # rejects the call with "must specify at least one parameter to update".
+  # clear_public_domains.py signs a body that still contains the empty map.
   echo "Removing Lightsail public domain names before dropping the public endpoint"
-  clear_json=$(mktemp)
-  python3 - "$clear_json" "$SERVICE_NAME" <<'PY'
-import json
-import sys
-
-path, service = sys.argv[1:]
-with open(path, "w", encoding="utf-8") as handle:
-    json.dump({"serviceName": service, "publicDomainNames": {}}, handle)
-PY
-  aws lightsail update-container-service \
-    --region "$AWS_REGION" \
-    --cli-input-json "file://${clear_json}" >/dev/null
-  rm -f "$clear_json"
+  python3 "$script_dir/clear_public_domains.py" clear "$SERVICE_NAME" "$AWS_REGION"
   sleep 10
   wait_for_service ready
 }
