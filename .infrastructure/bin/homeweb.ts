@@ -23,6 +23,7 @@ import {
   ORGANIZATION_STACK_NAME,
   OrganizationStack,
 } from "../lib/organization-stack";
+import { SsmStack } from "../lib/ssm-stack";
 import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
@@ -56,10 +57,13 @@ const dbBackupStack = new DbBackupStack(app, "db-backup-stack", { env });
 
 new SearxngStack(app, "searxng-stack", { env });
 
-new VaultwardenStack(app, "vaultwarden-stack", {
+const ssmStack = new SsmStack(app, "ssm-stack", { env });
+
+const vaultwardenStack = new VaultwardenStack(app, "vaultwarden-stack", {
   env,
   terminationProtection: true,
 });
+vaultwardenStack.addDependency(ssmStack);
 
 const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", {
   env,
@@ -76,16 +80,19 @@ const onlyofficeStack = new OnlyofficeStack(app, "onlyoffice-stack", {
 // first. CDK deploys a dependency before the stack that depends on it,
 // including when several stacks are passed to one `cdk deploy`.
 onlyofficeStack.addStackDependency(nextcloudStack);
+onlyofficeStack.addDependency(ssmStack);
 
-new OpencloudStack(app, "opencloud-stack", {
+const opencloudStack = new OpencloudStack(app, "opencloud-stack", {
   env,
   terminationProtection: true,
 });
+opencloudStack.addDependency(ssmStack);
 
-new MailcowStack(app, "mailcow-stack", {
+const mailcowStack = new MailcowStack(app, "mailcow-stack", {
   env,
   terminationProtection: true,
 });
+mailcowStack.addDependency(ssmStack);
 
 // Existing Lightsail Postgres. Adopt it with `cdk import`. Do not deploy
 // this stack before that import. See PersonalDatabaseStack.
@@ -351,6 +358,7 @@ const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
   servicesUser: iamStack.user,
 });
 personalSiteStack.addStackDependency(iamStack);
+personalSiteStack.addDependency(ssmStack);
 
 // personal-web has no CDK app. Its CI publishes the static site and the jar.
 new GithubOidcStack(app, "personal-web-github-oidc-stack", {

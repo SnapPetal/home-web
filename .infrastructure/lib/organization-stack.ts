@@ -113,6 +113,28 @@ export class OrganizationStack extends Stack {
         ],
       }),
     );
+    // DescribeInstanceInformation has no resource-level ARN. ReadOnlyAccess
+    // already includes ssm:Describe*, ssm:Get*, and ssm:List*. The explicit
+    // allow records the SSM read this role is meant to have. The denies
+    // block Run Command, Session Manager, and the advanced tier. They do
+    // not strip GetCommandInvocation from ReadOnlyAccess.
+    this.readonlyRole.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "DescribeManagedInstances",
+        actions: ["ssm:DescribeInstanceInformation"],
+        resources: ["*"],
+      }),
+    );
+    this.readonlyRole.addToPolicy(denySsmMutations("DenySsmMutations"));
+    this.readonlyRole.addToPolicy(
+      deny(
+        "DenyReadHybridActivationCodes",
+        ["secretsmanager:GetSecretValue"],
+        [
+          `arn:${this.partition}:secretsmanager:${this.region}:${this.account}:secret:${CONFIG.ssm.activationSecretPrefix}*`,
+        ],
+      ),
+    );
 
     this.operatorRole = new iam.Role(this, "OperatorRole", {
       roleName: CONFIG.serverBot.operatorRoleName,
@@ -186,6 +208,27 @@ function deny(
     actions,
     resources,
   });
+}
+
+/** Writes that would start a session, switch the hybrid tier, or mint activations. */
+function denySsmMutations(sid: string): iam.PolicyStatement {
+  return deny(
+    sid,
+    [
+      "ssm:SendCommand",
+      "ssm:StartSession",
+      "ssm:ResumeSession",
+      "ssm:TerminateSession",
+      "ssm:UpdateServiceSetting",
+      "ssm:ResetServiceSetting",
+      "ssm:CreateActivation",
+      "ssm:DeleteActivation",
+      "ssm:RegisterManagedInstance",
+      "ssm:DeregisterManagedInstance",
+      "ssm:UpdateManagedInstanceRole",
+    ],
+    ["*"],
+  );
 }
 
 function withObjects(bucketArns: string[]): string[] {
@@ -928,5 +971,102 @@ function operatorPolicyGroups(
         "Deny account closure, billing writes, IAM user credentials, and changes to the server-bot roles.",
       statements: guardrails,
     },
+    {
+      id: "SsmPolicy",
+      name: CONFIG.serverBot.operatorPolicyNames[6],
+      description:
+        "Run AWS-RunShellScript on the tagged Lightsail hybrid nodes. Denies Session Manager, the advanced tier, and activation codes.",
+      statements: ssmOperatorStatements(stack),
+    },
+  ];
+}
+
+function ssmOperatorStatements(stack: Stack): iam.PolicyStatement[] {
+  const region = stack.region;
+  const account = stack.account;
+  const partition = stack.partition;
+  const runShell = `arn:${partition}:ssm:${region}::document/AWS-RunShellScript`;
+  const runShellInAccount = `arn:${partition}:ssm:${region}:${account}:document/AWS-RunShellScript`;
+  const managedInstance = `arn:${partition}:ssm:${region}:${account}:managed-instance/*`;
+  const hybridRole = `arn:${partition}:iam::${account}:role/${CONFIG.ssm.roleName}`;
+  const activationSecrets = `arn:${partition}:secretsmanager:${region}:${account}:secret:${CONFIG.ssm.activationSecretPrefix}*`;
+  return [
+    allow(
+      "SendRunShellScriptDocument",
+      ["ssm:SendCommand"],
+      [runShell, runShellInAccount],
+    ),
+    // Both tags are required. Name alone could match some other node.
+    allow(
+      "SendRunShellScriptToTaggedHosts",
+      ["ssm:SendCommand"],
+      [managedInstance],
+      {
+        StringEquals: {
+          [`ssm:resourceTag/${CONFIG.ssm.nameTagKey}`]: [...CONFIG.ssm.hosts],
+          [`ssm:resourceTag/${CONFIG.ssm.markerTagKey}`]:
+            CONFIG.ssm.markerTagValue,
+        },
+      },
+    ),
+    // These three actions do not support resource ARNs. DescribeInstanceInformation
+    // lists every managed node in the account and region. GetCommandInvocation
+    // and ListCommandInvocations are not limited to the five hosts.
+    allow(
+      "ReadSsmCommandResults",
+      [
+        "ssm:GetCommandInvocation",
+        "ssm:ListCommandInvocations",
+        "ssm:DescribeInstanceInformation",
+      ],
+      ["*"],
+    ),
+    new iam.PolicyStatement({
+      sid: "DenySendCommandExceptRunShellScript",
+      effect: iam.Effect.DENY,
+      actions: ["ssm:SendCommand"],
+      notResources: [runShell, runShellInAccount, managedInstance],
+    }),
+    // SendCommand on a managed instance is allowed above only when both tags
+    // match. Session Manager, UpdateServiceSetting (the advanced tier), and
+    // CreateActivation stay denied. CancelCommand is not granted.
+    deny(
+      "DenySsmSessionTierAndActivation",
+      [
+        "ssm:StartSession",
+        "ssm:ResumeSession",
+        "ssm:TerminateSession",
+        "ssm:UpdateServiceSetting",
+        "ssm:ResetServiceSetting",
+        "ssm:CreateActivation",
+        "ssm:DeleteActivation",
+        "ssm:RegisterManagedInstance",
+        "ssm:DeregisterManagedInstance",
+        "ssm:UpdateManagedInstanceRole",
+      ],
+      ["*"],
+    ),
+    deny(
+      "DenyReadHybridActivationCodes",
+      ["secretsmanager:GetSecretValue"],
+      [activationSecrets],
+    ),
+    deny(
+      "DenyHybridRoleChanges",
+      [
+        "iam:AttachRolePolicy",
+        "iam:DeleteRole",
+        "iam:DeleteRolePolicy",
+        "iam:DetachRolePolicy",
+        "iam:PassRole",
+        "iam:PutRolePolicy",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:UpdateAssumeRolePolicy",
+        "iam:UpdateRole",
+        "iam:UpdateRoleDescription",
+      ],
+      [hybridRole],
+    ),
   ];
 }

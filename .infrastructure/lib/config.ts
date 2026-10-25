@@ -20,6 +20,39 @@ export const CONFIG = {
   alertEmail: "thon.becker@gmail.com",
 
   /**
+   * Standard-tier SSM hybrid nodes. Lightsail is not EC2, so these hosts
+   * register with an activation. The retired Lightsail instance is not in
+   * this list. Do not enable the advanced tier or Session Manager.
+   * Activation codes are written by `.infrastructure/ssm/create-activations.sh`
+   * into `ssm/activation/<instance>`. They are not in git.
+   */
+  ssm: {
+    roleName: "homeweb-ssm-hybrid",
+    activationSecretPrefix: "ssm/activation/",
+    /**
+     * The registration script, not an activation code. User data copies it
+     * onto a new host. Inlining it exceeds Lightsail's 16 KB user-data cap
+     * on mailcow.
+     */
+    registerScriptSecretName: "ssm/register-script",
+    /** IAM condition key ssm:resourceTag/Name. Value is the instance name. */
+    nameTagKey: "Name",
+    markerTagKey: "HomewebSsmHost",
+    markerTagValue: "yes",
+    /** Slots per host so a rebuild can register again before the code expires. */
+    registrationLimit: 4,
+    /** Snap store channel. candidate tracks newer builds; stable does not. */
+    snapChannel: "stable",
+    hosts: [
+      "personal-web",
+      "opencloud",
+      "onlyoffice",
+      "vaultwarden",
+      "mailcow",
+    ],
+  },
+
+  /**
    * Server Bot member account in organization o-u1lpjbo1c7.
    * organization-stack creates it in this management account.
    */
@@ -41,6 +74,7 @@ export const CONFIG = {
       "server-bot-operator-deploy",
       "server-bot-operator-edge",
       "server-bot-operator-guardrails",
+      "server-bot-operator-ssm",
     ],
     organizationId: "o-u1lpjbo1c7",
   },

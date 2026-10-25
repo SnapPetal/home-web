@@ -26,6 +26,11 @@ import {
   assertLightsailUserDataFits,
   gzipBashForLightsail,
 } from "./lightsail-user-data";
+import {
+  assertSsmUserData,
+  ssmInstanceReaderStatements,
+  ssmRegisterOuterLines,
+} from "./ssm-hybrid";
 
 interface PersonalSiteStackProps extends StackProps {
   /**
@@ -202,6 +207,11 @@ export class PersonalSiteStack extends Stack {
         resources: [releaseBucket.bucketArn, `${releaseBucket.bucketArn}/*`],
       }),
     );
+    for (const statement of ssmInstanceReaderStatements(
+      CONFIG.personalSite.instanceName,
+    )) {
+      reader.addToPolicy(statement);
+    }
     reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     // The instance reader fetches personal-web/runtime, the tunnel token,
@@ -358,33 +368,40 @@ export class PersonalSiteStack extends Stack {
         "utf8",
       ),
     );
+    const registerOnBoot = ssmRegisterOuterLines(
+      CONFIG.personalSite.instanceName,
+    );
     const bootstrap = gzipBashForLightsail(
       launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
       "/tmp/personal-web-user-data.sh",
     );
     // Resolved reader keys are about 20 and 40 characters. The check includes
     // the outer shell wrapper Lightsail actually receives.
-    assertLightsailUserDataFits(
+    const userData = [
+      "cat > /root/personal-web-launch.sh <<'PERSONAL_LAUNCH_EOF'\n",
+      bootstrap,
+      `printf '%s' '${"A".repeat(20)}' > /etc/personal-web/reader-access-key-id\n`,
+      `printf '%s' '${"B".repeat(40)}' > /etc/personal-web/reader-secret-access-key\n`,
+      "chmod 600 /etc/personal-web/reader-access-key-id /etc/personal-web/reader-secret-access-key\n",
+      "systemctl start personal-web-apply.service || true\n",
+      "systemctl start personal-web-apply.timer\n",
+      "systemctl start personal-web-cloudflared-apply.service || true\n",
+      "systemctl start personal-web-cloudflared-apply.timer\n",
+      `${registerOnBoot}\n`,
+      "PERSONAL_LAUNCH_EOF\n",
+      "chmod 700 /root/personal-web-launch.sh\n",
+      "bash /root/personal-web-launch.sh\n",
+      "rc=$?\n",
+      "shred -u /root/personal-web-launch.sh\n",
+      "rm -f /tmp/personal-web-user-data.sh\n",
+      "exit $rc\n",
+    ].join("");
+    assertSsmUserData(
       "personal-web",
-      [
-        "cat > /root/personal-web-launch.sh <<'PERSONAL_LAUNCH_EOF'\n",
-        bootstrap,
-        `printf '%s' '${"A".repeat(20)}' > /etc/personal-web/reader-access-key-id\n`,
-        `printf '%s' '${"B".repeat(40)}' > /etc/personal-web/reader-secret-access-key\n`,
-        "chmod 600 /etc/personal-web/reader-access-key-id /etc/personal-web/reader-secret-access-key\n",
-        "systemctl start personal-web-apply.service || true\n",
-        "systemctl start personal-web-apply.timer\n",
-        "systemctl start personal-web-cloudflared-apply.service || true\n",
-        "systemctl start personal-web-cloudflared-apply.timer\n",
-        "PERSONAL_LAUNCH_EOF\n",
-        "chmod 700 /root/personal-web-launch.sh\n",
-        "bash /root/personal-web-launch.sh\n",
-        "rc=$?\n",
-        "shred -u /root/personal-web-launch.sh\n",
-        "rm -f /tmp/personal-web-user-data.sh\n",
-        "exit $rc\n",
-      ].join(""),
+      userData,
+      CONFIG.personalSite.instanceName,
     );
+    assertLightsailUserDataFits("personal-web", userData);
 
     const ports = tunnelServing
       ? browserSshOnlyInstancePorts()
@@ -419,6 +436,7 @@ export class PersonalSiteStack extends Stack {
             "systemctl start personal-web-apply.timer",
             "systemctl start personal-web-cloudflared-apply.service || true",
             "systemctl start personal-web-cloudflared-apply.timer",
+            registerOnBoot,
             "",
           ].join("\n"),
           {

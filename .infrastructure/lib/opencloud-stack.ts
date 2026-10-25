@@ -23,6 +23,11 @@ import {
   assertLightsailUserDataFits,
   gzipBashForLightsail,
 } from "./lightsail-user-data";
+import {
+  assertSsmUserData,
+  ssmInstanceReaderStatements,
+  ssmRegisterOuterLines,
+} from "./ssm-hybrid";
 
 /**
  * OpenCloud on its own Lightsail instance. This stack does not change Nextcloud.
@@ -123,6 +128,11 @@ export class OpencloudStack extends Stack {
         ],
       }),
     );
+    for (const statement of ssmInstanceReaderStatements(
+      CONFIG.opencloud.instanceName,
+    )) {
+      reader.addToPolicy(statement);
+    }
     reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     const accessKey = new iam.CfnAccessKey(this, "InstanceReaderAccessKey", {
@@ -212,31 +222,32 @@ export class OpencloudStack extends Stack {
         "utf8",
       ),
     );
+    const registerOnBoot = ssmRegisterOuterLines(CONFIG.opencloud.instanceName);
     const bootstrap = gzipBashForLightsail(
       launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
       "/tmp/opencloud-user-data.sh",
     );
-    assertLightsailUserDataFits(
-      "opencloud",
-      [
-        "cat > /root/opencloud-launch.sh <<'OPENCLOUD_LAUNCH_EOF'\n",
-        bootstrap,
-        `printf '%s' '${"A".repeat(20)}' > /etc/opencloud/reader-access-key-id\n`,
-        `printf '%s' '${"B".repeat(40)}' > /etc/opencloud/reader-secret-access-key\n`,
-        "chmod 600 /etc/opencloud/reader-access-key-id /etc/opencloud/reader-secret-access-key\n",
-        "systemctl start opencloud-apply.service || true\n",
-        "systemctl start opencloud-apply.timer\n",
-        "systemctl start opencloud-image-apply.service || true\n",
-        "systemctl start opencloud-image-apply.timer\n",
-        "OPENCLOUD_LAUNCH_EOF\n",
-        "chmod 700 /root/opencloud-launch.sh\n",
-        "bash /root/opencloud-launch.sh\n",
-        "rc=$?\n",
-        "shred -u /root/opencloud-launch.sh\n",
-        "rm -f /tmp/opencloud-user-data.sh\n",
-        "exit $rc\n",
-      ].join(""),
-    );
+    const userData = [
+      "cat > /root/opencloud-launch.sh <<'OPENCLOUD_LAUNCH_EOF'\n",
+      bootstrap,
+      `printf '%s' '${"A".repeat(20)}' > /etc/opencloud/reader-access-key-id\n`,
+      `printf '%s' '${"B".repeat(40)}' > /etc/opencloud/reader-secret-access-key\n`,
+      "chmod 600 /etc/opencloud/reader-access-key-id /etc/opencloud/reader-secret-access-key\n",
+      "systemctl start opencloud-apply.service || true\n",
+      "systemctl start opencloud-apply.timer\n",
+      "systemctl start opencloud-image-apply.service || true\n",
+      "systemctl start opencloud-image-apply.timer\n",
+      `${registerOnBoot}\n`,
+      "OPENCLOUD_LAUNCH_EOF\n",
+      "chmod 700 /root/opencloud-launch.sh\n",
+      "bash /root/opencloud-launch.sh\n",
+      "rc=$?\n",
+      "shred -u /root/opencloud-launch.sh\n",
+      "rm -f /tmp/opencloud-user-data.sh\n",
+      "exit $rc\n",
+    ].join("");
+    assertSsmUserData("opencloud", userData, CONFIG.opencloud.instanceName);
+    assertLightsailUserDataFits("opencloud", userData);
 
     // 172.26.6.175/32 is not a source. OpenCloud is reached through Cloudflare.
     const ports = cloudflareProxiedInstancePorts();
@@ -267,6 +278,7 @@ export class OpencloudStack extends Stack {
             "systemctl start opencloud-apply.timer",
             "systemctl start opencloud-image-apply.service || true",
             "systemctl start opencloud-image-apply.timer",
+            registerOnBoot,
             "",
           ].join("\n"),
           {
