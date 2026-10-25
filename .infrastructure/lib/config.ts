@@ -49,6 +49,7 @@ export const CONFIG = {
       "onlyoffice",
       "vaultwarden",
       "mailcow",
+      "homeassistant",
     ],
   },
 
@@ -334,6 +335,39 @@ export const CONFIG = {
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "dbmaster",
+  },
+
+  /**
+   * Home Assistant Container on its own Lightsail instance.
+   * `ha.thonbecker.biz` is a remotely managed Cloudflare Tunnel. There is
+   * no static IP and no public HTTP port. DNS is not created here.
+   */
+  homeassistant: {
+    domainName: "ha.thonbecker.biz",
+    instanceName: "homeassistant",
+    blueprintId: "ubuntu_24_04",
+    /**
+     * 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month. The $5 nano bundle is 512 MB
+     * and the $7 micro bundle is 1 GB. Home Assistant Container, plus the
+     * OS, Docker, cloudflared, and the SSM agent, needs the 2 GB working
+     * set. No static IP, so this does not use a static-IP slot.
+     */
+    bundleId: "small_3_0",
+    availabilityZone: "us-east-1a",
+    /**
+     * Remotely managed tunnel token. `install-cloudflared.sh` and
+     * `create_tunnel.py` hardcode this name and the region. Do not change
+     * the generate template once the token is filled.
+     */
+    tunnelSecretName: "homeassistant/cloudflare-tunnel",
+    /** Long-lived access token for later bots. The instance cannot read it. */
+    botTokenSecretName: "homeassistant/bot-token",
+    readerUserName: "homeassistant-instance",
+    /** FROM line in `.infrastructure/images/homeassistant/Dockerfile`. */
+    image: readPinnedImage(path.join(imageDir, "homeassistant/Dockerfile")),
+    imageSecretName: "homeassistant/images",
+    configDir: "/ha/config",
+    httpPort: 8123,
   },
 
   /**

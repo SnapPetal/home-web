@@ -1,0 +1,100 @@
+#!/bin/bash
+# Reconcile the Home Assistant container from Secrets Manager.
+# User data does not re-run. This script must not replace the instance.
+# /ha/config is kept across image changes. A failed health check is not
+# retried until the image pin changes.
+set -euo pipefail
+secret_id=homeassistant/images
+region=us-east-1
+key_id_file=/etc/homeassistant/reader-access-key-id
+secret_file=/etc/homeassistant/reader-secret-access-key
+config_dir=/ha/config
+config_file=${config_dir}/configuration.yaml
+failed=/var/lib/homeassistant-image-failed
+if [ ! -s "$key_id_file" ] || [ ! -s "$secret_file" ]; then
+  echo "Home Assistant reader credentials are not on disk yet"
+  exit 0
+fi
+install -d -m 755 "$config_dir"
+if [ ! -f "$config_file" ]; then
+  cat >"$config_file" <<'HA_CONFIG_EOF'
+__HA_CONFIG__
+HA_CONFIG_EOF
+  chmod 644 "$config_file"
+fi
+export AWS_DEFAULT_REGION="$region"
+export AWS_ACCESS_KEY_ID
+AWS_ACCESS_KEY_ID=$(cat "$key_id_file")
+export AWS_SECRET_ACCESS_KEY
+AWS_SECRET_ACCESS_KEY=$(cat "$secret_file")
+pins=$(aws secretsmanager get-secret-value \
+  --secret-id "$secret_id" \
+  --region "$region" \
+  --query SecretString \
+  --output text)
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+pin_hash=$(printf '%s' "$pins" | sha256sum | awk '{print $1}')
+export PINS="$pins"
+image=$(python3 - <<'PY'
+import json, os, sys
+pins = json.loads(os.environ["PINS"])
+image = str(pins.get("homeassistant", "")).strip()
+if not image or any(ch.isspace() for ch in image):
+    print("homeassistant/images homeassistant is missing", file=sys.stderr)
+    sys.exit(1)
+tag = image.rsplit(":", 1)[-1].split("@", 1)[0].lower()
+if tag in {"", "stable", "latest", "beta", "dev", "rc"} or any(
+    part in tag for part in ("beta", "dev", ".rc")
+):
+    print(f"refusing non-stable Home Assistant tag {tag}", file=sys.stderr)
+    sys.exit(1)
+if "home-assistant" not in image:
+    print("homeassistant/images is not the Home Assistant image", file=sys.stderr)
+    sys.exit(1)
+print(image)
+PY
+)
+unset PINS
+if [ -f "$failed" ] && [ "$(cat "$failed")" = "$pin_hash" ]; then
+  echo "Home Assistant image pin failed its health check and will not be retried." >&2
+  exit 1
+fi
+
+replaced_running=0
+if docker inspect homeassistant >/dev/null 2>&1; then
+  state=$(docker inspect --format '{{.State.Running}}' homeassistant)
+  current=$(docker inspect --format '{{.Config.Image}}' homeassistant)
+  if [ "$state" = "true" ] && [ "$current" = "$image" ]; then
+    exit 0
+  fi
+  if [ "$state" = "true" ]; then
+    replaced_running=1
+  fi
+  docker rm -f homeassistant >/dev/null
+fi
+docker pull "$image" >/dev/null
+docker run -d \
+  --name homeassistant \
+  --privileged \
+  --restart unless-stopped \
+  -e TZ=America/Chicago \
+  -v /ha/config:/config \
+  --network host \
+  "$image" >/dev/null
+
+for attempt in $(seq 1 45); do
+  if curl -fsS -o /dev/null http://127.0.0.1:8123/; then
+    rm -f "$failed"
+    echo "Home Assistant is answering on 127.0.0.1:8123"
+    exit 0
+  fi
+  echo "Home Assistant is not ready (attempt ${attempt})" >&2
+  sleep 5
+done
+if [ "$replaced_running" -eq 1 ]; then
+  printf '%s\n' "$pin_hash" > "$failed"
+  echo "Home Assistant image update failed the health check. This pin will not be retried." >&2
+else
+  echo "Home Assistant did not answer yet. The timer will try again." >&2
+fi
+exit 1

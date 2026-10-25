@@ -144,6 +144,32 @@ updates:
           - "patch"
 
   - package-ecosystem: "docker"
+    directory: "/.infrastructure/images/homeassistant"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "infrastructure"
+    commit-message:
+      prefix: "chore(homeassistant)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # beta, dev, and rc tags are not stable. Home Assistant has no LTS.
+      - dependency-name: "ghcr.io/home-assistant/home-assistant"
+        versions:
+          - "*beta*"
+          - "*dev*"
+          - "*rc*"
+
+  - package-ecosystem: "docker"
     directory: "/.infrastructure/images/vaultwarden"
     schedule:
       interval: "weekly"

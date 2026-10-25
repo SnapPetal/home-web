@@ -31,6 +31,7 @@ jobs:
         run: |
           python3 .infrastructure/searxng/tunnel_secret_test.py
           python3 .infrastructure/searxng/render_deployment_test.py
+          python3 .infrastructure/homeassistant/create_tunnel_test.py
       - name: Install and test infrastructure
         working-directory: .infrastructure
         run: |

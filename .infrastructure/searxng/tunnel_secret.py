@@ -31,48 +31,62 @@ def usable_token(token: str) -> bool:
     return TOKEN_RE.fullmatch(token) is not None
 
 
-def _document(raw: str) -> dict:
+def _document(
+    raw: str, *, secret_name: str = "searxng/cloudflare-tunnel"
+) -> dict:
     raw = raw.strip()
     if raw == "" or raw == "None":
         return {}
     try:
         document = json.loads(raw)
     except json.JSONDecodeError as error:
-        raise SystemExit("searxng/cloudflare-tunnel is not JSON") from error
+        raise SystemExit(f"{secret_name} is not JSON") from error
     if not isinstance(document, dict):
-        raise SystemExit("searxng/cloudflare-tunnel is not a JSON object")
+        raise SystemExit(f"{secret_name} is not a JSON object")
     return document
 
 
-def extract_token(raw: str) -> str:
-    document = _document(raw)
+def extract_token(
+    raw: str, *, secret_name: str = "searxng/cloudflare-tunnel"
+) -> str:
+    document = _document(raw, secret_name=secret_name)
     if not document:
         return ""
     token = str(document.get("token", "")).strip()
     if token == "" or token == PLACEHOLDER:
         return ""
     if not usable_token(token):
-        raise SystemExit("searxng/cloudflare-tunnel token is not a tunnel token")
+        raise SystemExit(f"{secret_name} token is not a tunnel token")
     return token
 
 
-def tunnel_id_from_secret(raw: str) -> str:
-    document = _document(raw)
+def tunnel_id_from_secret(
+    raw: str, *, secret_name: str = "searxng/cloudflare-tunnel"
+) -> str:
+    document = _document(raw, secret_name=secret_name)
     tunnel_id = str(document.get("tunnelId", "")).strip()
     if tunnel_id == "" or tunnel_id == PLACEHOLDER:
         return ""
     if UUID_RE.fullmatch(tunnel_id) is None:
-        raise SystemExit("searxng/cloudflare-tunnel tunnelId is not a UUID")
+        raise SystemExit(f"{secret_name} tunnelId is not a UUID")
     return tunnel_id
 
 
-def decide(current_raw: str, tunnel_id: str, token: str, replace: bool) -> str:
+def decide(
+    current_raw: str,
+    tunnel_id: str,
+    token: str,
+    replace: bool,
+    *,
+    secret_name: str = "searxng/cloudflare-tunnel",
+    replace_env: str = "SEARXNG_TUNNEL_REPLACE",
+) -> str:
     """Return 'write' or 'keep'. A live token for a different tunnel is kept."""
     if not usable_token(token):
         raise SystemExit("Refusing to store a token that is not a tunnel token")
     if UUID_RE.fullmatch(tunnel_id) is None:
         raise SystemExit("Tunnel id is not a UUID")
-    document = _document(current_raw)
+    document = _document(current_raw, secret_name=secret_name)
     current_token = str(document.get("token", "")).strip()
     current_id = str(document.get("tunnelId", "")).strip()
     if usable_token(current_token) and not replace:
@@ -80,9 +94,9 @@ def decide(current_raw: str, tunnel_id: str, token: str, replace: bool) -> str:
             return "keep"
         shown = current_id if current_id and current_id != PLACEHOLDER else "unknown"
         raise SystemExit(
-            "searxng/cloudflare-tunnel already has a token for tunnel "
+            f"{secret_name} already has a token for tunnel "
             f"{shown}. The Cloudflare tunnel is {tunnel_id}. "
-            "Set SEARXNG_TUNNEL_REPLACE=yes to store that token."
+            f"Set {replace_env}=yes to store that token."
         )
     return "write"
 

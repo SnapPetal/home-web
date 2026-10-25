@@ -24,6 +24,7 @@ import {
   OrganizationStack,
 } from "../lib/organization-stack";
 import { SsmStack } from "../lib/ssm-stack";
+import { HomeassistantStack } from "../lib/homeassistant-stack";
 import { CONFIG } from "../lib/config";
 
 const app = new cdk.App();
@@ -94,6 +95,12 @@ const mailcowStack = new MailcowStack(app, "mailcow-stack", {
 });
 mailcowStack.addDependency(ssmStack);
 
+const homeassistantStack = new HomeassistantStack(app, "homeassistant-stack", {
+  env,
+  terminationProtection: true,
+});
+homeassistantStack.addDependency(ssmStack);
+
 // Existing Lightsail Postgres. Adopt it with `cdk import`. Do not deploy
 // this stack before that import. See PersonalDatabaseStack.
 new PersonalDatabaseStack(app, PERSONAL_DATABASE_STACK_NAME, {
@@ -131,6 +138,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
         "opencloud-stack",
         "onlyoffice-stack",
         "mailcow-stack",
+        "homeassistant-stack",
       ].map(
         (stack) =>
           `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${stack}/*`,
@@ -285,6 +293,19 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
       resources: [
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.searxng.tunnelSecretName}-*`,
+      ],
+    }),
+    // The host timer reads the token with the instance user. This role
+    // writes it from create_tunnel.py. It cannot read the bot token.
+    new iam.PolicyStatement({
+      sid: "WriteHomeassistantTunnelToken",
+      actions: [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:PutSecretValue",
+      ],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.homeassistant.tunnelSecretName}-*`,
       ],
     }),
     // Lightsail's IAM model does not reliably support resource-level ARNs
