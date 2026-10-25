@@ -134,7 +134,10 @@ else
 fi
 
 if [ "$use_snap" -eq 1 ]; then
-  tracking=$(snap info amazon-ssm-agent | awk '/^tracking:/ {print $2; exit}')
+  # awk's exit closes the pipe. snap then dies with SIGPIPE, and pipefail
+  # aborts the script before registration. Read the whole report first.
+  info=$(snap info amazon-ssm-agent)
+  tracking=$(awk '/^tracking:/ {print $2; exit}' <<<"$info")
   case "$tracking" in
     *candidate*|*edge*|*beta*)
       snap switch --channel=stable amazon-ssm-agent
@@ -202,7 +205,10 @@ sys.stdout.write(text)
     code=""
     ident=""
     rm -f "${run_dir}/code" "${run_dir}/id"
-    mi=$(printf '%s\n' "$reg_out" | sed -n 's/.*Managed instance-id: \(mi-[0-9A-Fa-f][0-9A-Fa-f]*\).*/\1/p' | head -n 1)
+    # head closes the pipe after one line. A second match makes sed die with
+    # SIGPIPE, and pipefail aborts after a successful registration.
+    mi_lines=$(printf '%s\n' "$reg_out" | sed -n 's/.*Managed instance-id: \(mi-[0-9A-Fa-f][0-9A-Fa-f]*\).*/\1/p')
+    mi=$(awk 'NR==1 {print; exit}' <<<"$mi_lines")
     if [ -z "$mi" ] && [ -f "$reg_file" ]; then
       mi=$(read_mi "$reg_file")
     fi
