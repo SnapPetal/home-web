@@ -4,9 +4,12 @@
 # /ha/config is kept across image changes. A failed health check is not
 # retried until the image pin changes.
 #
-# homeassistant-http-proxy.py writes configuration.yaml and the stable
-# .storage/http slot. Home Assistant 2026.10 ignores the YAML http block
-# after one boot, and an unconfirmed import reverts after five minutes.
+# homeassistant-http-proxy.py removes a top-level http block from
+# configuration.yaml and writes trusted proxies into the stable
+# .storage/http slot. Home Assistant 2026.10 ignores that YAML block,
+# and 2027.2.0 will stop loading it. The first-boot seed must not contain
+# one. proxy_stamp is a new path so a host that already restarted for the
+# proxy list still restarts once after this cleanup.
 set -euo pipefail
 secret_id=homeassistant/images
 region=us-east-1
@@ -16,7 +19,7 @@ config_dir=/ha/config
 config_file=${config_dir}/configuration.yaml
 proxy_py=/usr/local/sbin/homeassistant-http-proxy.py
 failed=/var/lib/homeassistant-image-failed
-proxy_stamp=/var/lib/homeassistant-http-proxy.restarted
+proxy_stamp=/var/lib/homeassistant-http-yaml-cleared
 if [ ! -s "$key_id_file" ] || [ ! -s "$secret_file" ]; then
   echo "Home Assistant reader credentials are not on disk yet"
   exit 0
@@ -119,7 +122,7 @@ if docker inspect homeassistant >/dev/null 2>&1; then
   current=$(docker inspect --format '{{.Config.Image}}' homeassistant)
   if [ "$state" = "true" ] && [ "$current" = "$image" ]; then
     if [ "$proxy_status" = "changed" ] || { [ ! -f "$proxy_stamp" ] && [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 -H 'X-Forwarded-For: 203.0.113.8' -H 'X-Forwarded-Proto: https' http://127.0.0.1:8123/ || true)" = "400" ]; }; then
-      echo "Restarting Home Assistant once so the proxy config is loaded"
+      echo "Restarting Home Assistant once so the YAML http block stays removed"
       restart_for_proxy
     fi
     exit 0

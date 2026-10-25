@@ -59,20 +59,31 @@ class IngressTest(unittest.TestCase):
 
 
 class ProxyConfigTest(unittest.TestCase):
-    def test_seed_trusts_loopback_and_the_docker_bridge(self) -> None:
+    def test_seed_has_no_http_block_and_storage_trusts_the_proxy(self) -> None:
         text = (ROOT / "homeassistant" / "configuration.yaml").read_text(
             encoding="utf-8"
         )
+        proxy = (ROOT / "homeassistant" / "http_proxy.py").read_text(encoding="utf-8")
         self.assertIn("default_config:", text)
-        self.assertIn("use_x_forwarded_for: true", text)
-        self.assertIn("trusted_proxies:", text)
-        self.assertIn("127.0.0.1", text)
-        self.assertIn("::1", text)
-        self.assertIn("::ffff:127.0.0.1", text)
-        self.assertIn("172.17.0.0/16", text)
-        self.assertIn("server_host:", text)
+        self.assertFalse(
+            any(
+                line.strip() == "http:" or line.strip().startswith("http:#")
+                for line in text.splitlines()
+            )
+        )
+        self.assertNotIn("use_x_forwarded_for", text)
+        self.assertNotIn("trusted_proxies", text)
         for name in ("honeywell", "ring", "schlage"):
             self.assertIn(name, text.lower())
+        self.assertIn("use_x_forwarded_for", proxy)
+        self.assertIn("trusted_proxies", proxy)
+        self.assertIn("127.0.0.1", proxy)
+        self.assertIn("::1", proxy)
+        self.assertIn("::ffff:127.0.0.1", proxy)
+        self.assertIn("172.17.0.0/16", proxy)
+        self.assertIn("server_host", proxy)
+        self.assertIn("yaml_migration_done", proxy)
+        self.assertNotIn("HTTP_BLOCK", proxy)
 
 
 if __name__ == "__main__":

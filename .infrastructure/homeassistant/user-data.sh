@@ -4,9 +4,10 @@
 # Installs Docker and cloudflared, seeds /ha/config on first apply, and
 # starts timers. The container listens on localhost. cloudflared stays
 # stopped until homeassistant/cloudflare-tunnel holds a real token.
-# homeassistant-http-proxy.py writes the reverse-proxy http settings.
-# A later edit to this file does not re-run. The host that is already
-# up needs ensure-http-proxy.sh once over Lightsail browser SSH.
+# homeassistant-http-proxy.py removes a YAML http block and writes the
+# reverse-proxy settings into .storage/http. A later edit to this file
+# does not re-run. The host that is already up needs
+# ensure-http-proxy.sh once over Lightsail browser SSH.
 #
 # The reader access key is appended by the CDK stack. It is not in git.
 # This script runs only on the first boot. Later edits here do not re-run
