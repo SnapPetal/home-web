@@ -8,6 +8,8 @@
 # stores that variable in plaintext in the deployment configuration.
 #
 # Invoked from .github/workflows/deploy.yml after `cdk deploy`.
+# search.thonbecker.biz is published by the personal-web Cloudflare Tunnel.
+# This script keeps the default public URL, which is the tunnel origin.
 set -euo pipefail
 
 STACK_NAME="${SEARXNG_STACK_NAME:-searxng-stack}"
@@ -219,7 +221,8 @@ hostname=${SERVICE_URL#https://}
 hostname=${hostname#http://}
 hostname=${hostname%/}
 echo "Container service URL: ${SERVICE_URL}"
-echo "Cloudflare CNAME target (hostname only): ${hostname}"
+echo "Tunnel origin hostname for search.thonbecker.biz: ${hostname}"
+echo "Point search.thonbecker.biz at the personal-web tunnel, not at this hostname."
 
 cert_json=$(mktemp)
 aws lightsail get-certificates \
@@ -315,4 +318,5 @@ aws lightsail update-container-service \
   --cli-input-json "file://${attach_json}" >/dev/null
 rm -f "$attach_json"
 wait_for_service active
-echo "Attached ${DOMAIN_NAME}. Point the proxied Cloudflare CNAME at ${hostname}."
+echo "Attached ${DOMAIN_NAME}. Leave the DNS name on the personal-web tunnel."
+echo "This attachment is the rollback path. The tunnel origin stays ${hostname}."

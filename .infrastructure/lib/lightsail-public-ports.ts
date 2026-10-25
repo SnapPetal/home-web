@@ -54,6 +54,14 @@ export function cloudflareProxiedInstancePorts(): lightsail.CfnInstance.PortProp
 }
 
 /**
+ * Browser SSH only. personal-web uses this once cloudflared is serving.
+ * The tunnel dials out, so 80 and 443 are not public ports.
+ */
+export function browserSshOnlyInstancePorts(): lightsail.CfnInstance.PortProperty[] {
+  return [browserSshPort()];
+}
+
+/**
  * Inbound SMTP, submission, IMAPS, and the web UI / Let's Encrypt HTTP-01 check.
  * POP3 (110/995), cleartext IMAP (143), and ManageSieve (4190) stay closed.
  * See mailcow/README.md. SSH is the shared browser-console rule.

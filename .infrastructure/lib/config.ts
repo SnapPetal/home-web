@@ -55,7 +55,9 @@ export const CONFIG = {
   monitoredInstanceNames: ["nextcloud", "vaultwarden", "personal-web"],
 
   /**
-   * SearXNG on a Lightsail container service.
+   * SearXNG on a Lightsail container service. There is no SearXNG instance.
+   * `search.thonbecker.biz` is a public hostname on the personal-web tunnel.
+   * The tunnel origin is this service's default URL.
    * Names are shared by the stack outputs and `.infrastructure/searxng/deploy.sh`.
    */
   searxng: {
@@ -258,6 +260,20 @@ export const CONFIG = {
     bundleId: "small_3_0",
     availabilityZone: "us-east-1a",
     runtimeSecretName: "personal-web/runtime",
+    /**
+     * Remotely managed tunnel token. `install-cloudflared.sh` hardcodes this
+     * name and the region. Do not change the generate template once the
+     * token is filled. That replaces the live JSON.
+     */
+    tunnelSecretName: "personal-web/cloudflare-tunnel",
+    /**
+     * `serving` stays `no` until app, booking, and search answer through the
+     * tunnel. The deploy workflow reads this secret and nothing else in it.
+     * The tunnel token is not in this secret. The name is not a prefix of
+     * `tunnelSecretName`, so the instance reader's `cloudflare-tunnel-*`
+     * grant does not cover it. `.github/workflows/deploy.yml` hardcodes it.
+     */
+    tunnelServingSecretName: "personal-web/tunnel-serving",
     readerUserName: "personal-web-instance",
     webBucketName: "personal-site-thonbecker",
     releaseBucketName: "personal-site-releases-thonbecker",

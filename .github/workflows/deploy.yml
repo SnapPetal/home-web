@@ -274,11 +274,113 @@ jobs:
             echo "onlyoffice-stack is not present."
           fi
 
+          # personal-web-ip stays until personal-web/tunnel-serving
+          # says serving=yes. That field is set by hand after app, booking,
+          # and search answer through the tunnel. This secret has no token.
+          # The first deploy creates it with serving=no, so a missing secret
+          # keeps the address and ports 80/443. DeletionPolicy on the live
+          # StaticIp is Retain, and the stack policy denies Update:Delete.
+          # Same two-step as nextcloud-ip: drop the deny, set DeletionPolicy
+          # to Delete while StaticIp is still in the template, then the
+          # deploy below omits it and closes public 80/443.
+          tunnel_serving=no
+          tunnel_raw=""
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            set +e
+            tunnel_raw=$(aws secretsmanager get-secret-value \
+              --secret-id personal-web/tunnel-serving \
+              --query SecretString \
+              --output text 2>&1)
+            tunnel_rc=$?
+            set -e
+            if [ "$tunnel_rc" -eq 0 ]; then
+              break
+            fi
+            if echo "$tunnel_raw" | grep -q "ResourceNotFoundException"; then
+              echo "personal-web/tunnel-serving does not exist yet. Keeping personal-web-ip."
+              tunnel_raw=""
+              break
+            fi
+            echo "Attempt ${attempt}: cannot read personal-web/tunnel-serving yet."
+            echo "$tunnel_raw"
+            if [ "$attempt" -eq 10 ]; then
+              echo "Refusing to deploy without a tunnel serving check."
+              exit 1
+            fi
+            sleep 15
+          done
+          if [ -n "$tunnel_raw" ]; then
+            tunnel_serving=$(printf '%s' "$tunnel_raw" | python3 personal-site/read-tunnel-serving.py)
+            unset tunnel_raw
+          fi
+          if [ "$tunnel_serving" != "yes" ]; then
+            tunnel_serving=no
+          fi
+          echo "personal-web tunnel serving=${tunnel_serving}"
+          echo "PERSONAL_WEB_TUNNEL_SERVING=${tunnel_serving}" >> "$GITHUB_ENV"
+
+          if [ "$tunnel_serving" = "yes" ]; then
+            personal_web_ip_status=""
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              set +e
+              personal_web_ip_status=$(aws cloudformation describe-stack-resource \
+                --stack-name personal-site-stack \
+                --logical-resource-id StaticIp \
+                --query "StackResourceDetail.ResourceStatus" \
+                --output text 2>&1)
+              personal_web_ip_rc=$?
+              set -e
+              if [ "$personal_web_ip_rc" -eq 0 ]; then
+                break
+              fi
+              if echo "$personal_web_ip_status" | grep -q "StaticIp does not exist"; then
+                personal_web_ip_status="ABSENT"
+                break
+              fi
+              echo "Attempt ${attempt}: cannot read personal-site StaticIp yet."
+              echo "$personal_web_ip_status"
+              if [ "$attempt" -eq 10 ]; then
+                exit 1
+              fi
+              sleep 15
+            done
+            # The live policy denies Update:Delete on StaticIp. Drop that
+            # deny before the template changes the deletion policy or removes
+            # the address. Instance replace and delete stay denied.
+            personal_web_instance_only='{"Statement":[
+              {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+              {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+            aws cloudformation set-stack-policy \
+              --stack-name personal-site-stack \
+              --stack-policy-body "$personal_web_instance_only"
+            case "$personal_web_ip_status" in
+              ABSENT|DELETE_COMPLETE)
+                echo "personal-web StaticIp is already gone (${personal_web_ip_status})."
+                ;;
+              CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE)
+                echo "personal-web StaticIp is ${personal_web_ip_status}. Will set DeletionPolicy to Delete before removing it."
+                pnpm cdk deploy personal-site-stack --exclusively --require-approval never \
+                  -c preparePersonalWebStaticIpRelease=true
+                ;;
+              *)
+                echo "Refusing to continue while personal-web StaticIp is ${personal_web_ip_status}."
+                exit 1
+                ;;
+            esac
+          fi
+
           # personal-database-stack is imported. After this deploy, the
           # database protection step denies replace and delete of logical
           # ID Database. onlyoffice-stack depends on nextcloud-stack, so
           # nextcloud-ip is released before onlyoffice-ip is allocated.
+          # personalWebTunnelServing omits personal-web-ip and closes public
+          # 80/443. Without it, the template keeps both.
+          deploy_context=()
+          if [ "$tunnel_serving" = "yes" ]; then
+            deploy_context+=(-c personalWebTunnelServing=true)
+          fi
           pnpm cdk deploy --require-approval never \
+            "${deploy_context[@]}" \
             cdn-page-stack \
             iam-stack \
             nextcloud-monitoring-stack \
@@ -299,8 +401,9 @@ jobs:
       # Stack policies are not a CDK setting. Deny replacing or deleting the
       # Lightsail instance. Stacks that still have a static IP also deny
       # replacing or deleting that IP. nextcloud-stack does not have one.
-      # In-place updates still apply. To replace an instance on purpose, see
-      # docs/stack-policies.md.
+      # personal-site-stack drops the static IP deny after the tunnel is
+      # serving and personal-web-ip has been released. In-place updates still
+      # apply. To replace an instance on purpose, see docs/stack-policies.md.
       - name: Protect Lightsail instances from replacement
         run: |
           instance_and_ip='{"Statement":[
@@ -311,9 +414,16 @@ jobs:
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
           aws cloudformation set-stack-policy --stack-name nextcloud-stack --stack-policy-body "$instance_only"
-          for stack in personal-site-stack vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
-            aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$instance_and_ip"
-          done
+          if [ "${PERSONAL_WEB_TUNNEL_SERVING:-no}" = "yes" ]; then
+            aws cloudformation set-stack-policy --stack-name personal-site-stack --stack-policy-body "$instance_only"
+            for stack in vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
+              aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$instance_and_ip"
+            done
+          else
+            for stack in personal-site-stack vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
+              aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$instance_and_ip"
+            done
+          fi
       # Same deny for the imported Lightsail database. In-place updates still
       # apply. To replace it on purpose, see docs/stack-policies.md.
       - name: Protect the Lightsail database from replacement

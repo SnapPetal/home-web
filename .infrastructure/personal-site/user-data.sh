@@ -46,6 +46,9 @@ install -d -m 700 /etc/personal-web /etc/ssl/personal-web
     2a06:98c0::/29 2c0f:f248::/32; do
     echo "set_real_ip_from ${cidr};"
   done
+  # cloudflared connects from this host. Trust CF-Connecting-IP on loopback.
+  echo 'set_real_ip_from 127.0.0.1;'
+  echo 'set_real_ip_from ::1;'
 } >/etc/nginx/conf.d/cloudflare-real-ip.conf
 
 cat >/etc/nginx/conf.d/personal-web-upgrade.conf <<'EOF'
@@ -287,6 +290,11 @@ WantedBy=timers.target
 EOF
 systemctl daemon-reload
 systemctl enable personal-web-apply.timer
+# The reader keys are written after this script, so the first apply finds
+# no credentials and exits. The launch wrapper starts the timer again.
+bash -s <<'CLOUDFLARED_EOF'
+__CLOUDFLARED_SCRIPT__
+CLOUDFLARED_EOF
 # Security pocket only. Lists 03:15, upgrade 03:20, reboot 03:40 America/Chicago
 # if /var/run/reboot-required exists. Does not reboot during first boot.
 bash -s -- 03:40 03:20 03:15 <<'OS_UPDATES_EOF'
