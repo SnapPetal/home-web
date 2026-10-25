@@ -25,6 +25,8 @@ After the stack is deployed, create the bot's user or role in the new account. T
 
 The role `homeweb-ssm-hybrid` trusts `ssm.amazonaws.com` and has `AmazonSSMManagedInstanceCore`. Activation codes are written by `.infrastructure/ssm/create-activations.sh` into the retained secrets `ssm/activation/<instance>`. They are not in git and they are not stack outputs. The registration script itself is in the retained secret `ssm/register-script` (the repo file, not a code) because inlining it exceeds Lightsail's 16 KB user-data cap on `mailcow`. A new instance copies that secret and registers from user data. User data does not re-run on a host that is already up, and changing it does not replace the instance. The one-time paste for each existing host is in `.infrastructure/ssm/README.md`. On `mailcow` that script does not change the firewall or the mail ports.
 
+The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens Sunday at 04:15 America/Chicago, after the nightly security reboot slot, and patches one tagged host at a time (`homeassistant`, `onlyoffice`, `vaultwarden`, `opencloud`, `personal-web`, `mailcow`). The command installs 24.04 security updates only and reboots only when `/var/run/reboot-required` exists. It does not move a host to 26.04. That move is a per-server rebuild, written up in `docs/ubuntu-26.04-migration.md`. Command output is stored in `homeweb-ssm-patch-logs-thonbecker` for 14 days. Deploying the stack does not run the patch.
+
 ## Operations Alerts
 
 The `nextcloud-monitoring-stack` owns the shared SNS alert topic. Its display name is `Operations Alerts`, and it has a confirmed email subscription to `thon.becker@gmail.com`.
