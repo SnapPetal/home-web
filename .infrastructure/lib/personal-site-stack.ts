@@ -18,6 +18,7 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { CONFIG } from "./config";
 import {
+  browserSshOnlyInstancePorts,
   cloudflareProxiedInstancePorts,
   enforceInstancePublicPorts,
 } from "./lightsail-public-ports";
@@ -42,13 +43,26 @@ interface PersonalSiteStackProps extends StackProps {
  * The database stays `dbmaster` on the existing Lightsail Postgres
  * `personal-database`. Public mode stays off. TLS for app and booking is a
  * Cloudflare Origin CA certificate. The apex and www names use ACM on
- * CloudFront. Cloudflare proxies every hostname in Full (strict).
+ * CloudFront. Those two names stay on CloudFront. `e.thonbecker.biz` is not
+ * in this stack.
+ *
+ * app and booking are published by a remotely managed Cloudflare Tunnel.
+ * cloudflared runs on this instance and dials out. The token is
+ * `personal-web/cloudflare-tunnel`. `personal-web/tunnel-serving`
+ * stays `no` until those names, and `search.thonbecker.biz`, answer through
+ * the tunnel. Pass `-c personalWebTunnelServing=true` only after that.
+ * That context drops the static IP and leaves SSH as the only public port.
+ * `-c preparePersonalWebStaticIpRelease=true` keeps the IP and sets its
+ * deletion policy to Delete so the following update can release it.
+ * The deploy workflow passes those contexts. Do not pass both at once.
  *
  * User data runs only on first boot. A timer reads `personal-web/runtime`
  * and starts the jar once `cutoverReady` is `yes`. The timer keeps the
  * previous jar on disk. It does not roll back automatically.
  * Lightsail caps user data at 16 KB, so the bash script is gzip-encoded.
  * A later user-data change does not re-run and does not replace the instance.
+ * The running host needs `.infrastructure/personal-site/install-cloudflared.sh`
+ * once.
  */
 export class PersonalSiteStack extends Stack {
   public readonly distribution: cloudfront.Distribution;
@@ -150,6 +164,16 @@ export class PersonalSiteStack extends Stack {
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
     });
 
+    const prepareStaticIpRelease =
+      this.node.tryGetContext("preparePersonalWebStaticIpRelease") === "true";
+    const tunnelServing =
+      this.node.tryGetContext("personalWebTunnelServing") === "true";
+    if (prepareStaticIpRelease && tunnelServing) {
+      throw new Error(
+        "personal-site-stack accepts only one of preparePersonalWebStaticIpRelease and personalWebTunnelServing",
+      );
+    }
+
     const reader = new iam.User(this, "InstanceReader", {
       userName: CONFIG.personalSite.readerUserName,
     });
@@ -164,6 +188,15 @@ export class PersonalSiteStack extends Stack {
     );
     reader.addToPolicy(
       new iam.PolicyStatement({
+        sid: "ReadPersonalWebTunnel",
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: [
+          `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.tunnelSecretName}-*`,
+        ],
+      }),
+    );
+    reader.addToPolicy(
+      new iam.PolicyStatement({
         sid: "ReadPersonalWebRelease",
         actions: ["s3:GetObject", "s3:ListBucket"],
         resources: [releaseBucket.bucketArn, `${releaseBucket.bucketArn}/*`],
@@ -171,7 +204,8 @@ export class PersonalSiteStack extends Stack {
     );
     reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
-    // The instance reader only fetches personal-web/runtime and the jar.
+    // The instance reader fetches personal-web/runtime, the tunnel token,
+    // and the jar. It does not read the serving flag.
     // Spring Boot calls Secrets Manager with the services user's key.
     const calendarTokenRead = new iam.Policy(
       this,
@@ -240,6 +274,62 @@ export class PersonalSiteStack extends Stack {
       },
     );
 
+    // Applied only when the secret is created. Fill `token` from the
+    // Cloudflare tunnel wizard. Do not change this template after that:
+    // a new secret version would replace the live token.
+    const tunnelSecret = new secretsmanager.Secret(this, "CloudflareTunnel", {
+      secretName: CONFIG.personalSite.tunnelSecretName,
+      description:
+        "Remotely managed Cloudflare Tunnel token for personal-web. Read by cloudflared on the instance. Not stored in git.",
+      generateSecretString: {
+        secretStringTemplate: JSON.stringify({
+          token: "REPLACE_ME",
+          tunnelId: "REPLACE_ME",
+        }),
+        generateStringKey: "generatedUnused",
+        excludePunctuation: true,
+        passwordLength: 32,
+      },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // The deploy role reads this and does not read the tunnel token.
+    // `serving` stays "no" until the tunnel hostnames answer. The workflow
+    // then releases personal-web-ip and closes public 80/443.
+    const tunnelServingSecret = new secretsmanager.Secret(
+      this,
+      "CloudflareTunnelServing",
+      {
+        secretName: CONFIG.personalSite.tunnelServingSecretName,
+        description:
+          "Set serving to yes only after app, booking, and search answer through the personal-web tunnel. The deploy workflow reads this before it releases personal-web-ip.",
+        generateSecretString: {
+          secretStringTemplate: JSON.stringify({
+            serving: "no",
+          }),
+          generateStringKey: "generatedUnused",
+          excludePunctuation: true,
+          passwordLength: 32,
+        },
+        removalPolicy: RemovalPolicy.RETAIN,
+      },
+    );
+
+    const cloudflaredInstall = fs
+      .readFileSync(
+        path.join(__dirname, "../personal-site/install-cloudflared.sh"),
+        "utf8",
+      )
+      .replace(/\s+$/, "");
+    if (
+      !cloudflaredInstall.includes(CONFIG.personalSite.tunnelSecretName) ||
+      !cloudflaredInstall.includes(CONFIG.region)
+    ) {
+      throw new Error(
+        "install-cloudflared.sh must reference the tunnel secret name and the stack region",
+      );
+    }
+
     const launchScript = [
       ["__APP_DOMAIN__", CONFIG.personalSite.appDomainName],
       ["__BOOKING_DOMAIN__", CONFIG.personalSite.bookingDomainName],
@@ -260,6 +350,7 @@ export class PersonalSiteStack extends Stack {
           )
           .replace(/\s+$/, ""),
       ],
+      ["__CLOUDFLARED_SCRIPT__", cloudflaredInstall],
     ].reduce(
       (script, [token, value]) => script.split(token).join(value),
       fs.readFileSync(
@@ -283,6 +374,8 @@ export class PersonalSiteStack extends Stack {
         "chmod 600 /etc/personal-web/reader-access-key-id /etc/personal-web/reader-secret-access-key\n",
         "systemctl start personal-web-apply.service || true\n",
         "systemctl start personal-web-apply.timer\n",
+        "systemctl start personal-web-cloudflared-apply.service || true\n",
+        "systemctl start personal-web-cloudflared-apply.timer\n",
         "PERSONAL_LAUNCH_EOF\n",
         "chmod 700 /root/personal-web-launch.sh\n",
         "bash /root/personal-web-launch.sh\n",
@@ -293,7 +386,9 @@ export class PersonalSiteStack extends Stack {
       ].join(""),
     );
 
-    const ports = cloudflareProxiedInstancePorts();
+    const ports = tunnelServing
+      ? browserSshOnlyInstancePorts()
+      : cloudflareProxiedInstancePorts();
 
     // small_3_0 is 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month.
     const instance = new lightsail.CfnInstance(this, "Instance", {
@@ -322,6 +417,8 @@ export class PersonalSiteStack extends Stack {
             "chmod 600 /etc/personal-web/reader-access-key-id /etc/personal-web/reader-secret-access-key",
             "systemctl start personal-web-apply.service || true",
             "systemctl start personal-web-apply.timer",
+            "systemctl start personal-web-cloudflared-apply.service || true",
+            "systemctl start personal-web-cloudflared-apply.timer",
             "",
           ].join("\n"),
           {
@@ -341,23 +438,51 @@ export class PersonalSiteStack extends Stack {
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
     enforceInstancePublicPorts(instance, ports);
     instance.node.addDependency(runtimeSecret);
+    instance.node.addDependency(tunnelSecret);
+    instance.node.addDependency(tunnelServingSecret);
 
-    const staticIp = new lightsail.CfnStaticIp(this, "StaticIp", {
-      staticIpName: CONFIG.personalSite.staticIpName,
-      attachedTo: instance.ref,
-    });
-    staticIp.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    // The deployed StaticIp has DeletionPolicy Retain, and the stack policy
+    // denies Update:Delete on logical ID StaticIp. CloudFormation uses the
+    // previous template's deletion policy when the resource leaves the
+    // template, so dropping it in one update would keep personal-web-ip.
+    // The workflow drops that deny and deploys once with
+    // preparePersonalWebStaticIpRelease, which keeps logical ID StaticIp and
+    // sets DeletionPolicy to Delete. The next deploy passes
+    // personalWebTunnelServing and omits the resource. That update releases
+    // the address and closes public 80/443. The name and attachment have to
+    // match the live resource. The workflow does this only when
+    // personal-web/tunnel-serving says serving=yes.
+    let staticIp: lightsail.CfnStaticIp | undefined;
+    if (!tunnelServing) {
+      staticIp = new lightsail.CfnStaticIp(this, "StaticIp", {
+        staticIpName: CONFIG.personalSite.staticIpName,
+        attachedTo: instance.ref,
+      });
+      staticIp.applyRemovalPolicy(
+        prepareStaticIpRelease ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
+      );
+    }
 
     new CfnOutput(this, "InstanceName", {
       value: CONFIG.personalSite.instanceName,
     });
-    new CfnOutput(this, "StaticIpAddress", {
-      value: staticIp.attrIpAddress,
-      description:
-        "Cloudflare proxied A record target for app.thonbecker.biz and booking.thonbecker.biz.",
+    if (staticIp) {
+      new CfnOutput(this, "StaticIpAddress", {
+        value: staticIp.attrIpAddress,
+        description:
+          "Still attached. app and booking move to the tunnel CNAME before this address is released.",
+      });
+      new CfnOutput(this, "StaticIpName", {
+        value: CONFIG.personalSite.staticIpName,
+      });
+    }
+    new CfnOutput(this, "TunnelSecretName", {
+      value: tunnelSecret.secretName,
     });
-    new CfnOutput(this, "StaticIpName", {
-      value: CONFIG.personalSite.staticIpName,
+    new CfnOutput(this, "TunnelServingSecretName", {
+      value: tunnelServingSecret.secretName,
+      description:
+        "Set serving to yes after the tunnel hostnames answer. The next deploy then releases personal-web-ip.",
     });
     new CfnOutput(this, "AppDomainName", {
       value: CONFIG.personalSite.appDomainName,

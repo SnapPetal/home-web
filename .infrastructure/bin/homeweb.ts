@@ -217,6 +217,21 @@ new GithubOidcStack(app, "github-oidc-stack", {
         `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/nextcloud-stack/*`,
       ],
     }),
+    // Same check for personal-web-ip. The serving secret has no tunnel token.
+    new iam.PolicyStatement({
+      sid: "ReadPersonalSiteStackResources",
+      actions: ["cloudformation:DescribeStackResource"],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/personal-site-stack/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "ReadPersonalWebTunnelServing",
+      actions: ["secretsmanager:GetSecretValue"],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.tunnelServingSecretName}-*`,
+      ],
+    }),
     new iam.PolicyStatement({
       sid: "EcrAuthForSearxng",
       actions: ["ecr:GetAuthorizationToken"],
@@ -319,7 +334,10 @@ new GithubOidcStack(app, "github-oidc-stack", {
     }),
     new iam.PolicyStatement({
       sid: "PublishMailcowMcpImageSecret",
-      actions: ["secretsmanager:DescribeSecret", "secretsmanager:PutSecretValue"],
+      actions: [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:PutSecretValue",
+      ],
       resources: [
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.mailcow.mcpImageSecretName}-*`,
       ],

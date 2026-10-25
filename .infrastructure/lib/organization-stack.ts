@@ -639,6 +639,20 @@ function operatorPolicyGroups(
       ["sts:AssumeRole", "sts:TagSession"],
       [`arn:${partition}:iam::${account}:role/cdk-${CDK_QUALIFIER}-*`],
     ),
+    // server-bot-operator-data is at the 6,144 character managed-policy
+    // limit, so this grant lives here. These two secrets only.
+    allow(
+      "ManagePersonalWebTunnelSecrets",
+      [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:PutSecretValue",
+      ],
+      [
+        secretArn(CONFIG.personalSite.tunnelSecretName),
+        secretArn(CONFIG.personalSite.tunnelServingSecretName),
+      ],
+    ),
     allow(
       "PassCdkCloudFormationRole",
       ["iam:PassRole"],

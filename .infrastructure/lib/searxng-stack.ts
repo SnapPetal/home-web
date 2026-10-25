@@ -87,7 +87,7 @@ export class SearxngStack extends Stack {
     new CfnOutput(this, "ServiceUrl", {
       value: service.attrUrl,
       description:
-        "Default Lightsail URL. Use its hostname as the Cloudflare CNAME target.",
+        "Default Lightsail URL. The personal-web tunnel uses this hostname as the origin for search.thonbecker.biz.",
     });
     new CfnOutput(this, "RepositoryUri", {
       value: repository.repositoryUri,
