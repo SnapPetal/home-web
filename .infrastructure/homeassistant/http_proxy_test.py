@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -163,6 +166,64 @@ class EnsureTest(unittest.TestCase):
             self.assertIn("default_config:", yaml_text)
             self.assertIn("use_x_forwarded_for: true", yaml_text)
             self.assertEqual(http_proxy.ensure(tmp), "unchanged")
+
+
+class MainTest(unittest.TestCase):
+    def test_main_takes_the_config_dir_from_sliced_argv(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = http_proxy.main([tmp])
+            self.assertEqual(code, 0)
+            self.assertEqual(output.getvalue(), "changed\n")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = http_proxy.main([tmp])
+            self.assertEqual(code, 0)
+            self.assertEqual(output.getvalue(), "unchanged\n")
+
+    def test_main_rejects_the_program_name_plus_path(self) -> None:
+        for argv in (
+            [],
+            ["homeassistant-http-proxy.py", "/ha/config"],
+        ):
+            with self.assertRaises(SystemExit) as caught:
+                http_proxy.main(argv)
+            self.assertIn(
+                "usage: homeassistant-http-proxy.py /ha/config",
+                str(caught.exception),
+            )
+
+    def test_script_invocation_passes_sliced_argv(self) -> None:
+        script = ROOT / "homeassistant" / "http_proxy.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run(
+                [sys.executable, str(script), tmp],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout, "changed\n")
+        self.assertNotIn("usage:", done.stderr)
+
+    def test_embedded_copies_match_the_sliced_argv_source(self) -> None:
+        source = (ROOT / "homeassistant" / "http_proxy.py").read_text(
+            encoding="utf-8"
+        )
+        paste = (ROOT / "homeassistant" / "ensure-http-proxy.sh").read_text(
+            encoding="utf-8"
+        )
+        user_data = (ROOT / "homeassistant" / "user-data.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("if len(argv) != 1:", source)
+        self.assertIn("ensure(argv[0])", source)
+        self.assertIn("main(sys.argv[1:])", source)
+        self.assertNotIn("len(argv) != 2", source)
+        self.assertNotIn("len(argv) != 2", paste)
+        self.assertIn(source.rstrip(), paste)
+        self.assertIn("__HTTP_PROXY_PY__", user_data)
 
 
 if __name__ == "__main__":
