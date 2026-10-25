@@ -59,14 +59,17 @@ class IngressTest(unittest.TestCase):
 
 
 class ProxyConfigTest(unittest.TestCase):
-    def test_seed_trusts_localhost_only(self) -> None:
+    def test_seed_trusts_loopback_and_the_docker_bridge(self) -> None:
         text = (ROOT / "homeassistant" / "configuration.yaml").read_text(
             encoding="utf-8"
         )
+        self.assertIn("default_config:", text)
         self.assertIn("use_x_forwarded_for: true", text)
         self.assertIn("trusted_proxies:", text)
         self.assertIn("127.0.0.1", text)
         self.assertIn("::1", text)
+        self.assertIn("::ffff:127.0.0.1", text)
+        self.assertIn("172.17.0.0/16", text)
         self.assertIn("server_host:", text)
         for name in ("honeywell", "ring", "schlage"):
             self.assertIn(name, text.lower())

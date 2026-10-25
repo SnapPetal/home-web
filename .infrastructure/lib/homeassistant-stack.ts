@@ -39,8 +39,12 @@ import {
  *
  * User data runs only on first boot. A later user-data change does not
  * re-run and does not replace the instance. The image pin is
- * `homeassistant/images`. The apply timer reads it. Lightsail caps user
- * data at 16 KB, so the bash script is gzip-encoded.
+ * `homeassistant/images`. The apply timer reads it. The same timer runs
+ * `homeassistant-http-proxy.py`, which writes the reverse-proxy http
+ * settings into configuration.yaml and the stable `.storage/http` slot.
+ * The host that is already running does not pick that up from user data.
+ * Paste `.infrastructure/homeassistant/ensure-http-proxy.sh` once.
+ * Lightsail caps user data at 16 KB, so the bash script is gzip-encoded.
  */
 export class HomeassistantStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -135,11 +139,47 @@ export class HomeassistantStack extends Stack {
     if (
       !haConfig.includes("use_x_forwarded_for: true") ||
       !haConfig.includes("trusted_proxies:") ||
+      !haConfig.includes("default_config:") ||
       !haConfig.includes("127.0.0.1") ||
-      !haConfig.includes("::1")
+      !haConfig.includes("::1") ||
+      !haConfig.includes("::ffff:127.0.0.1") ||
+      !haConfig.includes("172.17.0.0/16")
     ) {
       throw new Error(
-        "homeassistant configuration.yaml must trust cloudflared on localhost",
+        "homeassistant configuration.yaml must trust cloudflared on localhost and the Docker bridge",
+      );
+    }
+    const httpProxy = fs
+      .readFileSync(
+        path.join(__dirname, "../homeassistant/http_proxy.py"),
+        "utf8",
+      )
+      .replace(/\s+$/, "");
+    if (
+      !httpProxy.includes("use_x_forwarded_for") ||
+      !httpProxy.includes("172.17.0.0/16") ||
+      !httpProxy.includes("::ffff:127.0.0.1") ||
+      !httpProxy.includes("yaml_migration_done") ||
+      !httpProxy.includes("127.0.0.1") ||
+      !httpProxy.includes("::1") ||
+      httpProxy.includes("\nHTTP_PROXY_PY_EOF\n")
+    ) {
+      throw new Error(
+        "homeassistant-http-proxy.py must set the stable proxy list",
+      );
+    }
+    const proxyPaste = fs.readFileSync(
+      path.join(__dirname, "../homeassistant/ensure-http-proxy.sh"),
+      "utf8",
+    );
+    if (
+      !proxyPaste.includes(httpProxy) ||
+      !proxyPaste.includes("docker stop") ||
+      !proxyPaste.includes("/usr/local/sbin/homeassistant-apply") ||
+      !proxyPaste.includes("homeassistant-http-proxy.py")
+    ) {
+      throw new Error(
+        "ensure-http-proxy.sh must update the running apply timer and carry the proxy script",
       );
     }
     const applyScript = fs
@@ -150,6 +190,7 @@ export class HomeassistantStack extends Stack {
     if (
       applyScript.includes("__HA_CONFIG__") ||
       !applyScript.includes("use_x_forwarded_for: true") ||
+      !applyScript.includes("homeassistant-http-proxy.py") ||
       !applyScript.includes(CONFIG.homeassistant.imageSecretName)
     ) {
       throw new Error("homeassistant apply.sh did not receive its config");
@@ -172,6 +213,7 @@ export class HomeassistantStack extends Stack {
     }
 
     const launchScript = [
+      ["__HTTP_PROXY_PY__", httpProxy],
       ["__APPLY_SCRIPT__", applyScript],
       ["__CLOUDFLARED_SCRIPT__", cloudflaredInstall],
       [
@@ -195,9 +237,11 @@ export class HomeassistantStack extends Stack {
     );
     if (
       launchScript.includes("__APPLY_SCRIPT__") ||
+      launchScript.includes("__HTTP_PROXY_PY__") ||
       launchScript.includes("__CLOUDFLARED_SCRIPT__") ||
       launchScript.includes("__OS_UPDATES_SCRIPT__") ||
-      launchScript.includes("__HA_CONFIG__")
+      launchScript.includes("__HA_CONFIG__") ||
+      !launchScript.includes("yaml_migration_done")
     ) {
       throw new Error("homeassistant user data still contains a placeholder");
     }

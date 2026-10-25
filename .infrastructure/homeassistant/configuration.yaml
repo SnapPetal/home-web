@@ -1,10 +1,16 @@
-# Seeded once, when /ha/config/configuration.yaml is absent.
-# Later UI edits stay on disk. Honeywell Total Connect Comfort, Ring, and
-# Schlage (Wi-Fi Encode) are added in the UI, not in this file.
+# Seeded when /ha/config/configuration.yaml is absent. Later UI edits
+# outside the http block stay on disk. Honeywell Total Connect Comfort,
+# Ring, and Schlage (Wi-Fi Encode) are added in the UI, not here.
 #
-# The container uses host networking and listens on localhost only.
-# cloudflared on this host connects to 127.0.0.1:8123, which is the
-# address Home Assistant sees, so the proxy list is localhost.
+# The container uses host networking and listens on localhost. cloudflared
+# is a host process, not a container, and connects to 127.0.0.1:8123, so
+# Home Assistant sees that peer (or ::1, or the IPv4-mapped ::ffff:127.0.0.1).
+# 172.17.0.0/16 is the default Docker bridge on this host. cloudflared does
+# not use it; it is listed so a bridge-sourced connection is not rejected.
+#
+# Home Assistant 2026.10 copies an http block into .storage/http once, as a
+# pending trial, then ignores this file. An unconfirmed trial reverts after
+# five minutes. homeassistant-http-proxy.py writes the stable slot directly.
 
 homeassistant:
   name: Home
@@ -16,8 +22,10 @@ default_config:
 http:
   server_host:
     - 127.0.0.1
-    - ::1
+    - "::1"
   use_x_forwarded_for: true
   trusted_proxies:
     - 127.0.0.1
-    - ::1
+    - "::1"
+    - "::ffff:127.0.0.1"
+    - 172.17.0.0/16
