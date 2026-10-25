@@ -28,6 +28,11 @@ import {
   assertLightsailUserDataFits,
   gzipBashForLightsail,
 } from "./lightsail-user-data";
+import {
+  assertSsmUserData,
+  ssmInstanceReaderStatements,
+  ssmRegisterOuterLines,
+} from "./ssm-hybrid";
 
 /**
  * mailcow-dockerized on its own Lightsail instance. This stack does not change
@@ -271,21 +276,25 @@ export class MailcowStack extends Stack {
 
     // IMAP app password. GenerateSecretString runs only on create, so a
     // password filled in later is kept. There is no rotation schedule.
-    const appPasswordSecret = new secretsmanager.Secret(this, "McpAppPassword", {
-      secretName: CONFIG.mailcow.mcpAppPasswordSecretName,
-      description:
-        "IMAP-only Mailcow app password for the MCP server. Do not rotate. Not the mailbox password in mailcow/runtime.",
-      generateSecretString: {
-        secretStringTemplate: JSON.stringify({
-          username: CONFIG.mailcow.mcpMailbox,
-          password: "REPLACE_ME",
-        }),
-        generateStringKey: "generatedUnused",
-        excludePunctuation: true,
-        passwordLength: 8,
+    const appPasswordSecret = new secretsmanager.Secret(
+      this,
+      "McpAppPassword",
+      {
+        secretName: CONFIG.mailcow.mcpAppPasswordSecretName,
+        description:
+          "IMAP-only Mailcow app password for the MCP server. Do not rotate. Not the mailbox password in mailcow/runtime.",
+        generateSecretString: {
+          secretStringTemplate: JSON.stringify({
+            username: CONFIG.mailcow.mcpMailbox,
+            password: "REPLACE_ME",
+          }),
+          generateStringKey: "generatedUnused",
+          excludePunctuation: true,
+          passwordLength: 8,
+        },
+        removalPolicy: RemovalPolicy.RETAIN,
       },
-      removalPolicy: RemovalPolicy.RETAIN,
-    });
+    );
     // Put the app password. RotateSecret is not granted, and there is no
     // rotation schedule.
     appPasswordSecret.addToResourcePolicy(
@@ -451,6 +460,13 @@ export class MailcowStack extends Stack {
         resources: [repository.repositoryArn],
       }),
     );
+    // Read and tag only. The registration script does not change the
+    // firewall or the mail ports.
+    for (const statement of ssmInstanceReaderStatements(
+      CONFIG.mailcow.instanceName,
+    )) {
+      reader.addToPolicy(statement);
+    }
 
     const hardening = fs.readFileSync(
       path.join(__dirname, "../mailcow/install-hardening.sh"),
@@ -476,31 +492,32 @@ export class MailcowStack extends Stack {
       (script, [token, value]) => script.split(token).join(value),
       fs.readFileSync(path.join(__dirname, "../mailcow/user-data.sh"), "utf8"),
     );
+    const registerOnBoot = ssmRegisterOuterLines(CONFIG.mailcow.instanceName);
     const bootstrap = gzipBashForLightsail(
       launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
       "/tmp/mailcow-user-data.sh",
     );
-    assertLightsailUserDataFits(
-      "mailcow",
-      [
-        "cat > /root/mailcow-launch.sh <<'MAILCOW_LAUNCH_EOF'\n",
-        bootstrap,
-        `printf '%s' '${"A".repeat(20)}' > /etc/mailcow/reader-access-key-id\n`,
-        `printf '%s' '${"B".repeat(40)}' > /etc/mailcow/reader-secret-access-key\n`,
-        "chmod 600 /etc/mailcow/reader-access-key-id /etc/mailcow/reader-secret-access-key\n",
-        "systemctl start mailcow-apply.service || true\n",
-        "systemctl start mailcow-apply.timer\n",
-        "systemctl start mailcow-hardening.service || true\n",
-        "systemctl start mailcow-hardening.timer\n",
-        "MAILCOW_LAUNCH_EOF\n",
-        "chmod 700 /root/mailcow-launch.sh\n",
-        "bash /root/mailcow-launch.sh\n",
-        "rc=$?\n",
-        "shred -u /root/mailcow-launch.sh\n",
-        "rm -f /tmp/mailcow-user-data.sh\n",
-        "exit $rc\n",
-      ].join(""),
-    );
+    const userData = [
+      "cat > /root/mailcow-launch.sh <<'MAILCOW_LAUNCH_EOF'\n",
+      bootstrap,
+      `printf '%s' '${"A".repeat(20)}' > /etc/mailcow/reader-access-key-id\n`,
+      `printf '%s' '${"B".repeat(40)}' > /etc/mailcow/reader-secret-access-key\n`,
+      "chmod 600 /etc/mailcow/reader-access-key-id /etc/mailcow/reader-secret-access-key\n",
+      "systemctl start mailcow-apply.service || true\n",
+      "systemctl start mailcow-apply.timer\n",
+      "systemctl start mailcow-hardening.service || true\n",
+      "systemctl start mailcow-hardening.timer\n",
+      `${registerOnBoot}\n`,
+      "MAILCOW_LAUNCH_EOF\n",
+      "chmod 700 /root/mailcow-launch.sh\n",
+      "bash /root/mailcow-launch.sh\n",
+      "rc=$?\n",
+      "shred -u /root/mailcow-launch.sh\n",
+      "rm -f /tmp/mailcow-user-data.sh\n",
+      "exit $rc\n",
+    ].join("");
+    assertSsmUserData("mailcow", userData, CONFIG.mailcow.instanceName);
+    assertLightsailUserDataFits("mailcow", userData);
 
     const ports = mailcowInstancePorts();
 
@@ -531,6 +548,7 @@ export class MailcowStack extends Stack {
             "systemctl start mailcow-apply.timer",
             "systemctl start mailcow-hardening.service || true",
             "systemctl start mailcow-hardening.timer",
+            registerOnBoot,
             "",
           ].join("\n"),
           {

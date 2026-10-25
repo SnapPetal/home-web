@@ -21,6 +21,11 @@ import {
   assertLightsailUserDataFits,
   gzipBashForLightsail,
 } from "./lightsail-user-data";
+import {
+  assertSsmUserData,
+  ssmInstanceReaderStatements,
+  ssmRegisterOuterLines,
+} from "./ssm-hybrid";
 
 /**
  * Euro Office document server for OpenCloud, on its own Lightsail instance.
@@ -52,6 +57,11 @@ export class OnlyofficeStack extends Stack {
         ],
       }),
     );
+    for (const statement of ssmInstanceReaderStatements(
+      CONFIG.onlyoffice.instanceName,
+    )) {
+      reader.addToPolicy(statement);
+    }
     reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     const accessKey = new iam.CfnAccessKey(this, "InstanceReaderAccessKey", {
@@ -119,31 +129,34 @@ export class OnlyofficeStack extends Stack {
         "utf8",
       ),
     );
+    const registerOnBoot = ssmRegisterOuterLines(
+      CONFIG.onlyoffice.instanceName,
+    );
     const bootstrap = gzipBashForLightsail(
       launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
       "/tmp/onlyoffice-user-data.sh",
     );
-    assertLightsailUserDataFits(
-      "onlyoffice",
-      [
-        "cat > /root/onlyoffice-launch.sh <<'ONLYOFFICE_LAUNCH_EOF'\n",
-        bootstrap,
-        `printf '%s' '${"A".repeat(20)}' > /etc/onlyoffice/reader-access-key-id\n`,
-        `printf '%s' '${"B".repeat(40)}' > /etc/onlyoffice/reader-secret-access-key\n`,
-        "chmod 600 /etc/onlyoffice/reader-access-key-id /etc/onlyoffice/reader-secret-access-key\n",
-        "systemctl start onlyoffice-apply.service || true\n",
-        "systemctl start onlyoffice-apply.timer\n",
-        "systemctl start onlyoffice-image-apply.service || true\n",
-        "systemctl start onlyoffice-image-apply.timer\n",
-        "ONLYOFFICE_LAUNCH_EOF\n",
-        "chmod 700 /root/onlyoffice-launch.sh\n",
-        "bash /root/onlyoffice-launch.sh\n",
-        "rc=$?\n",
-        "shred -u /root/onlyoffice-launch.sh\n",
-        "rm -f /tmp/onlyoffice-user-data.sh\n",
-        "exit $rc\n",
-      ].join(""),
-    );
+    const userData = [
+      "cat > /root/onlyoffice-launch.sh <<'ONLYOFFICE_LAUNCH_EOF'\n",
+      bootstrap,
+      `printf '%s' '${"A".repeat(20)}' > /etc/onlyoffice/reader-access-key-id\n`,
+      `printf '%s' '${"B".repeat(40)}' > /etc/onlyoffice/reader-secret-access-key\n`,
+      "chmod 600 /etc/onlyoffice/reader-access-key-id /etc/onlyoffice/reader-secret-access-key\n",
+      "systemctl start onlyoffice-apply.service || true\n",
+      "systemctl start onlyoffice-apply.timer\n",
+      "systemctl start onlyoffice-image-apply.service || true\n",
+      "systemctl start onlyoffice-image-apply.timer\n",
+      `${registerOnBoot}\n`,
+      "ONLYOFFICE_LAUNCH_EOF\n",
+      "chmod 700 /root/onlyoffice-launch.sh\n",
+      "bash /root/onlyoffice-launch.sh\n",
+      "rc=$?\n",
+      "shred -u /root/onlyoffice-launch.sh\n",
+      "rm -f /tmp/onlyoffice-user-data.sh\n",
+      "exit $rc\n",
+    ].join("");
+    assertSsmUserData("onlyoffice", userData, CONFIG.onlyoffice.instanceName);
+    assertLightsailUserDataFits("onlyoffice", userData);
 
     const ports = cloudflareProxiedInstancePorts();
 
@@ -173,6 +186,7 @@ export class OnlyofficeStack extends Stack {
             "systemctl start onlyoffice-apply.timer",
             "systemctl start onlyoffice-image-apply.service || true",
             "systemctl start onlyoffice-image-apply.timer",
+            registerOnBoot,
             "",
           ].join("\n"),
           {
