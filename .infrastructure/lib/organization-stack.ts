@@ -709,6 +709,21 @@ function operatorPolicyGroups(
         secretArn(CONFIG.searxng.tunnelServingSecretName),
       ],
     ),
+    // The data policy is at the managed-policy size limit. These three
+    // secrets only. The instance reader cannot read the bot token.
+    allow(
+      "ManageHomeassistantSecrets",
+      [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:PutSecretValue",
+      ],
+      [
+        secretArn(CONFIG.homeassistant.tunnelSecretName),
+        secretArn(CONFIG.homeassistant.imageSecretName),
+        secretArn(CONFIG.homeassistant.botTokenSecretName),
+      ],
+    ),
     allow(
       "PassCdkCloudFormationRole",
       ["iam:PassRole"],
@@ -1024,7 +1039,7 @@ function ssmOperatorStatements(stack: Stack): iam.PolicyStatement[] {
     ),
     // These three actions do not support resource ARNs. DescribeInstanceInformation
     // lists every managed node in the account and region. GetCommandInvocation
-    // and ListCommandInvocations are not limited to the five hosts.
+    // and ListCommandInvocations are not limited to the tagged hosts.
     allow(
       "ReadSsmCommandResults",
       [

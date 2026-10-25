@@ -10,6 +10,11 @@ on:
         required: false
         default: false
         type: boolean
+      create_homeassistant_tunnel:
+        description: "Create the homeassistant Cloudflare Tunnel and store its token"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   id-token: write
@@ -48,7 +53,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack nextcloud-stack onlyoffice-stack opencloud-stack mailcow-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack organization-stack; do
+          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack nextcloud-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack organization-stack; do
             status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
             if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
               echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
@@ -400,6 +405,7 @@ jobs:
             onlyoffice-stack \
             opencloud-stack \
             mailcow-stack \
+            homeassistant-stack \
             personal-database-stack \
             personal-site-stack \
             github-oidc-stack \
@@ -407,7 +413,8 @@ jobs:
             organization-stack
       # Stack policies are not a CDK setting. Deny replacing or deleting the
       # Lightsail instance. Stacks that still have a static IP also deny
-      # replacing or deleting that IP. nextcloud-stack does not have one.
+      # replacing or deleting that IP. nextcloud-stack and homeassistant-stack
+      # do not have one.
       # personal-site-stack drops the static IP deny after the tunnel is
       # serving and personal-web-ip has been released. In-place updates still
       # apply. To replace an instance on purpose, see docs/stack-policies.md.
@@ -421,6 +428,7 @@ jobs:
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
           aws cloudformation set-stack-policy --stack-name nextcloud-stack --stack-policy-body "$instance_only"
+          aws cloudformation set-stack-policy --stack-name homeassistant-stack --stack-policy-body "$instance_only"
           if [ "${PERSONAL_WEB_TUNNEL_SERVING:-no}" = "yes" ]; then
             aws cloudformation set-stack-policy --stack-name personal-site-stack --stack-policy-body "$instance_only"
             for stack in vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
@@ -459,6 +467,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: .infrastructure/searxng/create-tunnel.sh
+      # Opt-in. A push to main does not call Cloudflare. The script is
+      # idempotent, stores the token in homeassistant/cloudflare-tunnel, and
+      # does not change DNS. The host timer starts cloudflared after that.
+      # Needs the same production secrets as the SearXNG tunnel step.
+      - name: Create Home Assistant Cloudflare Tunnel
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_homeassistant_tunnel == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: .infrastructure/homeassistant/create-tunnel.sh
       # Image push and the Lightsail deployment run after the stack exists.
       # See .infrastructure/searxng/deploy.sh. The container service is x86_64;
       # the script builds --platform linux/amd64. A real tunnel token adds

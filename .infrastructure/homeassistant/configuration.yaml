@@ -1,0 +1,23 @@
+# Seeded once, when /ha/config/configuration.yaml is absent.
+# Later UI edits stay on disk. Honeywell Total Connect Comfort, Ring, and
+# Schlage (Wi-Fi Encode) are added in the UI, not in this file.
+#
+# The container uses host networking and listens on localhost only.
+# cloudflared on this host connects to 127.0.0.1:8123, which is the
+# address Home Assistant sees, so the proxy list is localhost.
+
+homeassistant:
+  name: Home
+  time_zone: America/Chicago
+  unit_system: us_customary
+
+default_config:
+
+http:
+  server_host:
+    - 127.0.0.1
+    - ::1
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 127.0.0.1
+    - ::1

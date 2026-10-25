@@ -2,7 +2,7 @@
 
 Standard tier only. The agent makes outbound HTTPS calls to Systems Manager in `us-east-1`. No inbound port is opened. SSH stays limited to `lightsail-connect`. Session Manager is not enabled, and nothing in this directory calls `UpdateServiceSetting`.
 
-Hosts: `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`. The retired Lightsail instance is not registered. On `mailcow`, `register-ssm-hybrid.sh` does not change the firewall or mail ports.
+Hosts: `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and `homeassistant`. The retired Lightsail instance is not registered. On `mailcow`, `register-ssm-hybrid.sh` does not change the firewall or mail ports. `homeassistant` user data copies the script and a timer retries until the activation secret is filled, so that host does not need the paste below. The paste still works if the timer did not register it.
 
 `ssm-stack` creates the IAM role `homeweb-ssm-hybrid` (trust `ssm.amazonaws.com`, `AmazonSSMManagedInstanceCore`) and an empty secret `ssm/activation/<instance>` for each host. The activation code is not a stack output and is not in git. `create-activations.sh` writes it. A code lasts 29 days. Nodes that have already registered stay registered after the code expires. `--force` mints a replacement code before then. Each code can register that one host 4 times, which leaves room for a rebuild.
 
@@ -24,7 +24,10 @@ bash .infrastructure/ssm/print-paste.sh opencloud
 bash .infrastructure/ssm/print-paste.sh onlyoffice
 bash .infrastructure/ssm/print-paste.sh vaultwarden
 bash .infrastructure/ssm/print-paste.sh mailcow
+bash .infrastructure/ssm/print-paste.sh homeassistant
 ```
+
+`homeassistant` is in that list as a fallback. A new instance registers from its own timer after `create-activations.sh` fills `ssm/activation/homeassistant`.
 
 The script installs `amazon-ssm-agent` from the snap `stable` channel (the regional `.deb` only if snap install fails), runs `amazon-ssm-agent -register`, and tags the managed node `Name=<instance>` and `HomewebSsmHost=yes`. Running it again does not register a second time.
 
