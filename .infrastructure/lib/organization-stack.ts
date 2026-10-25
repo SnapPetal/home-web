@@ -249,7 +249,7 @@ function operatorPolicyGroups(
   const partition = stack.partition;
   // Lightsail authorizes on the resource UUID
   // (arn:aws:lightsail:region:account:Instance/<uuid>), not the name.
-  // Instance/nextcloud never matches the instance Lightsail evaluates.
+  // Instance/<name> never matches the instance Lightsail evaluates.
   const lightsailTypeArn = (type: string) =>
     `arn:${partition}:lightsail:${region}:${account}:${type}/*`;
   const instanceArns = [lightsailTypeArn("Instance")];
@@ -261,7 +261,6 @@ function operatorPolicyGroups(
   const databaseSnapshotArns = [lightsailTypeArn("RelationalDatabaseSnapshot")];
 
   const photosBucketArn = `arn:${partition}:s3:::${CONFIG.ente.photosBucketName}`;
-  const glacierBucketArn = `arn:${partition}:s3:::nextcloud-glacier-backups-thonbecker`;
   const mutableBucketArns = [
     `arn:${partition}:s3:::${CONFIG.ente.webBucketName}`,
     `arn:${partition}:s3:::${CONFIG.personalSite.webBucketName}`,
@@ -278,9 +277,6 @@ function operatorPolicyGroups(
     CONFIG.ente.s3SecretName,
     CONFIG.vaultwarden.runtimeSecretName,
     CONFIG.vaultwarden.imageSecretName,
-    CONFIG.nextcloud.runtimeSecretName,
-    CONFIG.nextcloud.backupSecretName,
-    CONFIG.nextcloud.imageSecretName,
     CONFIG.personalSite.runtimeSecretName,
     CONFIG.opencloud.runtimeSecretName,
     CONFIG.opencloud.s3SecretName,
@@ -311,8 +307,7 @@ function operatorPolicyGroups(
   );
 
   // Same object permissions ente-s3-user has. Bucket deletion and bucket
-  // policy edits are not included. Glacier keeps the backup user's rule:
-  // objects can be written and read, not deleted.
+  // policy edits are not included.
   const objectAdmin = [
     "s3:GetObject*",
     "s3:GetBucket*",
@@ -440,18 +435,6 @@ function operatorPolicyGroups(
       [
         `arn:${partition}:ses:${region}:${account}:identity/${CONFIG.mailcow.domainName}`,
       ],
-    ),
-    allow(
-      "ManageGlacierBackupBucket",
-      [
-        "s3:PutObject",
-        "s3:GetObject*",
-        "s3:GetBucket*",
-        "s3:List*",
-        "s3:Abort*",
-        "s3:RestoreObject",
-      ],
-      withObjects([glacierBucketArn]),
     ),
     allow(
       "ManageVectorBucket",

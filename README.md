@@ -21,7 +21,7 @@ After the stack is deployed, create the bot's user or role in the new account. T
 
 ## Systems Manager
 
-`ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and `homeassistant`. `nextcloud` is not included. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
+`ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and `homeassistant`. Nextcloud is retired and is not included. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
 
 The role `homeweb-ssm-hybrid` trusts `ssm.amazonaws.com` and has `AmazonSSMManagedInstanceCore`. Activation codes are written by `.infrastructure/ssm/create-activations.sh` into the retained secrets `ssm/activation/<instance>`. They are not in git and they are not stack outputs. The registration script itself is in the retained secret `ssm/register-script` (the repo file, not a code) because inlining it exceeds Lightsail's 16 KB user-data cap on `mailcow`. A new instance copies that secret and registers from user data. User data does not re-run on a host that is already up, and changing it does not replace the instance. The one-time paste for each existing host is in `.infrastructure/ssm/README.md`. On `mailcow` that script does not change the firewall or the mail ports.
 
@@ -31,7 +31,7 @@ The `nextcloud-monitoring-stack` owns the shared SNS alert topic. Its display na
 
 Current publishers include:
 
-- The hourly Lightsail monitoring Lambda, which checks `nextcloud`, `vaultwarden`, and `personal-web` and restarts an instance after failed status checks
+- The hourly Lightsail monitoring Lambda, which checks `vaultwarden`, `personal-web`, and `homeassistant` and restarts an instance after failed status checks. The check is the Lightsail `StatusCheckFailed` metric. `homeassistant` has no public HTTP port. `status.thonbecker.biz` is an Upptime site outside this repo; this stack does not publish it.
 
 The topic also allows AWS Budgets to publish, so billing notifications can be moved to the same alert channel.
 
@@ -69,29 +69,11 @@ The web certificate is ACM in us-east-1, validated by a DNS-only CNAME in Cloudf
 
 `vaultwarden-stack` runs the official Vaultwarden image (the `FROM` line in `.infrastructure/images/vaultwarden/Dockerfile`, currently `vaultwarden/server:1.37.3`) on a Lightsail instance named `vaultwarden` (Ubuntu 24.04, bundle `micro_3_0`: 2 vCPU, 1 GB RAM, 40 GB SSD, $7/month). The instance has static IP `vaultwarden-ip` and automatic snapshots at 08:00 UTC. Lightsail keeps 7 daily snapshots and bills snapshot storage at $0.05/GB-month. The attached static IP is free.
 
-The database is `vaultwarden` on the Lightsail Postgres `personal-database` (`sslmode=require`, public mode off). Attachments, Sends, the icon cache, and `rsa_key.pem` stay on `/vw-data`. Snapshots cover that disk. The Glacier backup does not.
+The database is `vaultwarden` on the Lightsail Postgres `personal-database` (`sslmode=require`, public mode off). Attachments, Sends, the icon cache, and `rsa_key.pem` stay on `/vw-data`. Automatic snapshots cover that disk. Lightsail keeps the 7 most recent.
 
 Nginx on the instance terminates TLS and proxies to `127.0.0.1:8080`, where Vaultwarden answers `/alive`. The certificate is a Cloudflare Origin CA certificate for `vault.thonbecker.biz`, stored as `originCert` and `originKey` in `vaultwarden/runtime`. The proxied A record points at the static IP with SSL mode Full (strict). The WAF rule on `/admin` stays on that proxied hostname. Ports 80 and 443 allow Cloudflare's IP ranges only. SSH allows the Lightsail browser client only (`lightsail-connect`).
 
 The apply timer starts Vaultwarden only while `cutoverReady` in `vaultwarden/runtime` is `yes`, `adminToken` is an Argon2 hash, and `/vw-data/rsa_key.pem` is present. Setting `cutoverReady` to `no` keeps it stopped. Never generate a new admin token or RSA key. The launch script contains an IAM access key that can read only this secret. That key is not in git.
-
-The Nextcloud instance cron dumps database `vaultwarden`. The files on `/vw-data` are not in that dump. They rely on the automatic snapshots, which Lightsail deletes after 7 days.
-
-## Nextcloud
-
-`nextcloud-stack` runs Nextcloud on a Lightsail instance named `nextcloud` (Ubuntu 24.04, bundle `medium_3_0`: 2 vCPU, 4 GB RAM, 80 GB SSD, $24/month). The official image pins are the `FROM` lines under `.infrastructure/images/` (`nextcloud`, `valkey`, `clamav`, and the `postgres` client the Glacier job uses for `pg_dump`). Cron is the image's `/cron.sh`. Client Push uses the `notify_push` binary from the `custom_apps` directory. There is no Collabora, OnlyOffice, or imaginary.
-
-The instance has no static IP. `nextcloud-ip` was released so `onlyoffice-ip` can be allocated (Lightsail allows 5). Automatic snapshots still run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). The database is `nextcloud` on the Lightsail Postgres `personal-database`. User files are on `/nc/data`.
-
-`.infrastructure/nextcloud/check-disk.sh` reports the size of `/nc/data`, `/nc/cloud-storage`, `/nc/config`, `/nc/custom_apps`, and `/nc/themes`, and fails when that total exceeds 64 GiB (the 80 GB system disk minus 16 GiB for Ubuntu, images, and ClamAV definitions). If a rebuilt instance needs more, attach a Lightsail block disk as `/dev/xvdf` before its first boot. The first boot formats an empty disk and mounts it at `/nc`.
-
-Nginx terminates a Cloudflare Origin CA certificate for `cloud.thonbecker.biz` (stored as `originCert` and `originKey` in `nextcloud/runtime`) and proxies to `127.0.0.1:8080`. The proxied A record points at the instance's public IP with SSL mode Full (strict). That address changes when the instance stops. The WAF rule on `/login` stays. Ports 80 and 443 allow Cloudflare only. SSH is the Lightsail browser client only.
-
-`nextcloud/runtime` holds the database credentials plus the Ente and Vaultwarden database users used by the Glacier job. Nextcloud itself connects with `/nc/config/config.php`. Never generate a new config secret or instance id. The containers start only while `cutoverReady` is `yes` and `/nc/config/config.php` plus a non-empty `/nc/data` are on disk.
-
-PHP memory is 512 MB and opcache is 128 MB. ffmpeg, ghostscript, and imagemagick are not in the official image, so previews that need them are unavailable.
-
-The Glacier cron runs Mon–Sat 02:00 (database dumps of `nextcloud`, `ente_db`, and `vaultwarden`) and Sunday 01:00 (a full archive of the Nextcloud files under maintenance mode). Both upload to `nextcloud-glacier-backups-thonbecker` with the backup IAM user.
 
 ## Euro Office
 
@@ -121,7 +103,7 @@ The hostname is `ha.thonbecker.biz`, published only by a remotely managed Cloudf
 
 The image pin is the `FROM` line in `.infrastructure/images/homeassistant/Dockerfile` (`ghcr.io/home-assistant/home-assistant:2026.10.4`, a stable release, not beta, dev, or rc). `homeassistant/images` holds that pin. The apply timer on the instance reads it. A new instance installs the timer at first boot.
 
-Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). `/ha/config` is on that disk, so the snapshots are the backup. The Nextcloud Glacier job archives Nextcloud files and the Postgres databases. It does not copy this directory. An off-instance copy of `/ha/config` is a follow-up.
+Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). `/ha/config` is on that disk, so the snapshots are the backup. The hourly Lightsail monitor restarts this instance after failed status checks. An off-instance copy of `/ha/config` is a follow-up.
 
 `homeassistant/bot-token` is a placeholder for a long-lived access token. The instance cannot read it. Honeywell Total Connect Comfort, Ring, and Schlage (Wi-Fi Encode) are added in the Home Assistant UI after onboarding. They are not in `configuration.yaml`.
 
@@ -129,29 +111,29 @@ DNS is not created in this repo. `.infrastructure/homeassistant/create-tunnel.sh
 
 ## Image pins
 
-Dependabot reads Docker `FROM` lines, GitHub Actions, and the pnpm lockfile under `.infrastructure/`. It does not read TypeScript or shell. The instance image pins live in `.infrastructure/images/*/Dockerfile`. CDK reads those lines at synth time and writes them into the launch script and into `nextcloud/images` or `vaultwarden/images`. SearXNG, the SearXNG cloudflared pin, and both Ente images keep their `FROM` lines in the Dockerfiles the deploy scripts already build.
+Dependabot reads Docker `FROM` lines, GitHub Actions, and the pnpm lockfile under `.infrastructure/`. It does not read TypeScript or shell. The instance image pins live in `.infrastructure/images/*/Dockerfile`. CDK reads those lines at synth time and writes them into the launch script and into `vaultwarden/images`, `opencloud/images`, `onlyoffice/images`, or `homeassistant/images`. SearXNG, the SearXNG cloudflared pin, and both Ente images keep their `FROM` lines in the Dockerfiles the deploy scripts already build.
 
 A merged pin follows the normal deploy on `main`:
 
 - SearXNG and Ente museum are rebuilt and rolled onto their Lightsail container services. The cloudflared pin is pushed to the `searxng` repository and rolled on a deploy that includes the connector.
 - The Ente photos site is the static export from the pinned web image. Deploy publishes it and invalidates CloudFront.
-- Nextcloud and Vaultwarden update the image secret and the launch-script copy of the pin. CloudFormation does not replace the instance, and user data does not run again. The containers stay on the image they already pulled until the image-apply timer is on the instance.
+- Vaultwarden, OpenCloud, OnlyOffice, and Home Assistant update the image secret and the launch-script copy of the pin. CloudFormation does not replace the instance, and user data does not run again. The containers stay on the image they already pulled until the image-apply timer is on the instance.
 
-New instances install that timer at first boot. The instances already running do not have it. After this change has deployed, open the Lightsail browser SSH session for `nextcloud` (user `ubuntu`) and run:
+New instances install that timer at first boot. The Vaultwarden instance already running does not have it until the one-time paste. Open the Lightsail browser SSH session for `vaultwarden` (user `ubuntu`) and run:
 
 ```bash
 sudo tee /root/install-image-updater.sh >/dev/null
 ```
 
-Paste the contents of `.infrastructure/nextcloud/install-image-updater.sh`, press Enter, then Ctrl-D. Then:
+Paste the contents of `.infrastructure/vaultwarden/install-image-updater.sh`, press Enter, then Ctrl-D. Then:
 
 ```bash
 sudo bash /root/install-image-updater.sh
 sudo shred -u /root/install-image-updater.sh
 ```
 
-Do the same on `vaultwarden` with `.infrastructure/vaultwarden/install-image-updater.sh`. Port 22 is not open to the public, so this is a browser SSH paste, not an scp from CI.
+Port 22 is not open to the public, so this is a browser SSH paste, not an scp from CI.
 
-The timer reads the image secret every 15 minutes. It rewrites the compose file and recreates containers only when the running image id differs from the pin. It does not replace the instance. If the health check fails, that pin is not retried. Snapshot the Nextcloud instance before merging a major Nextcloud update. The official image upgrades the database on startup, and the timer does not roll that back.
+The timer reads the image secret every 15 minutes. It rewrites the compose file and recreates containers only when the running image id differs from the pin. It does not replace the instance. If the health check fails, that pin is not retried.
 
 Ente (`ghcr.io/ente/server` and `ghcr.io/ente/web`) and SearXNG publish tags Dependabot cannot compare as versions (commit SHAs, or a calendar tag with a commit suffix). Those Dockerfiles pin `latest` by the digest of the image they already run. Dependabot opens a digest pull request when `latest` moves. That pull request is the version bump. Merging it is what rolls the new image out.

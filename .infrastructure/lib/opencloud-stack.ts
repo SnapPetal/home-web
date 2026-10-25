@@ -30,7 +30,7 @@ import {
 } from "./ssm-hybrid";
 
 /**
- * OpenCloud on its own Lightsail instance. This stack does not change Nextcloud.
+ * OpenCloud on its own Lightsail instance.
  *
  * Stable image `opencloudeu/opencloud` (not the rolling channel) plus Radicale.
  * The decomposeds3 driver stores file contents in the bucket below. Metadata,

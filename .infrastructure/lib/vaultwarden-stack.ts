@@ -42,9 +42,8 @@ import {
  * timer reads `vaultwarden/runtime` and starts the container once
  * `cutoverReady` is `yes`. TLS is a Cloudflare Origin CA certificate
  * terminated by nginx. Cloudflare proxies the hostname in Full (strict).
- * Lightsail caps user data at 16 KB, so the bash script is gzip-encoded the
- * same way as Nextcloud. A later user-data change does not re-run and does
- * not replace the instance.
+ * Lightsail caps user data at 16 KB, so the bash script is gzip-encoded.
+ * A later user-data change does not re-run and does not replace the instance.
  */
 export class VaultwardenStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {

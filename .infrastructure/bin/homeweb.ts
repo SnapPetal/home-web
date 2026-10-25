@@ -5,12 +5,10 @@ import { CdnWebStack } from "../lib/cdnweb-stack";
 import { IamStack } from "../lib/iam-stack";
 import { NextcloudMonitoringStack } from "../lib/nextcloud-monitoring-stack";
 import { EnteStack } from "../lib/ente-stack";
-import { DbBackupStack } from "../lib/db-backup-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
-import { NextcloudStack } from "../lib/nextcloud-stack";
 import { OpencloudStack } from "../lib/opencloud-stack";
 import { OnlyofficeStack } from "../lib/onlyoffice-stack";
 import { MailcowStack } from "../lib/mailcow-stack";
@@ -54,8 +52,6 @@ const monitoringStack = new NextcloudMonitoringStack(
 
 const enteStack = new EnteStack(app, "ente-stack", { env });
 
-const dbBackupStack = new DbBackupStack(app, "db-backup-stack", { env });
-
 new SearxngStack(app, "searxng-stack", { env });
 
 const ssmStack = new SsmStack(app, "ssm-stack", { env });
@@ -66,21 +62,10 @@ const vaultwardenStack = new VaultwardenStack(app, "vaultwarden-stack", {
 });
 vaultwardenStack.addDependency(ssmStack);
 
-const nextcloudStack = new NextcloudStack(app, "nextcloud-stack", {
-  env,
-  terminationProtection: true,
-});
-nextcloudStack.addStackDependency(dbBackupStack);
-
 const onlyofficeStack = new OnlyofficeStack(app, "onlyoffice-stack", {
   env,
   terminationProtection: true,
 });
-// Lightsail allows 5 static IPs. onlyoffice-stack allocates onlyoffice-ip,
-// so the nextcloud-stack update that releases nextcloud-ip has to finish
-// first. CDK deploys a dependency before the stack that depends on it,
-// including when several stacks are passed to one `cdk deploy`.
-onlyofficeStack.addStackDependency(nextcloudStack);
 onlyofficeStack.addDependency(ssmStack);
 
 const opencloudStack = new OpencloudStack(app, "opencloud-stack", {
@@ -123,17 +108,16 @@ new GithubOidcStack(app, "github-oidc-stack", {
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
   // Direct calls from the SearXNG, Ente, and Mailcow MCP deploy scripts.
   // CDK deploys go through the bootstrap roles; image push and the Lightsail
-  // deployment do not. Vaultwarden, Nextcloud, OpenCloud, OnlyOffice, and
-  // mailcow are Lightsail instances. Their boot scripts read Secrets Manager
-  // with their own IAM users, not this role. The Mailcow MCP image is pushed
-  // here; the host timer pulls it.
+  // deployment do not. Vaultwarden, OpenCloud, OnlyOffice, Mailcow, and
+  // Home Assistant are Lightsail instances. Their boot scripts read Secrets
+  // Manager with their own IAM users, not this role. The Mailcow MCP image
+  // is pushed here; the host timer pulls it.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
       sid: "ProtectLightsailInstanceStacks",
       actions: ["cloudformation:SetStackPolicy"],
       resources: [
         "personal-site-stack",
-        "nextcloud-stack",
         "vaultwarden-stack",
         "opencloud-stack",
         "onlyoffice-stack",
@@ -223,14 +207,123 @@ new GithubOidcStack(app, "github-oidc-stack", {
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.onlyoffice.imageSecretName}-*`,
       ],
     }),
-    // Used to see whether nextcloud-stack still has logical ID StaticIp
-    // before the two-step release of nextcloud-ip.
+    // nextcloud-stack and db-backup-stack are no longer in the CDK app.
+    // DeletionPolicy on their resources is Retain, so delete-stack leaves
+    // the instance, users, secrets, and bucket. The deploy workflow removes
+    // those exact names. DescribeStacks is already granted on every stack.
     new iam.PolicyStatement({
-      sid: "ReadNextcloudStackResources",
-      actions: ["cloudformation:DescribeStackResource"],
+      sid: "DeleteRetiredNextcloudStacks",
+      actions: [
+        "cloudformation:DeleteStack",
+        "cloudformation:UpdateTerminationProtection",
+      ],
       resources: [
         `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/nextcloud-stack/*`,
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/db-backup-stack/*`,
       ],
+    }),
+    // Lightsail authorizes DeleteInstance on the instance UUID, not the
+    // name, so the resource is Instance/*. The script passes
+    // --instance-name nextcloud and refuses any other name.
+    new iam.PolicyStatement({
+      sid: "DeleteRetiredNextcloudInstance",
+      actions: ["lightsail:DeleteInstance"],
+      resources: [
+        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:Instance/*`,
+      ],
+    }),
+    // GetInstance does not support a resource ARN. The other reads are the
+    // same: Lightsail authorizes them on *.
+    new iam.PolicyStatement({
+      sid: "ReadRetiredNextcloudLightsail",
+      actions: [
+        "lightsail:GetInstance",
+        "lightsail:GetInstanceSnapshot",
+        "lightsail:GetInstanceSnapshots",
+        "lightsail:GetStaticIp",
+        "lightsail:GetDisk",
+        "lightsail:GetDisks",
+      ],
+      resources: ["*"],
+    }),
+    new iam.PolicyStatement({
+      sid: "DeleteRetiredNextcloudSnapshots",
+      actions: ["lightsail:DeleteInstanceSnapshot"],
+      resources: [
+        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:InstanceSnapshot/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "ReleaseRetiredNextcloudStaticIp",
+      actions: ["lightsail:DetachStaticIp", "lightsail:ReleaseStaticIp"],
+      resources: [
+        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:StaticIp/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "DetachRetiredNextcloudDisks",
+      actions: ["lightsail:DetachDisk"],
+      resources: [
+        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:Disk/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "DeleteRetiredNextcloudUsers",
+      actions: [
+        "iam:GetUser",
+        "iam:ListAccessKeys",
+        "iam:DeleteAccessKey",
+        "iam:ListUserPolicies",
+        "iam:DeleteUserPolicy",
+        "iam:ListAttachedUserPolicies",
+        "iam:DeleteUser",
+        "iam:ListGroupsForUser",
+        "iam:RemoveUserFromGroup",
+        "iam:DeleteLoginProfile",
+      ],
+      resources: [
+        `arn:aws:iam::${CONFIG.account}:user/nextcloud-instance`,
+        `arn:aws:iam::${CONFIG.account}:user/nextcloud-db-backup-user`,
+        `arn:aws:iam::${CONFIG.account}:group/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "DetachRetiredNextcloudUserPolicies",
+      actions: ["iam:DetachUserPolicy"],
+      resources: [
+        `arn:aws:iam::${CONFIG.account}:user/nextcloud-instance`,
+        `arn:aws:iam::${CONFIG.account}:user/nextcloud-db-backup-user`,
+        `arn:aws:iam::${CONFIG.account}:policy/*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "DeleteRetiredNextcloudSecrets",
+      actions: ["secretsmanager:DescribeSecret", "secretsmanager:DeleteSecret"],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud/runtime-*`,
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud/images-*`,
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud-db-backup-user-secret-key-*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "EmptyRetiredNextcloudBackupBucket",
+      actions: [
+        "s3:ListBucket",
+        "s3:GetBucketLocation",
+        "s3:GetBucketVersioning",
+        "s3:ListBucketMultipartUploads",
+      ],
+      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker"],
+    }),
+    new iam.PolicyStatement({
+      sid: "DeleteRetiredNextcloudBackupObjects",
+      actions: ["s3:DeleteObject", "s3:AbortMultipartUpload"],
+      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker/*"],
+    }),
+    new iam.PolicyStatement({
+      sid: "DeleteRetiredNextcloudBackupBucket",
+      actions: ["s3:DeleteBucket"],
+      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker"],
     }),
     // Same check for personal-web-ip. The serving secret has no tunnel token.
     new iam.PolicyStatement({

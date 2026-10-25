@@ -7,8 +7,7 @@ import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 
-// nextcloud-stack is not wired to this helper. SearXNG and Ente are container
-// services; they have no instance firewall.
+// SearXNG and Ente are container services; they have no instance firewall.
 
 /**
  * SSH for the Lightsail browser console only.

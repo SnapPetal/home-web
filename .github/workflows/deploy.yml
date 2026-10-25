@@ -61,70 +61,23 @@ jobs:
             fi
           done
           pnpm cdk synth
-          # DescribeStackResource on nextcloud-stack, and DeleteStack plus
+          # DeleteStack on the retired Nextcloud stacks, and DeleteStack plus
           # UpdateTerminationProtection on onlyoffice-stack, are added to
           # GitHubActionsHomeWebProdDeploy below. CDK itself uses the
           # bootstrap roles, which this role can already assume.
           pnpm cdk deploy github-oidc-stack --exclusively --require-approval never
 
-          # IAM on the role this job already assumed can take a few seconds
-          # to include the statements just deployed.
-          static_ip_status=""
-          for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            set +e
-            static_ip_status=$(aws cloudformation describe-stack-resource \
-              --stack-name nextcloud-stack \
-              --logical-resource-id StaticIp \
-              --query "StackResourceDetail.ResourceStatus" \
-              --output text 2>&1)
-            static_ip_rc=$?
-            set -e
-            if [ "$static_ip_rc" -eq 0 ]; then
-              break
-            fi
-            if echo "$static_ip_status" | grep -q "StaticIp does not exist"; then
-              static_ip_status="ABSENT"
-              break
-            fi
-            echo "Attempt ${attempt}: cannot read nextcloud StaticIp yet."
-            echo "$static_ip_status"
-            if [ "$attempt" -eq 10 ]; then
-              exit 1
-            fi
-            sleep 15
-          done
+          # Drop nextcloud from the monitor, and add homeassistant, before
+          # the instance is deleted. The stack id stays
+          # nextcloud-monitoring-stack. The full deploy below updates it
+          # again if organization-stack needs the same template.
+          pnpm cdk deploy nextcloud-monitoring-stack --exclusively --require-approval never
 
-          # DeletionPolicy on the deployed StaticIp is Retain. CloudFormation
-          # uses that previous policy when the resource leaves the template,
-          # which would keep nextcloud-ip allocated. The prepare update keeps
-          # the resource and sets DeletionPolicy to Delete. The deploy below
-          # then removes it, and CloudFormation releases the address.
-          prepare_static_ip=no
-          case "$static_ip_status" in
-            ABSENT|DELETE_COMPLETE)
-              echo "nextcloud StaticIp is already gone (${static_ip_status})."
-              ;;
-            CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE)
-              echo "nextcloud StaticIp is ${static_ip_status}. Will set DeletionPolicy to Delete before removing it."
-              prepare_static_ip=yes
-              ;;
-            *)
-              echo "Refusing to continue while nextcloud StaticIp is ${static_ip_status}."
-              exit 1
-              ;;
-          esac
-
-          # The live nextcloud policy denies Update:Delete on StaticIp.
-          # Drop that deny before the template removes the address. Instance
-          # replace and delete stay denied.
-          instance_only='{"Statement":[
-            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
-            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          aws cloudformation set-stack-policy --stack-name nextcloud-stack --stack-policy-body "$instance_only"
-          if [ "$prepare_static_ip" = yes ]; then
-            pnpm cdk deploy nextcloud-stack --exclusively --require-approval never \
-              -c prepareNextcloudStaticIpRelease=true
-          fi
+          # The stacks are gone from the CDK app, so cdk destroy cannot see
+          # them. Retain would also leave the instance, users, secrets, and
+          # bucket. The script deletes those names and is a no-op once they
+          # are gone. IAM from the role update above can take a few seconds.
+          bash retire/destroy-nextcloud.sh
 
           # A stack left in ROLLBACK_COMPLETE cannot be updated. Only a delete
           # is accepted. This matches that status only, and only onlyoffice-stack.
@@ -291,9 +244,9 @@ jobs:
           # The first deploy creates it with serving=no, so a missing secret
           # keeps the address and ports 80/443. DeletionPolicy on the live
           # StaticIp is Retain, and the stack policy denies Update:Delete.
-          # Same two-step as nextcloud-ip: drop the deny, set DeletionPolicy
-          # to Delete while StaticIp is still in the template, then the
-          # deploy below omits it and closes public 80/443.
+          # Drop the static-IP deny, set DeletionPolicy to Delete while
+          # StaticIp is still in the template, then the deploy below omits
+          # it and closes public 80/443.
           tunnel_serving=no
           tunnel_raw=""
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
@@ -382,10 +335,8 @@ jobs:
 
           # personal-database-stack is imported. After this deploy, the
           # database protection step denies replace and delete of logical
-          # ID Database. onlyoffice-stack depends on nextcloud-stack, so
-          # nextcloud-ip is released before onlyoffice-ip is allocated.
-          # personalWebTunnelServing omits personal-web-ip and closes public
-          # 80/443. Without it, the template keeps both.
+          # ID Database. personalWebTunnelServing omits personal-web-ip and
+          # closes public 80/443. Without it, the template keeps both.
           deploy_context=()
           if [ "$tunnel_serving" = "yes" ]; then
             deploy_context+=(-c personalWebTunnelServing=true)
@@ -396,12 +347,10 @@ jobs:
             iam-stack \
             nextcloud-monitoring-stack \
             ente-stack \
-            db-backup-stack \
             s3-vectors-stack \
             searxng-stack \
             ssm-stack \
             vaultwarden-stack \
-            nextcloud-stack \
             onlyoffice-stack \
             opencloud-stack \
             mailcow-stack \
@@ -413,8 +362,7 @@ jobs:
             organization-stack
       # Stack policies are not a CDK setting. Deny replacing or deleting the
       # Lightsail instance. Stacks that still have a static IP also deny
-      # replacing or deleting that IP. nextcloud-stack and homeassistant-stack
-      # do not have one.
+      # replacing or deleting that IP. homeassistant-stack does not have one.
       # personal-site-stack drops the static IP deny after the tunnel is
       # serving and personal-web-ip has been released. In-place updates still
       # apply. To replace an instance on purpose, see docs/stack-policies.md.
@@ -427,7 +375,6 @@ jobs:
           instance_only='{"Statement":[
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          aws cloudformation set-stack-policy --stack-name nextcloud-stack --stack-policy-body "$instance_only"
           aws cloudformation set-stack-policy --stack-name homeassistant-stack --stack-policy-body "$instance_only"
           if [ "${PERSONAL_WEB_TUNNEL_SERVING:-no}" = "yes" ]; then
             aws cloudformation set-stack-policy --stack-name personal-site-stack --stack-policy-body "$instance_only"
