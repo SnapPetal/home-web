@@ -696,6 +696,19 @@ function operatorPolicyGroups(
         secretArn(CONFIG.personalSite.tunnelServingSecretName),
       ],
     ),
+    // Same size reason as the personal-web grant above. These two secrets only.
+    allow(
+      "ManageSearxngTunnelSecrets",
+      [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:PutSecretValue",
+      ],
+      [
+        secretArn(CONFIG.searxng.tunnelSecretName),
+        secretArn(CONFIG.searxng.tunnelServingSecretName),
+      ],
+    ),
     allow(
       "PassCdkCloudFormationRole",
       ["iam:PassRole"],

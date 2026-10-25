@@ -266,6 +266,27 @@ new GithubOidcStack(app, "github-oidc-stack", {
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.searxng.secretName}-*`,
       ],
     }),
+    // The container deploy injects the tunnel token. There is no instance
+    // reader on this service. The serving secret has no token. This role
+    // cannot write the serving flag; that flip stays a hand edit.
+    new iam.PolicyStatement({
+      sid: "ReadSearxngTunnelSecrets",
+      actions: ["secretsmanager:GetSecretValue"],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.searxng.tunnelSecretName}-*`,
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.searxng.tunnelServingSecretName}-*`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "WriteSearxngTunnelToken",
+      actions: [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:PutSecretValue",
+      ],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.searxng.tunnelSecretName}-*`,
+      ],
+    }),
     // Lightsail's IAM model does not reliably support resource-level ARNs
     // for these deploy/read actions. The container deploy scripts call them.
     new iam.PolicyStatement({

@@ -43,13 +43,13 @@ Its generated credentials are retained in the Secrets Manager secret `cloudflare
 
 ## SearXNG
 
-`searxng-stack` runs SearXNG on a Lightsail container service named `searxng` (Nano, scale 1: 0.25 vCPU, 512 MB, $7/month). The public endpoint forwards HTTPS to container port 8080 and health-checks `/healthz`. The hostname is `search.thonbecker.biz`, with a Lightsail-managed certificate. Cloudflare Access app `search` stays in front of the site, so the limiter and Valkey are off.
+`searxng-stack` runs SearXNG on a Lightsail container service named `searxng` (Nano, scale 1: 0.25 vCPU, 512 MB, $7/month). While `searxng/tunnel-serving` is `no`, the public endpoint forwards HTTPS to container port 8080 and health-checks `/healthz`. The hostname is `search.thonbecker.biz`, with a Lightsail-managed certificate kept for rollback. Cloudflare Access app `search` stays in front of the site, so the limiter and Valkey are off.
 
-The container image is `.infrastructure/searxng/` (the `FROM` line pins `searxng/searxng` by digest, `settings.yml` baked in). Lightsail container services are x86_64, so the deploy builds `--platform linux/amd64` and pushes to the private ECR repository `searxng`. GitHub-hosted runners do not include `lightsailctl`, which `aws lightsail push-container-image` requires, so the workflow does not push to the container service's own registry.
+The container image is `.infrastructure/searxng/` (the `FROM` line pins `searxng/searxng` by digest, `settings.yml` baked in). A second container runs official `cloudflare/cloudflared` `2026.10.3` (stable release, no LTS channel, not FIPS), pinned in `.infrastructure/searxng/cloudflared/Dockerfile`. Its entrypoint is `cloudflared --no-autoupdate tunnel run`. Lightsail container services are x86_64, so the deploy builds both images `--platform linux/amd64` and pushes them to the private ECR repository `searxng`. GitHub-hosted runners do not include `lightsailctl`, which `aws lightsail push-container-image` requires, so the workflow does not push to the container service's own registry. Nano stays 512 MB. cloudflared's steady RSS is about 30–50 MB on top of SearXNG. Move the power to Micro (1 GB, $10/month) only if the node is OOM-killed.
 
-`cdk deploy` creates the service, certificate, ECR repository, and the Secrets Manager secret `searxng/secret`. `.infrastructure/searxng/deploy.sh` then pushes the image and calls `create-container-service-deployment`. `SEARXNG_SECRET` is not in git. Lightsail keeps container environment variables in plaintext in the deployment configuration (`get-container-services` and CloudTrail can both show it).
+`cdk deploy` creates the service, certificate, ECR repository, and the Secrets Manager secrets `searxng/secret`, `searxng/cloudflare-tunnel`, and `searxng/tunnel-serving` (`{"serving":"no"}`). `.infrastructure/searxng/deploy.sh` then pushes the image and calls `create-container-service-deployment`. `SEARXNG_SECRET` and `TUNNEL_TOKEN` are not in git. Lightsail keeps container environment variables in plaintext in the deployment configuration (`get-container-services` and CloudTrail can both show them). The connector is added only after the tunnel token is a real token. When `serving` is `yes`, the deployment has no public endpoint.
 
-The deploy script attaches `search.thonbecker.biz` only once the Lightsail certificate is `ISSUED`. The proxied `search` CNAME points at the service hostname (no scheme, no trailing slash), with SSL mode Full (strict).
+The deploy script attaches `search.thonbecker.biz` only once the Lightsail certificate is `ISSUED`, and only while `serving` is `no`. Public DNS is a proxied CNAME to `<tunnel-uuid>.cfargotunnel.com`. The tunnel origin is `http://localhost:8080` inside the deployment. `.infrastructure/searxng/create-tunnel.sh` creates that remotely managed tunnel and stores the token. It does not change DNS. Run it from the Deploy workflow with `create_searxng_tunnel` after the production environment has `CLOUDFLARE_API_TOKEN` (Account / Cloudflare Tunnel / Edit) and `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Ente Photos
 
@@ -103,7 +103,7 @@ The OpenCloud instance bundle is unchanged. User data on that host does not re-r
 
 ## Personal site
 
-`personal-site-stack` serves `thonbecker.biz` and `www.thonbecker.biz` from S3 and CloudFront, and runs the Spring Boot jar on Lightsail instance `personal-web` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month). Temurin 25 is the JDK. There is no container. `app.thonbecker.biz` and `booking.thonbecker.biz` are published by a remotely managed Cloudflare Tunnel on that instance. SearXNG stays on the Lightsail container service `searxng`; `search.thonbecker.biz` uses the same tunnel, with the container service URL as its origin. The apex and `www` stay on CloudFront. Static IP `personal-web-ip` stays attached until `personal-web/tunnel-serving` is `serving=yes`. The next deploy then releases it and closes public 80 and 443. Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month). S3 and CloudFront for this site are request and transfer charges.
+`personal-site-stack` serves `thonbecker.biz` and `www.thonbecker.biz` from S3 and CloudFront, and runs the Spring Boot jar on Lightsail instance `personal-web` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month). Temurin 25 is the JDK. There is no container. `app.thonbecker.biz` and `booking.thonbecker.biz` are published by a remotely managed Cloudflare Tunnel on that instance. SearXNG stays on the Lightsail container service `searxng` and publishes `search.thonbecker.biz` from its own tunnel. Remove the search hostname from the personal-web tunnel after `searxng/tunnel-serving` is `yes`. The apex and `www` stay on CloudFront. Static IP `personal-web-ip` stays attached until `personal-web/tunnel-serving` is `serving=yes`. The next deploy then releases it and closes public 80 and 443. Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month). S3 and CloudFront for this site are request and transfer charges.
 
 The database is `dbmaster` on the Lightsail Postgres `personal-database`, over `sslmode=require` with public mode off.
 
@@ -115,11 +115,11 @@ SnapPetal/personal-web publishes `static-site/`, the portrait and favicon, and `
 
 ## Image pins
 
-Dependabot reads Docker `FROM` lines, GitHub Actions, and the pnpm lockfile under `.infrastructure/`. It does not read TypeScript or shell. The instance image pins live in `.infrastructure/images/*/Dockerfile`. CDK reads those lines at synth time and writes them into the launch script and into `nextcloud/images` or `vaultwarden/images`. SearXNG and both Ente images keep their `FROM` lines in the Dockerfiles the deploy scripts already build.
+Dependabot reads Docker `FROM` lines, GitHub Actions, and the pnpm lockfile under `.infrastructure/`. It does not read TypeScript or shell. The instance image pins live in `.infrastructure/images/*/Dockerfile`. CDK reads those lines at synth time and writes them into the launch script and into `nextcloud/images` or `vaultwarden/images`. SearXNG, the SearXNG cloudflared pin, and both Ente images keep their `FROM` lines in the Dockerfiles the deploy scripts already build.
 
 A merged pin follows the normal deploy on `main`:
 
-- SearXNG and Ente museum are rebuilt and rolled onto their Lightsail container services.
+- SearXNG and Ente museum are rebuilt and rolled onto their Lightsail container services. The cloudflared pin is pushed to the `searxng` repository and rolled on a deploy that includes the connector.
 - The Ente photos site is the static export from the pinned web image. Deploy publishes it and invalidates CloudFront.
 - Nextcloud and Vaultwarden update the image secret and the launch-script copy of the pin. CloudFormation does not replace the instance, and user data does not run again. The containers stay on the image they already pulled until the image-apply timer is on the instance.
 

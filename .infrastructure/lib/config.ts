@@ -90,8 +90,9 @@ export const CONFIG = {
 
   /**
    * SearXNG on a Lightsail container service. There is no SearXNG instance.
-   * `search.thonbecker.biz` is a public hostname on the personal-web tunnel.
-   * The tunnel origin is this service's default URL.
+   * `search.thonbecker.biz` moves to this service's own remotely managed
+   * tunnel. Until `tunnelServingSecretName` is `yes`, the public endpoint
+   * stays and the hostname can remain on the personal-web tunnel.
    * Names are shared by the stack outputs and `.infrastructure/searxng/deploy.sh`.
    */
   searxng: {
@@ -100,6 +101,18 @@ export const CONFIG = {
     serviceName: "searxng",
     certificateName: "search-thonbecker-biz",
     secretName: "searxng/secret",
+    /**
+     * Remotely managed tunnel token. `.infrastructure/searxng/create_tunnel.py`
+     * writes it. The deploy script injects it as TUNNEL_TOKEN. Do not change
+     * the generate template once the token is filled.
+     */
+    tunnelSecretName: "searxng/cloudflare-tunnel",
+    /**
+     * `serving` stays `no` until search answers through this tunnel. The
+     * deploy script reads this and then omits the public endpoint. The token
+     * is not in this secret. The name is not a prefix of `tunnelSecretName`.
+     */
+    tunnelServingSecretName: "searxng/tunnel-serving",
     repositoryName: "searxng",
     containerPort: 8080,
     healthCheckPath: "/healthz",
@@ -301,11 +314,12 @@ export const CONFIG = {
      */
     tunnelSecretName: "personal-web/cloudflare-tunnel",
     /**
-     * `serving` stays `no` until app, booking, and search answer through the
-     * tunnel. The deploy workflow reads this secret and nothing else in it.
+     * `serving` stays `no` until app and booking answer through the tunnel.
+     * The deploy workflow reads this secret and nothing else in it.
      * The tunnel token is not in this secret. The name is not a prefix of
      * `tunnelSecretName`, so the instance reader's `cloudflare-tunnel-*`
      * grant does not cover it. `.github/workflows/deploy.yml` hardcodes it.
+     * search.thonbecker.biz is the SearXNG tunnel, not this one.
      */
     tunnelServingSecretName: "personal-web/tunnel-serving",
     readerUserName: "personal-web-instance",
