@@ -35,8 +35,8 @@ import {
 } from "./ssm-hybrid";
 
 /**
- * mailcow-dockerized on its own Lightsail instance. This stack does not change
- * Nextcloud, and it does not publish DNS records.
+ * mailcow-dockerized on its own Lightsail instance. This stack does not
+ * publish DNS records.
  *
  * Inbound mail is delivered to this host. Every outbound message is forced
  * through Amazon SES. Mailbox passwords and the SES SMTP password are

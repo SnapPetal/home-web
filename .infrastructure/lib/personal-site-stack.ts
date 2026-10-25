@@ -255,7 +255,8 @@ export class PersonalSiteStack extends Stack {
           // Changing SecretStringTemplate creates a new secret version and
           // replaces the live JSON, including the database password and the
           // Origin CA key. nextcloudUsername and nextcloudAppPassword stay
-          // for that reason. The jar no longer reads them.
+          // for that reason. Nextcloud is retired and the jar does not read
+          // them. Removing the keys would still rewrite the live secret.
           secretStringTemplate: JSON.stringify({
             dbHost: "REPLACE_ME",
             dbPort: "5432",

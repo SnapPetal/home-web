@@ -19,9 +19,11 @@ import { CONFIG } from "./config";
 
 /**
  * Hourly Lightsail status-check recovery. status.thonbecker.biz (Upptime)
- * checks the public URLs. This function is the restart path for the
- * instances in CONFIG.monitoredInstanceNames. The construct ids still say
- * Nextcloud because renaming them would replace the topic and the function.
+ * checks public URLs and is not configured in this repo. This function is
+ * the restart path for CONFIG.monitoredInstanceNames: vaultwarden,
+ * personal-web, and homeassistant. The stack id stays
+ * nextcloud-monitoring-stack, and the construct ids still say Nextcloud,
+ * so CloudFormation updates the topic and the function in place.
  */
 export class NextcloudMonitoringStack extends Stack {
   public readonly alertTopic: sns.Topic;
@@ -91,11 +93,6 @@ export class NextcloudMonitoringStack extends Stack {
       },
     });
 
-    const instanceArns = CONFIG.monitoredInstanceNames.map(
-      (name) =>
-        `arn:aws:lightsail:${CONFIG.region}:${this.account}:Instance/${name}`,
-    );
-
     monitorFn.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["lightsail:GetInstanceMetricData"],
@@ -103,6 +100,11 @@ export class NextcloudMonitoringStack extends Stack {
       }),
     );
 
+    // Lightsail authorizes these on the instance UUID
+    // (Instance/<uuid>). Instance/<name> never matches, so naming
+    // vaultwarden, personal-web, or homeassistant here would not let the
+    // function restart them. The handler only restarts
+    // CONFIG.monitoredInstanceNames.
     monitorFn.addToRolePolicy(
       new iam.PolicyStatement({
         actions: [
@@ -110,7 +112,9 @@ export class NextcloudMonitoringStack extends Stack {
           "lightsail:StartInstance",
           "lightsail:GetInstanceState",
         ],
-        resources: instanceArns,
+        resources: [
+          `arn:aws:lightsail:${CONFIG.region}:${this.account}:Instance/*`,
+        ],
       }),
     );
 

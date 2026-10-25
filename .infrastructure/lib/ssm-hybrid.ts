@@ -37,7 +37,7 @@ function assertSsmScripts(): void {
     create.includes("nextcloud") ||
     paste.includes("nextcloud")
   ) {
-    throw new Error("SSM scripts must not name the retired instance");
+    throw new Error("SSM scripts must not name the retired Nextcloud instance");
   }
   if (!register.includes("-register")) {
     throw new Error(

@@ -1,6 +1,6 @@
 # OpenCloud
 
-Separate Lightsail instance `opencloud`. It does not replace the Nextcloud instance.
+Separate Lightsail instance `opencloud` for `files.thonbecker.biz`.
 
 `files.thonbecker.biz` is proxied in Cloudflare (orange cloud), SSL mode Full (strict). The Lightsail firewall allows 80 and 443 only from Cloudflare's published ranges, and SSH only from the Lightsail browser client.
 

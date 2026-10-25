@@ -2,7 +2,7 @@
 
 Standard tier only. The agent makes outbound HTTPS calls to Systems Manager in `us-east-1`. No inbound port is opened. SSH stays limited to `lightsail-connect`. Session Manager is not enabled, and nothing in this directory calls `UpdateServiceSetting`.
 
-Hosts: `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and `homeassistant`. The retired Lightsail instance is not registered. On `mailcow`, `register-ssm-hybrid.sh` does not change the firewall or mail ports. `homeassistant` user data copies the script and a timer retries until the activation secret is filled, so that host does not need the paste below. The paste still works if the timer did not register it.
+Hosts: `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and `homeassistant`. Nextcloud is retired and is not registered. On `mailcow`, `register-ssm-hybrid.sh` does not change the firewall or mail ports. `homeassistant` user data copies the script and a timer retries until the activation secret is filled, so that host does not need the paste below. The paste still works if the timer did not register it.
 
 `ssm-stack` creates the IAM role `homeweb-ssm-hybrid` (trust `ssm.amazonaws.com`, `AmazonSSMManagedInstanceCore`) and an empty secret `ssm/activation/<instance>` for each host. The activation code is not a stack output and is not in git. `create-activations.sh` writes it. A code lasts 29 days. Nodes that have already registered stay registered after the code expires. `--force` mints a replacement code before then. Each code can register that one host 4 times, which leaves room for a rebuild.
 

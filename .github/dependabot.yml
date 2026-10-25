@@ -189,63 +189,6 @@ updates:
           - "patch"
 
   - package-ecosystem: "docker"
-    directory: "/.infrastructure/images/nextcloud"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "08:00"
-      timezone: "America/Chicago"
-    open-pull-requests-limit: 2
-    labels:
-      - "dependencies"
-      - "infrastructure"
-    commit-message:
-      prefix: "chore(nextcloud)"
-    groups:
-      minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
-    directory: "/.infrastructure/images/valkey"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "08:00"
-      timezone: "America/Chicago"
-    open-pull-requests-limit: 2
-    labels:
-      - "dependencies"
-      - "infrastructure"
-    commit-message:
-      prefix: "chore(valkey)"
-    groups:
-      minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
-    directory: "/.infrastructure/images/clamav"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "08:00"
-      timezone: "America/Chicago"
-    open-pull-requests-limit: 2
-    labels:
-      - "dependencies"
-      - "infrastructure"
-    commit-message:
-      prefix: "chore(clamav)"
-    groups:
-      minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
     directory: "/.infrastructure/images/onlyoffice"
     schedule:
       interval: "weekly"
@@ -296,25 +239,6 @@ updates:
       - "infrastructure"
     commit-message:
       prefix: "chore(opencloud-radicale)"
-    groups:
-      minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
-    directory: "/.infrastructure/images/postgres"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "08:00"
-      timezone: "America/Chicago"
-    open-pull-requests-limit: 2
-    labels:
-      - "dependencies"
-      - "infrastructure"
-    commit-message:
-      prefix: "chore(postgres)"
     groups:
       minor-and-patch:
         update-types:

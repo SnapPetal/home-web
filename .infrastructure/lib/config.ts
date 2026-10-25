@@ -21,8 +21,8 @@ export const CONFIG = {
 
   /**
    * Standard-tier SSM hybrid nodes. Lightsail is not EC2, so these hosts
-   * register with an activation. The retired Lightsail instance is not in
-   * this list. Do not enable the advanced tier or Session Manager.
+   * register with an activation. Nextcloud is retired and is not in this
+   * list. Do not enable the advanced tier or Session Manager.
    * Activation codes are written by `.infrastructure/ssm/create-activations.sh`
    * into `ssm/activation/<instance>`. They are not in git.
    */
@@ -86,8 +86,12 @@ export const CONFIG = {
   /** CDN subdomain */
   cdnDomain: "cdn.thonbecker.com",
 
-  /** Lightsail instances the hourly monitor restarts on failed status checks. */
-  monitoredInstanceNames: ["nextcloud", "vaultwarden", "personal-web"],
+  /**
+   * Lightsail instances the hourly monitor restarts on failed status checks.
+   * Home Assistant is included. Its public firewall is SSH only; the check
+   * is the Lightsail status metric, not an HTTP probe. Nextcloud is retired.
+   */
+  monitoredInstanceNames: ["vaultwarden", "personal-web", "homeassistant"],
 
   /**
    * SearXNG on a Lightsail container service. There is no SearXNG instance.
@@ -165,33 +169,8 @@ export const CONFIG = {
   },
 
   /**
-   * Nextcloud on a Lightsail instance. Official images are pulled by
-   * `.infrastructure/nextcloud/user-data.sh`. Files stay on the instance disk.
-   */
-  nextcloud: {
-    domainName: "cloud.thonbecker.biz",
-    instanceName: "nextcloud",
-    blueprintId: "ubuntu_24_04",
-    bundleId: "medium_3_0",
-    availabilityZone: "us-east-1a",
-    runtimeSecretName: "nextcloud/runtime",
-    backupSecretName: "nextcloud-db-backup-user-secret-key",
-    readerUserName: "nextcloud-instance",
-    /** FROM lines under `.infrastructure/images/`. */
-    image: readPinnedImage(path.join(imageDir, "nextcloud/Dockerfile")),
-    valkeyImage: readPinnedImage(path.join(imageDir, "valkey/Dockerfile")),
-    clamavImage: readPinnedImage(path.join(imageDir, "clamav/Dockerfile")),
-    postgresImage: readPinnedImage(path.join(imageDir, "postgres/Dockerfile")),
-    imageSecretName: "nextcloud/images",
-    /** Existing Lightsail managed Postgres. This stack does not create it. */
-    databaseName: "personal-database",
-    databaseDbName: "nextcloud",
-    dataDir: "/nc/data",
-  },
-
-  /**
    * OpenCloud on its own Lightsail instance. File contents use decomposeds3.
-   * Metadata stays on the instance disk. This does not replace Nextcloud.
+   * Metadata stays on the instance disk.
    */
   opencloud: {
     domainName: "files.thonbecker.biz",
@@ -372,7 +351,7 @@ export const CONFIG = {
 
   /**
    * Existing Lightsail Postgres in us-east-1. PersonalDatabaseStack imports
-   * this database. Nextcloud, Vaultwarden, Ente, and the personal site open
+   * this database. Vaultwarden, Ente, and the personal site open
    * their own databases on it. Values match the live database; several of
    * them are immutable and a mismatch replaces it.
    */
