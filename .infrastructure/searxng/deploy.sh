@@ -2,14 +2,19 @@
 # Build the SearXNG image, push it to the private ECR repository created by
 # searxng-stack, and roll it onto the Lightsail container service.
 #
-# CloudFormation creates the service, certificate, secret, and repository.
+# CloudFormation creates the service, certificate, secrets, and repository.
 # It cannot deploy the container: the image has to be pushed first, and
 # SEARXNG_SECRET must be read from Secrets Manager at deploy time. Lightsail
 # stores that variable in plaintext in the deployment configuration.
 #
+# When searxng/cloudflare-tunnel holds a tunnel token, the deployment also
+# runs cloudflared. The token is injected as TUNNEL_TOKEN and is not logged.
+# Ingress is the remotely managed tunnel config (search.thonbecker.biz ->
+# http://localhost:8080). While searxng/tunnel-serving is not yes, the
+# public endpoint stays. When it is yes, this script deploys without a
+# public endpoint and clears the Lightsail public domain names.
+#
 # Invoked from .github/workflows/deploy.yml after `cdk deploy`.
-# search.thonbecker.biz is published by the personal-web Cloudflare Tunnel.
-# This script keeps the default public URL, which is the tunnel origin.
 set -euo pipefail
 
 STACK_NAME="${SEARXNG_STACK_NAME:-searxng-stack}"
@@ -103,12 +108,103 @@ wait_for_service() {
   return 1
 }
 
+# stdout is the secret on success. stderr is the AWS error on failure.
+# 2 means the secret does not exist yet.
+read_secret() {
+  local secret_id="$1"
+  local attempt value rc err
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    err=$(mktemp)
+    set +e
+    value=$(aws secretsmanager get-secret-value \
+      --secret-id "$secret_id" \
+      --region "$AWS_REGION" \
+      --query SecretString \
+      --output text 2>"$err")
+    rc=$?
+    set -e
+    if [ "$rc" -eq 0 ]; then
+      rm -f "$err"
+      printf '%s' "$value"
+      return 0
+    fi
+    if grep -q "ResourceNotFoundException" "$err"; then
+      rm -f "$err"
+      return 2
+    fi
+    echo "Attempt ${attempt}: cannot read ${secret_id} yet." >&2
+    cat "$err" >&2
+    rm -f "$err"
+    if [ "$attempt" -eq 10 ]; then
+      return 1
+    fi
+    sleep 10
+  done
+  return 1
+}
+
+clear_public_domains() {
+  local names_json clear_json names_rc
+  names_json=$(mktemp)
+  aws lightsail get-container-services \
+    --service-name "$SERVICE_NAME" \
+    --region "$AWS_REGION" \
+    --query "containerServices[0].publicDomainNames" \
+    --output json >"$names_json"
+  set +e
+  python3 - "$names_json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    try:
+        names = json.load(handle) or {}
+    except json.JSONDecodeError:
+        sys.exit(2)
+if not isinstance(names, dict):
+    sys.exit(2)
+sys.exit(0 if any(names.values()) else 1)
+PY
+  names_rc=$?
+  set -e
+  rm -f "$names_json"
+  case "$names_rc" in
+    0) ;;
+    1)
+      echo "No Lightsail public domain names to remove"
+      return 0
+      ;;
+    *)
+      echo "Could not read Lightsail public domain names" >&2
+      return 1
+      ;;
+  esac
+  echo "Removing Lightsail public domain names before dropping the public endpoint"
+  clear_json=$(mktemp)
+  python3 - "$clear_json" "$SERVICE_NAME" <<'PY'
+import json
+import sys
+
+path, service = sys.argv[1:]
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump({"serviceName": service, "publicDomainNames": {}}, handle)
+PY
+  aws lightsail update-container-service \
+    --region "$AWS_REGION" \
+    --cli-input-json "file://${clear_json}" >/dev/null
+  rm -f "$clear_json"
+  sleep 10
+  wait_for_service ready
+}
+
 SERVICE_NAME=$(require_output ServiceName)
 REPOSITORY_URI=$(require_output RepositoryUri)
 CERTIFICATE_NAME=$(require_output CertificateName)
 DOMAIN_NAME=$(require_output DomainName)
 SECRET_NAME=$(require_output SecretName)
 SERVICE_URL=$(require_output ServiceUrl)
+TUNNEL_SECRET_NAME=$(require_output TunnelSecretName)
+TUNNEL_SERVING_SECRET_NAME=$(require_output TunnelServingSecretName)
 
 probe_service() {
   aws lightsail get-container-services \
@@ -123,6 +219,74 @@ probe_service() {
 echo "Waiting for Lightsail service ${SERVICE_NAME}"
 retry probe_service
 wait_for_service ready
+
+set +e
+serving_raw=$(read_secret "$TUNNEL_SERVING_SECRET_NAME")
+serving_rc=$?
+set -e
+case "$serving_rc" in
+  0) ;;
+  2)
+    echo "${TUNNEL_SERVING_SECRET_NAME} does not exist yet. Keeping the public endpoint."
+    serving_raw='{"serving":"no"}'
+    ;;
+  *)
+    echo "Refusing to deploy without a tunnel serving check." >&2
+    exit 1
+    ;;
+esac
+set +e
+serving=$(printf '%s' "$serving_raw" | python3 "$script_dir/../personal-site/read-tunnel-serving.py" "searxng/tunnel-serving")
+serving_parse_rc=$?
+set -e
+unset serving_raw
+if [ "$serving_parse_rc" -ne 0 ]; then
+  exit "$serving_parse_rc"
+fi
+if [ "$serving" != "yes" ]; then
+  serving=no
+fi
+echo "searxng tunnel serving=${serving}"
+
+set +e
+tunnel_raw=$(read_secret "$TUNNEL_SECRET_NAME")
+tunnel_rc=$?
+set -e
+case "$tunnel_rc" in
+  0) ;;
+  2)
+    echo "${TUNNEL_SECRET_NAME} does not exist yet. The connector is not deployed."
+    tunnel_raw='{"token":"REPLACE_ME","tunnelId":"REPLACE_ME"}'
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+set +e
+token=$(printf '%s' "$tunnel_raw" | python3 "$script_dir/tunnel_secret.py" extract-token)
+token_rc=$?
+set -e
+if [ "$token_rc" -ne 0 ]; then
+  unset tunnel_raw token
+  exit "$token_rc"
+fi
+set +e
+tunnel_id=$(printf '%s' "$tunnel_raw" | python3 "$script_dir/tunnel_secret.py" extract-tunnel-id)
+tunnel_id_rc=$?
+set -e
+unset tunnel_raw
+if [ "$tunnel_id_rc" -ne 0 ]; then
+  unset token tunnel_id
+  exit "$tunnel_id_rc"
+fi
+if [ -n "$token" ] && [ -n "${GITHUB_ACTIONS:-}" ]; then
+  echo "::add-mask::${token}"
+fi
+if [ "$serving" = "yes" ] && [ -z "$token" ]; then
+  echo "Refusing to remove the public endpoint until ${TUNNEL_SECRET_NAME} has a tunnel token." >&2
+  unset token
+  exit 1
+fi
 
 if [ -n "${GITHUB_SHA:-}" ]; then
   image_tag="${GITHUB_SHA:0:12}"
@@ -147,6 +311,42 @@ login_to_ecr() {
 retry login_to_ecr
 docker push "$image"
 
+cloudflared_image=""
+if [ -n "$token" ]; then
+  set +e
+  pin=$(python3 "$script_dir/render_deployment.py" cloudflared-pin "$script_dir/cloudflared/Dockerfile")
+  pin_rc=$?
+  set -e
+  if [ "$pin_rc" -ne 0 ]; then
+    exit "$pin_rc"
+  fi
+  cloudflared_version=$(printf '%s\n' "$pin" | sed -n '2p')
+  if [ -z "$cloudflared_version" ]; then
+    echo "cloudflared Dockerfile did not contain a version" >&2
+    exit 1
+  fi
+  cloudflared_image="${REPOSITORY_URI}:cloudflared-${cloudflared_version}"
+  echo "Building ${cloudflared_image} for linux/amd64"
+  docker build --platform linux/amd64 --pull \
+    -f "$script_dir/cloudflared/Dockerfile" \
+    -t "$cloudflared_image" \
+    "$script_dir/cloudflared"
+  architecture=$(docker image inspect "$cloudflared_image" --format '{{.Architecture}}')
+  if [ "$architecture" != "amd64" ]; then
+    echo "Refusing to push a ${architecture} cloudflared image." >&2
+    exit 1
+  fi
+  docker image inspect "$cloudflared_image" --format '{{json .Config.Entrypoint}}' |
+    python3 -c '
+import json, sys
+got = json.load(sys.stdin)
+want = ["cloudflared", "--no-autoupdate", "tunnel", "run"]
+if got != want:
+    sys.exit("cloudflared entrypoint is %s" % (got,))
+'
+  docker push "$cloudflared_image"
+fi
+
 secret=$(aws secretsmanager get-secret-value \
   --secret-id "$SECRET_NAME" \
   --region "$AWS_REGION" \
@@ -160,48 +360,24 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then
   echo "::add-mask::${secret}"
 fi
 
-deployment_json=$(mktemp)
-trap 'rm -f "$deployment_json"' EXIT
-chmod 600 "$deployment_json"
-SECRET="$secret" IMAGE="$image" SERVICE_NAME="$SERVICE_NAME" \
-  DOMAIN_NAME="$DOMAIN_NAME" python3 - "$deployment_json" <<'PY'
-import json
-import os
-import sys
+if [ "$serving" = "yes" ]; then
+  clear_public_domains
+fi
 
-path = sys.argv[1]
-service = os.environ["SERVICE_NAME"]
-document = {
-    "serviceName": service,
-    "containers": {
-        service: {
-            "image": os.environ["IMAGE"],
-            "environment": {
-                "SEARXNG_SETTINGS_PATH": "/opt/searxng/settings.yml",
-                "SEARXNG_BASE_URL": f"https://{os.environ['DOMAIN_NAME']}/",
-                "SEARXNG_SECRET": os.environ["SECRET"],
-                "SEARXNG_LIMITER": "false",
-                "SEARXNG_IMAGE_PROXY": "true",
-            },
-            "ports": {"8080": "HTTP"},
-        }
-    },
-    "publicEndpoint": {
-        "containerName": service,
-        "containerPort": 8080,
-        "healthCheck": {
-            "path": "/healthz",
-            "successCodes": "200",
-            "healthyThreshold": 2,
-            "unhealthyThreshold": 2,
-            "timeoutSeconds": 5,
-            "intervalSeconds": 30,
-        },
-    },
+deployment_json=$(mktemp)
+chmod 600 "$deployment_json"
+cleanup_deployment() {
+  if [ -n "${deployment_json:-}" ] && [ -f "${deployment_json}" ]; then
+    shred -u "$deployment_json" 2>/dev/null || rm -f "$deployment_json"
+  fi
 }
-with open(path, "w", encoding="utf-8") as handle:
-    json.dump(document, handle)
-PY
+trap cleanup_deployment EXIT
+SECRET="$secret" IMAGE="$image" SERVICE_NAME="$SERVICE_NAME" \
+  DOMAIN_NAME="$DOMAIN_NAME" CLOUDFLARED_IMAGE="$cloudflared_image" \
+  TUNNEL_TOKEN="$token" SEARXNG_TUNNEL_SERVING="$serving" \
+  SEARXNG_PORT=8080 SEARXNG_HEALTH_PATH=/healthz \
+  python3 "$script_dir/render_deployment.py" "$deployment_json"
+unset secret
 
 echo "Creating Lightsail deployment for ${image}"
 create_deployment() {
@@ -210,9 +386,9 @@ create_deployment() {
     --cli-input-json "file://${deployment_json}" >/dev/null
 }
 retry create_deployment
-rm -f "$deployment_json"
+cleanup_deployment
 trap - EXIT
-unset secret
+unset token
 
 echo "Waiting for the deployment to become active"
 wait_for_service active
@@ -221,8 +397,24 @@ hostname=${SERVICE_URL#https://}
 hostname=${hostname#http://}
 hostname=${hostname%/}
 echo "Container service URL: ${SERVICE_URL}"
-echo "Tunnel origin hostname for search.thonbecker.biz: ${hostname}"
-echo "Point search.thonbecker.biz at the personal-web tunnel, not at this hostname."
+if [ "$serving" = "yes" ]; then
+  echo "Public endpoint omitted. ${DOMAIN_NAME} must already be a proxied CNAME to the searxng tunnel."
+  if [ -n "$tunnel_id" ]; then
+    echo "Tunnel CNAME target: ${tunnel_id}.cfargotunnel.com"
+  fi
+  echo "Follow-up: remove ${DOMAIN_NAME} from personal-web tunnel 748595ab-d33a-4a87-9196-fe6f42999ecb after this hostname answers."
+  echo "Lightsail certificate ${CERTIFICATE_NAME} stays in the stack for a rollback deploy with serving=no."
+  exit 0
+fi
+if [ -n "$cloudflared_image" ]; then
+  echo "cloudflared is in this deployment. The public endpoint stays until ${TUNNEL_SERVING_SECRET_NAME} is yes."
+  if [ -n "$tunnel_id" ]; then
+    echo "After the tunnel is Healthy, point ${DOMAIN_NAME} at ${tunnel_id}.cfargotunnel.com."
+  fi
+else
+  echo "${TUNNEL_SECRET_NAME} token is not set. cloudflared is not in this deployment."
+  echo "${DOMAIN_NAME} stays on the personal-web tunnel. The public endpoint stays up."
+fi
 
 cert_json=$(mktemp)
 aws lightsail get-certificates \
@@ -272,7 +464,8 @@ if [ "$cert_status" != "ISSUED" ]; then
   exit 0
 fi
 
-# Query only the domain map. The full service document includes SEARXNG_SECRET.
+# Query only the domain map. The full service document includes SEARXNG_SECRET
+# and, once the connector is deployed, TUNNEL_TOKEN.
 service_json=$(mktemp)
 aws lightsail get-container-services \
   --service-name "$SERVICE_NAME" \
@@ -318,5 +511,5 @@ aws lightsail update-container-service \
   --cli-input-json "file://${attach_json}" >/dev/null
 rm -f "$attach_json"
 wait_for_service active
-echo "Attached ${DOMAIN_NAME}. Leave the DNS name on the personal-web tunnel."
-echo "This attachment is the rollback path. The tunnel origin stays ${hostname}."
+echo "Attached ${DOMAIN_NAME}. Leave the public DNS name on the tunnel CNAME."
+echo "This attachment is the rollback path while ${TUNNEL_SERVING_SECRET_NAME} is no."

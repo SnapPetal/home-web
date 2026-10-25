@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      create_searxng_tunnel:
+        description: "Create the searxng Cloudflare Tunnel and store its token"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   id-token: write
@@ -275,8 +281,8 @@ jobs:
           fi
 
           # personal-web-ip stays until personal-web/tunnel-serving
-          # says serving=yes. That field is set by hand after app, booking,
-          # and search answer through the tunnel. This secret has no token.
+          # says serving=yes. That field is set by hand after app and booking
+          # answer through the tunnel. This secret has no token.
           # The first deploy creates it with serving=no, so a missing secret
           # keeps the address and ports 80/443. DeletionPolicy on the live
           # StaticIp is Retain, and the stack policy denies Update:Delete.
@@ -443,9 +449,21 @@ jobs:
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/ServerBotAccount"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
           aws cloudformation set-stack-policy --stack-name organization-stack --stack-policy-body "$policy"
+      # Opt-in. A push to main does not call Cloudflare. The script is
+      # idempotent, stores the token in searxng/cloudflare-tunnel, and does
+      # not change DNS. Needs production secrets CLOUDFLARE_API_TOKEN
+      # (Account / Cloudflare Tunnel / Edit) and CLOUDFLARE_ACCOUNT_ID.
+      - name: Create SearXNG Cloudflare Tunnel
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_searxng_tunnel == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: .infrastructure/searxng/create-tunnel.sh
       # Image push and the Lightsail deployment run after the stack exists.
       # See .infrastructure/searxng/deploy.sh. The container service is x86_64;
-      # the script builds --platform linux/amd64.
+      # the script builds --platform linux/amd64. A real tunnel token adds
+      # cloudflared. searxng/tunnel-serving must be yes before the public
+      # endpoint is omitted.
       - name: Deploy SearXNG container
         run: .infrastructure/searxng/deploy.sh
       # Museum image, Lightsail deployment, and the static photos web publish.

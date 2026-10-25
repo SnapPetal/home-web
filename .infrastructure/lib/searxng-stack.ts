@@ -1,3 +1,5 @@
+import * as fs from "fs";
+import * as path from "path";
 import { CfnOutput, RemovalPolicy, Stack, StackProps } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as ecr from "aws-cdk-lib/aws-ecr";
@@ -17,15 +19,20 @@ import { CONFIG } from "./config";
  *   repository policy has to exist before Lightsail can pull. `.github/workflows/deploy.yml`
  *   runs `.infrastructure/searxng/deploy.sh` after `cdk deploy` to build the
  *   linux/amd64 image, push it, and call `create-container-service-deployment`.
- * - `SEARXNG_SECRET` is read from Secrets Manager in that script. Putting it
- *   on `CfnContainer` would copy the value into the CloudFormation template
- *   and the Lightsail deployment. The API stores container environment
- *   variables in plaintext either way; keeping the injection in the script
- *   at least keeps the value out of the template and out of git.
- * - The certificate cannot be attached until DNS validation succeeds, which
- *   cannot happen until this stack has created the certificate. The script
- *   attaches `search.thonbecker.biz` with `update-container-service` once the
- *   certificate is ISSUED, and repeats that if a later stack update drops it.
+ * - `SEARXNG_SECRET` and, once the tunnel token is real, `TUNNEL_TOKEN` are
+ *   read from Secrets Manager in that script. Putting them on `CfnContainer`
+ *   would copy the values into the CloudFormation template. The API stores
+ *   container environment variables in plaintext either way; keeping the
+ *   injection in the script at least keeps the values out of the template
+ *   and out of git.
+ * - cloudflared is a second container in that deployment. Its image is the
+ *   official `cloudflare/cloudflared` pin under `.infrastructure/searxng/cloudflared/`,
+ *   rebuilt `linux/amd64` and pushed to this repository. Nano stays 512 MB.
+ *   cloudflared's steady RSS is about 30–50 MB on top of SearXNG.
+ * - While `searxng/tunnel-serving` is not `yes`, the script keeps the public
+ *   endpoint and attaches `search.thonbecker.biz` once the certificate is
+ *   ISSUED. When `serving` is `yes`, the deployment has no public endpoint.
+ *   The script refuses that until the tunnel token is set.
  */
 export class SearxngStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -42,12 +49,55 @@ export class SearxngStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
+    // Applied only when the secret is created. create_tunnel.py fills `token`
+    // from the Cloudflare tunnel. Do not change this template after that:
+    // a new secret version would replace the live token.
+    const tunnelSecret = new secretsmanager.Secret(this, "CloudflareTunnel", {
+      secretName: CONFIG.searxng.tunnelSecretName,
+      description:
+        "Remotely managed Cloudflare Tunnel token for searxng. The deploy script injects it as TUNNEL_TOKEN. Not stored in git. Lightsail stores container environment variables in plaintext.",
+      generateSecretString: {
+        secretStringTemplate: JSON.stringify({
+          token: "REPLACE_ME",
+          tunnelId: "REPLACE_ME",
+        }),
+        generateStringKey: "generatedUnused",
+        excludePunctuation: true,
+        passwordLength: 32,
+      },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // The deploy role reads this and does not write it. `serving` stays "no"
+    // until search.thonbecker.biz answers through this tunnel. The next
+    // container deploy then omits the public endpoint.
+    const tunnelServingSecret = new secretsmanager.Secret(
+      this,
+      "CloudflareTunnelServing",
+      {
+        secretName: CONFIG.searxng.tunnelServingSecretName,
+        description:
+          "Set serving to yes only after search.thonbecker.biz answers through the searxng tunnel. The deploy script then omits the Lightsail public endpoint.",
+        generateSecretString: {
+          secretStringTemplate: JSON.stringify({
+            serving: "no",
+          }),
+          generateStringKey: "generatedUnused",
+          excludePunctuation: true,
+          passwordLength: 32,
+        },
+        removalPolicy: RemovalPolicy.RETAIN,
+      },
+    );
+
     const certificate = new lightsail.CfnCertificate(this, "Certificate", {
       certificateName: CONFIG.searxng.certificateName,
       domainName: CONFIG.searxng.domainName,
     });
 
-    // Nano is 0.25 vCPU, 512 MB RAM, $7/month at scale 1.
+    // Nano is 0.25 vCPU, 512 MB RAM, $7/month at scale 1. SearXNG and
+    // cloudflared share that memory. Stay on Nano unless the node is
+    // OOM-killed; Micro is 1 GB at $10/month.
     const service = new lightsail.CfnContainer(this, "Service", {
       serviceName: CONFIG.searxng.serviceName,
       power: "nano",
@@ -87,7 +137,7 @@ export class SearxngStack extends Stack {
     new CfnOutput(this, "ServiceUrl", {
       value: service.attrUrl,
       description:
-        "Default Lightsail URL. The personal-web tunnel uses this hostname as the origin for search.thonbecker.biz.",
+        "Default Lightsail URL. It stays up until searxng/tunnel-serving is yes. The searxng tunnel origin is http://localhost:8080.",
     });
     new CfnOutput(this, "RepositoryUri", {
       value: repository.repositoryUri,
@@ -101,6 +151,57 @@ export class SearxngStack extends Stack {
     new CfnOutput(this, "SecretName", {
       value: secret.secretName,
     });
+    new CfnOutput(this, "TunnelSecretName", {
+      value: tunnelSecret.secretName,
+    });
+    new CfnOutput(this, "TunnelServingSecretName", {
+      value: tunnelServingSecret.secretName,
+      description:
+        "Set serving to yes after search.thonbecker.biz answers through the searxng tunnel. The next container deploy then omits the public endpoint.",
+    });
+
+    const createTunnel = fs.readFileSync(
+      path.join(__dirname, "../searxng/create_tunnel.py"),
+      "utf8",
+    );
+    for (const needle of [
+      CONFIG.searxng.tunnelSecretName,
+      CONFIG.searxng.domainName,
+      `http://localhost:${CONFIG.searxng.containerPort}`,
+      CONFIG.region,
+      '"config_src": "cloudflare"',
+    ]) {
+      if (!createTunnel.includes(needle)) {
+        throw new Error(`create_tunnel.py must include ${needle}`);
+      }
+    }
+    if (createTunnel.includes("dns_records")) {
+      throw new Error("create_tunnel.py must not call the Cloudflare DNS API");
+    }
+    const cloudflaredDockerfile = fs.readFileSync(
+      path.join(__dirname, "../searxng/cloudflared/Dockerfile"),
+      "utf8",
+    );
+    if (
+      !cloudflaredDockerfile.includes("cloudflare/cloudflared:") ||
+      !cloudflaredDockerfile.includes("@sha256:")
+    ) {
+      throw new Error(
+        "cloudflared Dockerfile must pin cloudflare/cloudflared by digest",
+      );
+    }
+    const deployScript = fs.readFileSync(
+      path.join(__dirname, "../searxng/deploy.sh"),
+      "utf8",
+    );
+    if (
+      !deployScript.includes("TunnelServingSecretName") ||
+      !deployScript.includes("TUNNEL_TOKEN")
+    ) {
+      throw new Error(
+        "deploy.sh must read the serving output and inject TUNNEL_TOKEN",
+      );
+    }
     new CfnOutput(this, "ImagePullerRoleArn", {
       value: service.attrPrivateRegistryAccessEcrImagePullerRolePrincipalArn,
       description: "Principal allowed to pull the searxng ECR repository",

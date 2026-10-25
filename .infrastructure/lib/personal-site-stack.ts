@@ -54,9 +54,11 @@ interface PersonalSiteStackProps extends StackProps {
  * app and booking are published by a remotely managed Cloudflare Tunnel.
  * cloudflared runs on this instance and dials out. The token is
  * `personal-web/cloudflare-tunnel`. `personal-web/tunnel-serving`
- * stays `no` until those names, and `search.thonbecker.biz`, answer through
- * the tunnel. Pass `-c personalWebTunnelServing=true` only after that.
+ * stays `no` until those names answer through the tunnel. Pass
+ * `-c personalWebTunnelServing=true` only after that.
  * That context drops the static IP and leaves SSH as the only public port.
+ * `search.thonbecker.biz` is the SearXNG tunnel. Remove that hostname from
+ * this tunnel after `searxng/tunnel-serving` is `yes`.
  * `-c preparePersonalWebStaticIpRelease=true` keeps the IP and sets its
  * deletion policy to Delete so the following update can release it.
  * The deploy workflow passes those contexts. Do not pass both at once.
@@ -312,7 +314,7 @@ export class PersonalSiteStack extends Stack {
       {
         secretName: CONFIG.personalSite.tunnelServingSecretName,
         description:
-          "Set serving to yes only after app, booking, and search answer through the personal-web tunnel. The deploy workflow reads this before it releases personal-web-ip.",
+          "Set serving to yes only after app and booking answer through the personal-web tunnel. The deploy workflow reads this before it releases personal-web-ip.",
         generateSecretString: {
           secretStringTemplate: JSON.stringify({
             serving: "no",
@@ -500,7 +502,7 @@ export class PersonalSiteStack extends Stack {
     new CfnOutput(this, "TunnelServingSecretName", {
       value: tunnelServingSecret.secretName,
       description:
-        "Set serving to yes after the tunnel hostnames answer. The next deploy then releases personal-web-ip.",
+        "Set serving to yes after app and booking answer. The next deploy then releases personal-web-ip.",
     });
     new CfnOutput(this, "AppDomainName", {
       value: CONFIG.personalSite.appDomainName,
