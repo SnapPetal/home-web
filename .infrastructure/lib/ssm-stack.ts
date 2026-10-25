@@ -9,6 +9,7 @@ import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { CONFIG } from "./config";
+import { addWeeklyUbuntuPatch } from "./ssm-patch";
 import { ssmActivationSecretName, ssmRegisterScriptBody } from "./ssm-hybrid";
 
 /** CloudFormation stack name. The deploy workflow passes this name. */
@@ -52,7 +53,7 @@ export class SsmStack extends Stack {
       ...props,
       terminationProtection: true,
       description:
-        "Standard-tier SSM hybrid role and activation secrets for Lightsail. No Session Manager.",
+        "SSM hybrid registration and the Sunday Ubuntu 24.04 security patch window. No Session Manager.",
     });
 
     // Trust policy matches the hybrid service role in the SSM user guide:
@@ -131,5 +132,9 @@ export class SsmStack extends Stack {
       description:
         "Holds the registration script, not an activation code. User data copies it.",
     });
+
+    // New resources only. Do not change the activation secrets above:
+    // a new generateSecretString drops the code create-activations.sh stored.
+    addWeeklyUbuntuPatch(this);
   }
 }

@@ -51,6 +51,36 @@ export const CONFIG = {
       "mailcow",
       "homeassistant",
     ],
+    /**
+     * Sunday security patch. The window opens at 04:15 America/Chicago,
+     * after the nightly unattended-upgrades reboot slot (mailcow at 04:00),
+     * so that shutdown cannot cut apt off. Tasks run one host at a time in
+     * `order`. The patch script reboots only when /var/run/reboot-required
+     * exists, one minute after the command exits.
+     * Maintenance windows have no charge. One hybrid Run Command per host
+     * is $0.002 (since 2026-09-30). Six hosts are about $0.05 a month.
+     * No Session Manager, Automation, OpsCenter, or CloudWatch Logs.
+     */
+    weeklyPatch: {
+      windowName: "homeweb-weekly-ubuntu-2404",
+      documentName: "Homeweb-Ubuntu2404SecurityPatch",
+      roleName: "homeweb-ssm-patch-window",
+      logBucketName: "homeweb-ssm-patch-logs-thonbecker",
+      schedule: "cron(15 4 ? * SUN *)",
+      scheduleTimezone: "America/Chicago",
+      durationHours: 4,
+      cutoffHours: 0,
+      logRetentionDays: 14,
+      commandTimeoutSeconds: 2400,
+      order: [
+        "homeassistant",
+        "onlyoffice",
+        "vaultwarden",
+        "opencloud",
+        "personal-web",
+        "mailcow",
+      ],
+    },
   },
 
   /**
