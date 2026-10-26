@@ -73,12 +73,6 @@ jobs:
           # again if organization-stack needs the same template.
           pnpm cdk deploy nextcloud-monitoring-stack --exclusively --require-approval never
 
-          # The stacks are gone from the CDK app, so cdk destroy cannot see
-          # them. Retain would also leave the instance, users, secrets, and
-          # bucket. The script deletes those names and is a no-op once they
-          # are gone. IAM from the role update above can take a few seconds.
-          bash retire/destroy-nextcloud.sh
-
           # A stack left in ROLLBACK_COMPLETE cannot be updated. Only a delete
           # is accepted. This matches that status only, and only onlyoffice-stack.
           # Termination protection is set at create time, including when the
