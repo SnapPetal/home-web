@@ -261,9 +261,10 @@ export class PersonalSiteStack extends Stack {
         generateSecretString: {
           // Changing SecretStringTemplate creates a new secret version and
           // replaces the live JSON, including the database password and the
-          // Origin CA key. nextcloudUsername and nextcloudAppPassword are
-          // unused by the jar. They stay so this update does not rewrite
-          // the live secret.
+          // Origin CA key. nextcloudUsername and nextcloudAppPassword stay
+          // in this template so CloudFormation does not publish that version.
+          // drop_runtime_nextcloud_keys.py removes them from the live value
+          // and copies every other field unchanged.
           secretStringTemplate: JSON.stringify({
             dbHost: "REPLACE_ME",
             dbPort: "5432",

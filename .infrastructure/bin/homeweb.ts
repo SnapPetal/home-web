@@ -24,8 +24,10 @@ import { SsmStack } from "../lib/ssm-stack";
 import { HomeassistantStack } from "../lib/homeassistant-stack";
 import { CONFIG } from "../lib/config";
 import { assertRetiredMonitoringScript } from "../lib/budget-alerts";
+import { assertPersonalWebRuntimeSecretStays } from "../lib/personal-web-runtime-secret";
 
 assertRetiredMonitoringScript();
+assertPersonalWebRuntimeSecretStays();
 
 const app = new cdk.App();
 
@@ -276,6 +278,20 @@ new GithubOidcStack(app, "github-oidc-stack", {
       actions: ["secretsmanager:GetSecretValue"],
       resources: [
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.tunnelServingSecretName}-*`,
+      ],
+    }),
+    // SecretStringTemplate still contains the Nextcloud keys. Changing it
+    // makes CloudFormation publish a new version and replace dbPassword and
+    // the Origin CA material. This statement lets the deploy script copy the
+    // live JSON back without those two keys. No rotate and no other secret.
+    new iam.PolicyStatement({
+      sid: "DropPersonalWebNextcloudKeys",
+      actions: [
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:PutSecretValue",
+      ],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.runtimeSecretName}-*`,
       ],
     }),
     new iam.PolicyStatement({
