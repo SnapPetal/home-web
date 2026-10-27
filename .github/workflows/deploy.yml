@@ -62,12 +62,13 @@ jobs:
           done
           pnpm cdk synth
           # UpdateTerminationProtection and DeleteStack on onlyoffice-stack,
-          # and the same actions plus the Budgets subscriber calls for
-          # nextcloud-monitoring-stack, are added to
-          # GitHubActionsHomeWebProdDeploy below. CDK itself uses the
-          # bootstrap roles, which this role can already assume.
-          # SendCommand for Homeweb-PersonalWebApply is on this role too.
-          # The document is created by the personal-site deploy below.
+          # and budgets:ViewBudget plus budgets:ModifyBudget on this
+          # account's budgets, are added to GitHubActionsHomeWebProdDeploy
+          # below. This exclusive deploy runs before the retire step so a
+          # re-run of the workflow has those actions before DescribeBudgets.
+          # CDK itself uses the bootstrap roles, which this role can already
+          # assume. SendCommand for Homeweb-PersonalWebApply is on this role
+          # too. The document is created by the personal-site deploy below.
           pnpm cdk deploy github-oidc-stack --exclusively --require-approval never
 
           # A stack left in ROLLBACK_COMPLETE cannot be updated. Only a delete

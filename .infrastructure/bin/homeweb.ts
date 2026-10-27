@@ -254,17 +254,14 @@ new GithubOidcStack(app, "github-oidc-stack", {
       actions: ["cloudformation:ListExports", "cloudformation:ListImports"],
       resources: ["*"],
     }),
-    // Budgets subscriber APIs do not accept resource ARNs.
+    // IAM authorizes the Budgets APIs as these two actions. DescribeBudgets,
+    // DescribeNotificationsForBudget, and DescribeSubscribersForNotification
+    // are ViewBudget. CreateSubscriber and DeleteSubscriber are ModifyBudget.
+    // The denied resource is this account's budgets, with no Region in the ARN.
     new iam.PolicyStatement({
       sid: "SwitchBudgetAlertsToEmail",
-      actions: [
-        "budgets:DescribeBudgets",
-        "budgets:DescribeNotificationsForBudget",
-        "budgets:DescribeSubscribersForNotification",
-        "budgets:CreateSubscriber",
-        "budgets:DeleteSubscriber",
-      ],
-      resources: ["*"],
+      actions: ["budgets:ViewBudget", "budgets:ModifyBudget"],
+      resources: [`arn:aws:budgets::${CONFIG.account}:budget/*`],
     }),
     // Same check for personal-web-ip. The serving secret has no tunnel token.
     new iam.PolicyStatement({
