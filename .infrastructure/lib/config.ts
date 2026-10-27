@@ -17,6 +17,14 @@ export const CONFIG = {
   region: "us-east-1" as const,
 
   /**
+   * Direct AWS Budgets email. The retired monitoring stack's SNS topic used
+   * to receive these notifications. `.infrastructure/budgets/retire_monitoring_stack.py`
+   * and `.github/workflows/deploy.yml` hardcode this address. It is not an
+   * SNS subscription.
+   */
+  budgetAlertEmail: "thon.becker@gmail.com",
+
+  /**
    * Standard-tier SSM hybrid nodes. Lightsail is not EC2, so these hosts
    * register with an activation. Do not enable the advanced tier or
    * Session Manager.

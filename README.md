@@ -27,6 +27,10 @@ The role `homeweb-ssm-hybrid` trusts `ssm.amazonaws.com` and has `AmazonSSMManag
 
 The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens Sunday at 04:15 America/Chicago, after the nightly security reboot slot, and patches one tagged host at a time (`homeassistant`, `onlyoffice`, `vaultwarden`, `opencloud`, `personal-web`, `mailcow`). The command installs 24.04 security updates only and reboots only when `/var/run/reboot-required` exists. It does not move a host to 26.04. That move is a per-server rebuild, written up in `docs/ubuntu-26.04-migration.md`. Command output is stored in `homeweb-ssm-patch-logs-thonbecker` for 14 days. Deploying the stack does not run the patch.
 
+## Budget alerts
+
+AWS Budgets notifications go straight to `thon.becker@gmail.com`. The Operations Alerts SNS topic and the hourly restart Lambda lived in `nextcloud-monitoring-stack`. Health checks stay on the status page. The deploy workflow deletes that stack after `organization-stack` stops importing `homeweb:OperationsAlertsTopicArn`. Do not recreate the topic or the Lambda.
+
 ## Cloudflare S3V Explorer credentials
 
 The `s3-vectors-stack` creates a dedicated `cloudflare-s3v-explorer` IAM user for the Cloudflare-hosted vector explorer. It is limited to the `thonbecker-vectors` bucket and can read, query, and delete individual vectors; it cannot create indexes, write vectors, or list other vector buckets.

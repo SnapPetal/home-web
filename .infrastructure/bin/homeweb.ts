@@ -23,6 +23,9 @@ import {
 import { SsmStack } from "../lib/ssm-stack";
 import { HomeassistantStack } from "../lib/homeassistant-stack";
 import { CONFIG } from "../lib/config";
+import { assertRetiredMonitoringScript } from "../lib/budget-alerts";
+
+assertRetiredMonitoringScript();
 
 const app = new cdk.App();
 
@@ -229,6 +232,38 @@ new GithubOidcStack(app, "github-oidc-stack", {
     new iam.PolicyStatement({
       sid: "ReadPersonalWebApplyCommand",
       actions: ["ssm:DescribeInstanceInformation", "ssm:GetCommandInvocation"],
+      resources: ["*"],
+    }),
+    // nextcloud-monitoring-stack is no longer in the app. cdk destroy cannot
+    // see it. After organization-stack drops the import, the deploy workflow
+    // switches Budgets off that topic and deletes the stack with the CLI.
+    new iam.PolicyStatement({
+      sid: "DeleteRetiredMonitoringStack",
+      actions: [
+        "cloudformation:DeleteStack",
+        "cloudformation:UpdateTerminationProtection",
+        "cloudformation:DescribeStackResources",
+      ],
+      resources: [
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/nextcloud-monitoring-stack/*`,
+      ],
+    }),
+    // ListExports and ListImports do not accept a stack ARN.
+    new iam.PolicyStatement({
+      sid: "ReadMonitoringStackExports",
+      actions: ["cloudformation:ListExports", "cloudformation:ListImports"],
+      resources: ["*"],
+    }),
+    // Budgets subscriber APIs do not accept resource ARNs.
+    new iam.PolicyStatement({
+      sid: "SwitchBudgetAlertsToEmail",
+      actions: [
+        "budgets:DescribeBudgets",
+        "budgets:DescribeNotificationsForBudget",
+        "budgets:DescribeSubscribersForNotification",
+        "budgets:CreateSubscriber",
+        "budgets:DeleteSubscriber",
+      ],
       resources: ["*"],
     }),
     // Same check for personal-web-ip. The serving secret has no tunnel token.

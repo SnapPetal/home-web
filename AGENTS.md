@@ -55,6 +55,7 @@ The CDK app entry point is `.infrastructure/bin/homeweb.ts`. Stack definitions l
 - `IamStack -> S3VectorsStack`: `S3VectorsStack` grants the PersonalWeb service user vector-store management access and creates the separate `cloudflare-s3v-explorer` IAM user with scoped read/query/delete-vector access. Its generated credentials are retained in the `cloudflare/s3v-explorer/credentials` Secrets Manager secret for controlled handoff to the Cloudflare Worker.
 - `CdnWebStack`, `EnteStack`, `PersonalSiteStack`, `S3VectorsStack`, `OpencloudStack`, and `MailcowStack` -> `OrganizationStack`: the operator policy is scoped to those stacks' buckets, distributions, certificates, vector bucket, OpenCloud files bucket, and the SES identity.
 - `VaultwardenStack`, `OnlyofficeStack`, `OpencloudStack`, `MailcowStack`, `PersonalSiteStack`, and `HomeassistantStack` -> `SsmStack`: those instances read their own `ssm/activation/<instance>` secret and the shared `ssm/register-script` secret. The secret names are in `CONFIG`. There is no cross-stack export.
+- The hourly Lightsail recovery Lambda and the Operations Alerts SNS topic lived in `nextcloud-monitoring-stack` (export `homeweb:OperationsAlertsTopicArn`). Health checks stay on the status page. The deploy workflow deletes that stack after `organization-stack` stops importing the export. Before the delete, AWS Budgets notifications are switched to a direct email to `thon.becker@gmail.com`. Do not recreate the topic or the Lambda.
 
 ### Independent Stacks
 
