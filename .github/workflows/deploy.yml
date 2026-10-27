@@ -62,10 +62,11 @@ jobs:
           done
           pnpm cdk synth
           # UpdateTerminationProtection and DeleteStack on onlyoffice-stack,
-          # and budgets:ViewBudget plus budgets:ModifyBudget on this
-          # account's budgets, are added to GitHubActionsHomeWebProdDeploy
-          # below. This exclusive deploy runs before the retire step so a
-          # re-run of the workflow has those actions before DescribeBudgets.
+          # budgets:ViewBudget plus budgets:ModifyBudget on this account's
+          # budgets, and GetSecretValue plus PutSecretValue on
+          # personal-web/runtime, are added to GitHubActionsHomeWebProdDeploy
+          # below. This exclusive deploy runs before the retire step and
+          # before the runtime-key step, so a re-run has those actions first.
           # CDK itself uses the bootstrap roles, which this role can already
           # assume. SendCommand for Homeweb-PersonalWebApply is on this role
           # too. The document is created by the personal-site deploy below.
@@ -351,6 +352,11 @@ jobs:
             github-oidc-stack \
             personal-web-github-oidc-stack \
             organization-stack
+      # SecretStringTemplate is unchanged, so this deploy does not republish
+      # personal-web/runtime. The script deletes only nextcloudUsername and
+      # nextcloudAppPassword from the live JSON.
+      - name: Drop unused personal-web runtime keys
+        run: python3 .infrastructure/personal-site/drop_runtime_nextcloud_keys.py
       # organization-stack no longer imports the monitoring topic. Switch
       # Budgets to a direct email, then delete nextcloud-monitoring-stack.
       # The stack is not in the CDK app, so this is the AWS CLI, not cdk destroy.
