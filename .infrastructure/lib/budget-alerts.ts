@@ -10,6 +10,7 @@ const deployWorkflowPath = path.join(
   __dirname,
   "../../.github/workflows/deploy.yml",
 );
+const githubRolePath = path.join(__dirname, "../bin/homeweb.ts");
 
 let checked = false;
 
@@ -23,6 +24,7 @@ export function assertRetiredMonitoringScript(): void {
   }
   const script = fs.readFileSync(scriptPath, "utf8");
   const deploy = fs.readFileSync(deployWorkflowPath, "utf8");
+  const githubRole = fs.readFileSync(githubRolePath, "utf8");
   for (const needle of [
     CONFIG.account,
     CONFIG.region,
@@ -49,16 +51,32 @@ export function assertRetiredMonitoringScript(): void {
   const retireAt = deploy.indexOf("budgets/retire_monitoring_stack.py");
   const waitLoop = deploy.indexOf("for stack in ");
   const waitLine = deploy.slice(waitLoop, deploy.indexOf("\n", waitLoop));
+  const oidcDeploy =
+    "pnpm cdk deploy github-oidc-stack --exclusively --require-approval never";
+  const oidcAt = deploy.indexOf(oidcDeploy);
   if (
     deployAt < 0 ||
     organizationAt < 0 ||
     retireAt < organizationAt ||
+    oidcAt < 0 ||
+    oidcAt > retireAt ||
     !waitLine.includes("nextcloud-monitoring-stack") ||
     waitLoop > deployAt
   ) {
     throw new Error(
       "the monitoring stack is deleted only after cdk deploy updates organization-stack",
     );
+  }
+  for (const needle of [
+    "budgets:ViewBudget",
+    "budgets:ModifyBudget",
+    "arn:aws:budgets::${CONFIG.account}:budget/*",
+  ]) {
+    if (!githubRole.includes(needle)) {
+      throw new Error(
+        `GitHubActionsHomeWebProdDeploy must allow ${needle} before the retire step`,
+      );
+    }
   }
   checked = true;
 }
