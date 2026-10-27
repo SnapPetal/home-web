@@ -16,13 +16,10 @@ export const CONFIG = {
   /** Primary AWS region */
   region: "us-east-1" as const,
 
-  /** Alert email for SNS notifications */
-  alertEmail: "thon.becker@gmail.com",
-
   /**
    * Standard-tier SSM hybrid nodes. Lightsail is not EC2, so these hosts
-   * register with an activation. Nextcloud is retired and is not in this
-   * list. Do not enable the advanced tier or Session Manager.
+   * register with an activation. Do not enable the advanced tier or
+   * Session Manager.
    * Activation codes are written by `.infrastructure/ssm/create-activations.sh`
    * into `ssm/activation/<instance>`. They are not in git.
    */
@@ -115,13 +112,6 @@ export const CONFIG = {
 
   /** CDN subdomain */
   cdnDomain: "cdn.thonbecker.com",
-
-  /**
-   * Lightsail instances the hourly monitor restarts on failed status checks.
-   * Home Assistant is included. Its public firewall is SSH only; the check
-   * is the Lightsail status metric, not an HTTP probe. Nextcloud is retired.
-   */
-  monitoredInstanceNames: ["vaultwarden", "personal-web", "homeassistant"],
 
   /**
    * SearXNG on a Lightsail container service. There is no SearXNG instance.
@@ -341,6 +331,12 @@ export const CONFIG = {
      */
     mediaConvertRoleName,
     mediaConvertRoleArn: `arn:aws:iam::${account}:role/${mediaConvertRoleName}`,
+    /**
+     * SSM command that copies personal-web-apply.sh onto the running host.
+     * User data does not re-run. The deploy workflow and
+     * `.infrastructure/personal-site/push-apply.sh` hardcode this name.
+     */
+    applyDocumentName: "Homeweb-PersonalWebApply",
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "dbmaster",

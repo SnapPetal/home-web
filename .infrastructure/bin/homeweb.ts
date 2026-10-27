@@ -3,7 +3,6 @@ import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { CdnWebStack } from "../lib/cdnweb-stack";
 import { IamStack } from "../lib/iam-stack";
-import { NextcloudMonitoringStack } from "../lib/nextcloud-monitoring-stack";
 import { EnteStack } from "../lib/ente-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
@@ -43,12 +42,6 @@ const iamStack = new IamStack(app, "iam-stack", {
   env,
   processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
 });
-
-const monitoringStack = new NextcloudMonitoringStack(
-  app,
-  "nextcloud-monitoring-stack",
-  { env },
-);
 
 const enteStack = new EnteStack(app, "ente-stack", { env });
 
@@ -207,123 +200,36 @@ new GithubOidcStack(app, "github-oidc-stack", {
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.onlyoffice.imageSecretName}-*`,
       ],
     }),
-    // nextcloud-stack and db-backup-stack are no longer in the CDK app.
-    // DeletionPolicy on their resources is Retain, so delete-stack leaves
-    // the instance, users, secrets, and bucket. The deploy workflow removes
-    // those exact names. DescribeStacks is already granted on every stack.
+    // User data does not re-run. Deploy sends this one document to the
+    // personal-web hybrid node so /usr/local/sbin/personal-web-apply matches
+    // the repo. Session Manager is not granted. DescribeInstanceInformation
+    // and GetCommandInvocation do not support resource ARNs.
     new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudStacks",
-      actions: [
-        "cloudformation:DeleteStack",
-        "cloudformation:UpdateTerminationProtection",
-      ],
+      sid: "SendPersonalWebApplyDocument",
+      actions: ["ssm:SendCommand"],
       resources: [
-        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/nextcloud-stack/*`,
-        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/db-backup-stack/*`,
+        `arn:aws:ssm:${CONFIG.region}:${CONFIG.account}:document/${CONFIG.personalSite.applyDocumentName}`,
       ],
     }),
-    // Lightsail authorizes DeleteInstance on the instance UUID, not the
-    // name, so the resource is Instance/*. The script passes
-    // --instance-name nextcloud and refuses any other name.
     new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudInstance",
-      actions: ["lightsail:DeleteInstance"],
+      sid: "SendPersonalWebApplyToPersonalWeb",
+      actions: ["ssm:SendCommand"],
       resources: [
-        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:Instance/*`,
+        `arn:aws:ssm:${CONFIG.region}:${CONFIG.account}:managed-instance/*`,
       ],
+      conditions: {
+        StringEquals: {
+          [`ssm:resourceTag/${CONFIG.ssm.nameTagKey}`]:
+            CONFIG.personalSite.instanceName,
+          [`ssm:resourceTag/${CONFIG.ssm.markerTagKey}`]:
+            CONFIG.ssm.markerTagValue,
+        },
+      },
     }),
-    // GetInstance does not support a resource ARN. The other reads are the
-    // same: Lightsail authorizes them on *.
     new iam.PolicyStatement({
-      sid: "ReadRetiredNextcloudLightsail",
-      actions: [
-        "lightsail:GetInstance",
-        "lightsail:GetInstanceSnapshot",
-        "lightsail:GetInstanceSnapshots",
-        "lightsail:GetStaticIp",
-        "lightsail:GetDisk",
-        "lightsail:GetDisks",
-      ],
+      sid: "ReadPersonalWebApplyCommand",
+      actions: ["ssm:DescribeInstanceInformation", "ssm:GetCommandInvocation"],
       resources: ["*"],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudSnapshots",
-      actions: ["lightsail:DeleteInstanceSnapshot"],
-      resources: [
-        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:InstanceSnapshot/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "ReleaseRetiredNextcloudStaticIp",
-      actions: ["lightsail:DetachStaticIp", "lightsail:ReleaseStaticIp"],
-      resources: [
-        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:StaticIp/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "DetachRetiredNextcloudDisks",
-      actions: ["lightsail:DetachDisk"],
-      resources: [
-        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:Disk/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudUsers",
-      actions: [
-        "iam:GetUser",
-        "iam:ListAccessKeys",
-        "iam:DeleteAccessKey",
-        "iam:ListUserPolicies",
-        "iam:DeleteUserPolicy",
-        "iam:ListAttachedUserPolicies",
-        "iam:DeleteUser",
-        "iam:ListGroupsForUser",
-        "iam:RemoveUserFromGroup",
-        "iam:DeleteLoginProfile",
-      ],
-      resources: [
-        `arn:aws:iam::${CONFIG.account}:user/nextcloud-instance`,
-        `arn:aws:iam::${CONFIG.account}:user/nextcloud-db-backup-user`,
-        `arn:aws:iam::${CONFIG.account}:group/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "DetachRetiredNextcloudUserPolicies",
-      actions: ["iam:DetachUserPolicy"],
-      resources: [
-        `arn:aws:iam::${CONFIG.account}:user/nextcloud-instance`,
-        `arn:aws:iam::${CONFIG.account}:user/nextcloud-db-backup-user`,
-        `arn:aws:iam::${CONFIG.account}:policy/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudSecrets",
-      actions: ["secretsmanager:DescribeSecret", "secretsmanager:DeleteSecret"],
-      resources: [
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud/runtime-*`,
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud/images-*`,
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud-db-backup-user-secret-key-*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "EmptyRetiredNextcloudBackupBucket",
-      actions: [
-        "s3:ListBucket",
-        "s3:GetBucketLocation",
-        "s3:GetBucketVersioning",
-        "s3:ListBucketMultipartUploads",
-      ],
-      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker"],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudBackupObjects",
-      actions: ["s3:DeleteObject", "s3:AbortMultipartUpload"],
-      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker/*"],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudBackupBucket",
-      actions: ["s3:DeleteBucket"],
-      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker"],
     }),
     // Same check for personal-web-ip. The serving secret has no tunnel token.
     new iam.PolicyStatement({
@@ -563,7 +469,4 @@ new OrganizationStack(app, ORGANIZATION_STACK_NAME, {
     enteStack.webRewrite.functionArn,
     personalSiteStack.webRewrite.functionArn,
   ],
-  alertTopicArn: monitoringStack.alertTopic.topicArn,
-  monitorFunctionArn: monitoringStack.monitorFunction.functionArn,
-  monitorLogGroupName: monitoringStack.monitorLogGroup.logGroupName,
 });
