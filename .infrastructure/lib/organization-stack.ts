@@ -29,9 +29,6 @@ export interface OrganizationStackProps extends StackProps {
   readonly distributionArns: string[];
   readonly certificateArns: string[];
   readonly cloudFrontFunctionArns: string[];
-  readonly alertTopicArn: string;
-  readonly monitorFunctionArn: string;
-  readonly monitorLogGroupName: string;
 }
 
 /**
@@ -296,7 +293,6 @@ function operatorPolicyGroups(
     (name) => `arn:${partition}:ecr:${region}:${account}:repository/${name}`,
   );
 
-  const logGroupArn = `arn:${partition}:logs:${region}:${account}:log-group:${props.monitorLogGroupName}`;
   const organizationStackArn = `arn:${partition}:cloudformation:${region}:${account}:stack/${ORGANIZATION_STACK_NAME}/*`;
   const serverBotRoleArns = [
     `arn:${partition}:iam::${account}:role/${CONFIG.serverBot.readonlyRoleName}`,
@@ -569,60 +565,7 @@ function operatorPolicyGroups(
       ],
       [`arn:${partition}:cloudwatch:${region}:${account}:alarm:*`],
     ),
-    allow(
-      "ManageMonitorLogs",
-      [
-        "logs:DescribeLogStreams",
-        "logs:GetLogEvents",
-        "logs:FilterLogEvents",
-        "logs:StartQuery",
-        "logs:CreateLogStream",
-        "logs:PutLogEvents",
-        "logs:PutRetentionPolicy",
-        "logs:DeleteLogStream",
-        "logs:TagResource",
-        "logs:UntagResource",
-      ],
-      [logGroupArn, `${logGroupArn}:*`],
-    ),
     allow("ReadLogQueries", ["logs:GetQueryResults", "logs:StopQuery"], ["*"]),
-
-    allow(
-      "ManageOperationsAlertsTopic",
-      [
-        "sns:Publish",
-        "sns:Subscribe",
-        "sns:GetTopicAttributes",
-        "sns:SetTopicAttributes",
-        "sns:ListSubscriptionsByTopic",
-        "sns:GetSubscriptionAttributes",
-        "sns:SetSubscriptionAttributes",
-        "sns:ListTagsForResource",
-        "sns:TagResource",
-        "sns:UntagResource",
-      ],
-      [props.alertTopicArn],
-    ),
-    allow("UnsubscribeOperationsAlerts", ["sns:Unsubscribe"], ["*"]),
-
-    allow(
-      "ManageMonitorFunction",
-      [
-        "lambda:GetFunction",
-        "lambda:GetFunctionConfiguration",
-        "lambda:GetFunctionCodeSigningConfig",
-        "lambda:GetPolicy",
-        "lambda:ListVersionsByFunction",
-        "lambda:ListTags",
-        "lambda:InvokeFunction",
-        "lambda:UpdateFunctionCode",
-        "lambda:UpdateFunctionConfiguration",
-        "lambda:PublishVersion",
-        "lambda:TagResource",
-        "lambda:UntagResource",
-      ],
-      [props.monitorFunctionArn, `${props.monitorFunctionArn}:*`],
-    ),
     allow("ListLambdaFunctions", ["lambda:ListFunctions"], ["*"]),
   ];
 
@@ -957,6 +900,9 @@ function operatorPolicyGroups(
     {
       id: "MonitorPolicy",
       name: CONFIG.serverBot.operatorPolicyNames[2],
+      // Description, name, and path require replacement. A replacement
+      // collides with this fixed name. The text still names the retired
+      // monitor log group, topic, and Lambda. The statements do not.
       description:
         "Operate CloudWatch alarms, the monitor log group, the Operations Alerts topic, and the monitor Lambda.",
       statements: monitor,

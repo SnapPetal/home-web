@@ -53,7 +53,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack nextcloud-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack organization-stack; do
+          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack organization-stack nextcloud-monitoring-stack; do
             status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
             if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
               echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
@@ -61,17 +61,14 @@ jobs:
             fi
           done
           pnpm cdk synth
-          # DeleteStack on the retired Nextcloud stacks, and DeleteStack plus
-          # UpdateTerminationProtection on onlyoffice-stack, are added to
+          # UpdateTerminationProtection and DeleteStack on onlyoffice-stack,
+          # and the same actions plus the Budgets subscriber calls for
+          # nextcloud-monitoring-stack, are added to
           # GitHubActionsHomeWebProdDeploy below. CDK itself uses the
           # bootstrap roles, which this role can already assume.
+          # SendCommand for Homeweb-PersonalWebApply is on this role too.
+          # The document is created by the personal-site deploy below.
           pnpm cdk deploy github-oidc-stack --exclusively --require-approval never
-
-          # Drop nextcloud from the monitor, and add homeassistant, before
-          # the instance is deleted. The stack id stays
-          # nextcloud-monitoring-stack. The full deploy below updates it
-          # again if organization-stack needs the same template.
-          pnpm cdk deploy nextcloud-monitoring-stack --exclusively --require-approval never
 
           # A stack left in ROLLBACK_COMPLETE cannot be updated. Only a delete
           # is accepted. This matches that status only, and only onlyoffice-stack.
@@ -339,7 +336,6 @@ jobs:
             "${deploy_context[@]}" \
             cdn-page-stack \
             iam-stack \
-            nextcloud-monitoring-stack \
             ente-stack \
             s3-vectors-stack \
             searxng-stack \
@@ -354,6 +350,17 @@ jobs:
             github-oidc-stack \
             personal-web-github-oidc-stack \
             organization-stack
+      # organization-stack no longer imports the monitoring topic. Switch
+      # Budgets to a direct email, then delete nextcloud-monitoring-stack.
+      # The stack is not in the CDK app, so this is the AWS CLI, not cdk destroy.
+      # A remaining import fails the job and leaves the stack in place.
+      - name: Retire operations alert topic
+        run: python3 .infrastructure/budgets/retire_monitoring_stack.py
+      # User data does not re-run. This sends Homeweb-PersonalWebApply to the
+      # online personal-web hybrid node and replaces /usr/local/sbin/personal-web-apply.
+      # It does not open Session Manager. A missing registration fails this step.
+      - name: Push personal-web apply script
+        run: .infrastructure/personal-site/push-apply.sh
       # Stack policies are not a CDK setting. Deny replacing or deleting the
       # Lightsail instance. Stacks that still have a static IP also deny
       # replacing or deleting that IP. homeassistant-stack does not have one.

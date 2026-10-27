@@ -33,6 +33,7 @@ jobs:
           python3 .infrastructure/searxng/render_deployment_test.py
           python3 .infrastructure/homeassistant/create_tunnel_test.py
           python3 .infrastructure/homeassistant/http_proxy_test.py
+          python3 .infrastructure/budgets/retire_monitoring_stack_test.py
       - name: Install and test infrastructure
         working-directory: .infrastructure
         run: |
