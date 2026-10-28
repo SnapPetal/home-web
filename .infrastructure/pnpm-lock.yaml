@@ -215,6 +215,9 @@ importers:
         specifier: 10.8.1
         version: 10.8.1
     devDependencies:
+      '@aws-sdk/client-budgets':
+        specifier: 3.1152.0
+        version: 3.1152.0
       '@aws-sdk/client-lightsail':
         specifier: 3.1152.0
         version: 3.1152.0
@@ -251,6 +254,10 @@ packages:
     bundledDependencies:
       - jsonschema
       - semver
+
+  '@aws-sdk/client-budgets@3.1152.0':
+    resolution: {integrity: sha512-K9CKW1LBzPNs7Ir/2e0CkpIS1LLF/HW+/dt7L8rKaGGUTbhdXi3R88IfdJuuQFwtpOJ1Kv5rGBF5MPEbePYA0A==}
+    engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-lightsail@3.1152.0':
     resolution: {integrity: sha512-szcUcy5u6ls53mU2qiQwPovJ10aFX23FMxF2rnU9qo6/6VSa5OO6m8xIoA6B9nWLu24/jqzEuS/R8CvsOwaUDw==}
@@ -481,6 +488,17 @@ snapshots:
   '@aws-cdk/asset-node-proxy-agent-v6@2.1.3': {}
 
   '@aws-cdk/cloud-assembly-schema@54.24.0': {}
+
+  '@aws-sdk/client-budgets@3.1152.0':
+    dependencies:
+      '@aws-sdk/core': 3.978.3
+      '@aws-sdk/credential-provider-node': 3.972.86
+      '@aws-sdk/types': 3.974.6
+      '@smithy/core': 3.35.2
+      '@smithy/fetch-http-handler': 5.8.0
+      '@smithy/node-http-handler': 4.12.1
+      '@smithy/types': 4.19.0
+      tslib: 2.8.1
 
   '@aws-sdk/client-lightsail@3.1152.0':
     dependencies:

@@ -23,7 +23,11 @@ import {
 import { SsmStack } from "../lib/ssm-stack";
 import { HomeassistantStack } from "../lib/homeassistant-stack";
 import { CONFIG } from "../lib/config";
-import { assertRetiredMonitoringScript } from "../lib/budget-alerts";
+import {
+  BUDGET_STACK_NAME,
+  BudgetStack,
+  assertRetiredMonitoringScript,
+} from "../lib/budget-alerts";
 import { assertPersonalWebRuntimeSecretStays } from "../lib/personal-web-runtime-secret";
 
 assertRetiredMonitoringScript();
@@ -259,6 +263,8 @@ new GithubOidcStack(app, "github-oidc-stack", {
     // IAM authorizes the Budgets APIs as these two actions. DescribeBudgets,
     // DescribeNotificationsForBudget, and DescribeSubscribersForNotification
     // are ViewBudget. CreateSubscriber and DeleteSubscriber are ModifyBudget.
+    // Personal Budget's limit and notifications are budget-stack. This
+    // statement is the retire script's subscriber switch on other budgets.
     // The denied resource is this account's budgets, with no Region in the ARN.
     new iam.PolicyStatement({
       sid: "SwitchBudgetAlertsToEmail",
@@ -495,6 +501,10 @@ new GithubOidcStack(app, "personal-web-github-oidc-stack", {
     }),
   ],
 });
+
+// Personal Budget ($135, ACTUAL 60% and 100% email) is its own stack so a
+// reconcile does not roll back organization-stack.
+new BudgetStack(app, BUDGET_STACK_NAME, { env });
 
 // The GitHub role does not call Organizations. CloudFormation creates the
 // member account with the CDK bootstrap execution role

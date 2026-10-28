@@ -53,7 +53,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack organization-stack nextcloud-monitoring-stack; do
+          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack budget-stack organization-stack nextcloud-monitoring-stack; do
             status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
             if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
               echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
@@ -351,6 +351,7 @@ jobs:
             personal-site-stack \
             github-oidc-stack \
             personal-web-github-oidc-stack \
+            budget-stack \
             organization-stack
       # SecretStringTemplate is unchanged, so this deploy does not republish
       # personal-web/runtime. The script deletes only nextcloudUsername and
@@ -358,9 +359,11 @@ jobs:
       - name: Drop unused personal-web runtime keys
         run: python3 .infrastructure/personal-site/drop_runtime_nextcloud_keys.py
       # organization-stack no longer imports the monitoring topic. Switch
-      # Budgets to a direct email, then delete nextcloud-monitoring-stack.
-      # The stack is not in the CDK app, so this is the AWS CLI, not cdk destroy.
-      # A remaining import fails the job and leaves the stack in place.
+      # Budgets other than Personal Budget to a direct email, then delete
+      # nextcloud-monitoring-stack. Personal Budget is budget-stack.
+      # The monitoring stack is not in the CDK app, so this is the AWS CLI,
+      # not cdk destroy. A remaining import fails the job and leaves the stack
+      # in place.
       - name: Retire operations alert topic
         run: python3 .infrastructure/budgets/retire_monitoring_stack.py
       # User data does not re-run. This sends Homeweb-PersonalWebApply to the

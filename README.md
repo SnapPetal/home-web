@@ -29,7 +29,7 @@ The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens
 
 ## Budget alerts
 
-AWS Budgets notifications go straight to `thon.becker@gmail.com`. The Operations Alerts SNS topic and the hourly restart Lambda lived in `nextcloud-monitoring-stack`. Health checks stay on the status page. The deploy workflow deletes that stack after `organization-stack` stops importing `homeweb:OperationsAlertsTopicArn`. Do not recreate the topic or the Lambda.
+AWS Budgets notifications go straight to `thon.becker@gmail.com`. `budget-stack` keeps Personal Budget at $135 a month, with ACTUAL spend alerts at 60% and 100%. The Operations Alerts SNS topic and the hourly restart Lambda lived in `nextcloud-monitoring-stack`. Health checks stay on the status page. The deploy workflow deletes that stack after `organization-stack` stops importing `homeweb:OperationsAlertsTopicArn`. Do not recreate the topic or the Lambda.
 
 ## Cloudflare S3V Explorer credentials
 

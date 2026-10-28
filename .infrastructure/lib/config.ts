@@ -17,10 +17,10 @@ export const CONFIG = {
   region: "us-east-1" as const,
 
   /**
-   * Direct AWS Budgets email. The retired monitoring stack's SNS topic used
-   * to receive these notifications. `.infrastructure/budgets/retire_monitoring_stack.py`
-   * and `.github/workflows/deploy.yml` hardcode this address. It is not an
-   * SNS subscription.
+   * Direct AWS Budgets email. budget-stack subscribes Personal Budget's
+   * ACTUAL alerts to this address. `.infrastructure/budgets/retire_monitoring_stack.py`
+   * hardcodes the same address for every other budget still on the retired
+   * monitoring topic. It is not an SNS subscription.
    */
   budgetAlertEmail: "thon.becker@gmail.com",
 
