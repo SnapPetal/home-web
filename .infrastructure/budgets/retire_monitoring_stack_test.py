@@ -16,6 +16,7 @@ from retire_monitoring_stack import (  # noqa: E402
     STACK_NAME,
     export_belongs_to_stack,
     is_monitoring_topic,
+    managed_by_budget_stack,
     switch_actions,
 )
 
@@ -109,6 +110,12 @@ class SwitchTest(unittest.TestCase):
             ("delete", {"SubscriptionType": "EMAIL", "Address": "user0@example.com"}),
             actions,
         )
+
+
+class StackOwnedBudgetTest(unittest.TestCase):
+    def test_personal_budget_is_left_to_budget_stack(self) -> None:
+        self.assertTrue(managed_by_budget_stack("Personal Budget"))
+        self.assertFalse(managed_by_budget_stack("Other Budget"))
 
 
 if __name__ == "__main__":

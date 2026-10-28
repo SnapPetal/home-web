@@ -7,7 +7,8 @@ the hourly restart Lambda, and that Lambda's schedule. organization-stack no
 longer imports the topic. This script runs after that deploy.
 
 Order is fixed:
-1. Point every AWS Budgets subscriber of that topic at thon.becker@gmail.com.
+1. Point every AWS Budgets subscriber of that topic at thon.becker@gmail.com,
+   except Personal Budget, which budget-stack owns.
 2. Refuse to delete the stack while any of its exports are still imported.
 3. Delete nextcloud-monitoring-stack.
 
@@ -31,6 +32,12 @@ TOPIC_LOGICAL_ID = "NextcloudRecoveryTopic"
 TOPIC_NAME_MARK = f"{STACK_NAME}-{TOPIC_LOGICAL_ID}"
 EXPORT_NAME = "homeweb:OperationsAlertsTopicArn"
 SUBSCRIBER_LIMIT = 10
+STACK_MANAGED_BUDGET = "Personal Budget"
+
+
+def managed_by_budget_stack(name: str) -> bool:
+    """budget-stack owns this budget's limit and subscribers."""
+    return name == STACK_MANAGED_BUDGET
 
 DELETABLE_STATUSES = {
     "CREATE_COMPLETE",
@@ -263,6 +270,12 @@ def switch_budgets(exact: frozenset[str]) -> int:
     changed = 0
     for budget in budgets:
         budget_name = str(budget["BudgetName"])
+        if managed_by_budget_stack(budget_name):
+            print(
+                f"{budget_name} is managed by budget-stack. "
+                "Not changing its limit or subscribers."
+            )
+            continue
         notifications = paginate(
             ["budgets", "describe-notifications-for-budget"],
             "Notifications",
