@@ -45,8 +45,8 @@ import {
  * User data runs only on first boot. Let's Encrypt on the instance obtains
  * the certificate after the DNS-only A record exists.
  *
- * The MCP server is a second container on this instance. Its bearer token
- * rotates every 30 days. The IMAP app password does not. User data does not
+ * The MCP server is a second container authenticated by Cloudflare Access
+ * managed OAuth. The IMAP app password is not rotated. User data does not
  * install that container; see mailcow/install-mcp.sh.
  */
 export class MailcowStack extends Stack {
@@ -202,51 +202,55 @@ export class MailcowStack extends Stack {
     });
     accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
-    // Plain bearer token. Rotation moves AWSCURRENT forward and leaves the
-    // previous value in AWSPREVIOUS. This is not the IMAP app password.
-    const tokenSecret = new secretsmanager.Secret(this, "McpToken", {
-      secretName: CONFIG.mailcow.mcpTokenSecretName,
-      description:
-        "Bearer token for the Mailcow MCP server. Rotates every 30 days. AWSPREVIOUS stays valid until the next rotation. Not the IMAP app password.",
-      generateSecretString: {
-        excludePunctuation: true,
-        passwordLength: 48,
-        requireEachIncludedType: true,
-      },
-      removalPolicy: RemovalPolicy.RETAIN,
-    });
-    const rotator = new nodejs.NodejsFunction(this, "McpTokenRotator", {
-      entry: path.join(__dirname, "../functions/mailcow-mcp-token/index.ts"),
-      handler: "handler",
-      runtime: lambda.Runtime.NODEJS_24_X,
-      architecture: lambda.Architecture.X86_64,
-      bundling: {
-        forceDockerBundling: true,
-        esbuildVersion: "0.28",
-        bundleAwsSDK: true,
-      },
-      timeout: Duration.seconds(30),
-      description:
-        "Rotate the Mailcow MCP bearer token. Does not rotate the IMAP app password.",
-    });
-    rotator.addToRolePolicy(
-      new iam.PolicyStatement({
-        sid: "RotateMailcowMcpToken",
-        actions: [
-          "secretsmanager:DescribeSecret",
-          "secretsmanager:GetSecretValue",
-          "secretsmanager:PutSecretValue",
-          "secretsmanager:UpdateSecretVersionStage",
-        ],
-        resources: [tokenSecret.secretArn],
-      }),
-    );
-    // A stack update must not rotate the token. The schedule is 30 days.
-    tokenSecret.addRotationSchedule("McpTokenRotation", {
-      rotationLambda: rotator,
-      automaticallyAfter: Duration.days(30),
-      rotateImmediatelyOnUpdate: false,
-    });
+    // Keep the deployed legacy token resources and read permission until the
+    // OAuth cutover is ready. The same flag gates image publication in CI.
+    // Preserve construct IDs so a preparatory deploy cannot rotate the token.
+    let tokenSecret: secretsmanager.Secret | undefined;
+    if (process.env.MAILCOW_MCP_OAUTH_READY !== "yes") {
+      tokenSecret = new secretsmanager.Secret(this, "McpToken", {
+        secretName: "mailcow/mcp-token",
+        description:
+          "Bearer token for the Mailcow MCP server. Rotates every 30 days. AWSPREVIOUS stays valid until the next rotation. Not the IMAP app password.",
+        generateSecretString: {
+          excludePunctuation: true,
+          passwordLength: 48,
+          requireEachIncludedType: true,
+        },
+        removalPolicy: RemovalPolicy.RETAIN,
+      });
+      const rotator = new nodejs.NodejsFunction(this, "McpTokenRotator", {
+        entry: path.join(__dirname, "../functions/mailcow-mcp-token/index.ts"),
+        handler: "handler",
+        runtime: lambda.Runtime.NODEJS_24_X,
+        architecture: lambda.Architecture.X86_64,
+        bundling: {
+          forceDockerBundling: true,
+          esbuildVersion: "0.28",
+          bundleAwsSDK: true,
+        },
+        timeout: Duration.seconds(30),
+        description:
+          "Rotate the Mailcow MCP bearer token. Does not rotate the IMAP app password.",
+      });
+      rotator.addToRolePolicy(
+        new iam.PolicyStatement({
+          sid: "RotateMailcowMcpToken",
+          actions: [
+            "secretsmanager:DescribeSecret",
+            "secretsmanager:GetSecretValue",
+            "secretsmanager:PutSecretValue",
+            "secretsmanager:UpdateSecretVersionStage",
+          ],
+          resources: [tokenSecret.secretArn],
+        }),
+      );
+      // A stack update must not rotate the token. The schedule is 30 days.
+      tokenSecret.addRotationSchedule("McpTokenRotation", {
+        rotationLambda: rotator,
+        automaticallyAfter: Duration.days(30),
+        rotateImmediatelyOnUpdate: false,
+      });
+    }
 
     // IMAP app password. GenerateSecretString runs only on create, so a
     // password filled in later is kept. There is no rotation schedule.
@@ -302,7 +306,10 @@ export class MailcowStack extends Stack {
       new iam.PolicyStatement({
         sid: "ReadMailcowMcpMailboxSecrets",
         actions: ["secretsmanager:GetSecretValue"],
-        resources: [tokenSecret.secretArn, appPasswordSecret.secretArn],
+        resources: [
+          appPasswordSecret.secretArn,
+          ...(tokenSecret ? [tokenSecret.secretArn] : []),
+        ],
       }),
     );
     mcpUser.applyRemovalPolicy(RemovalPolicy.RETAIN);
@@ -587,11 +594,13 @@ export class MailcowStack extends Stack {
     new CfnOutput(this, "McpImageSecretName", {
       value: imageSecret.secretName,
     });
-    new CfnOutput(this, "McpTokenSecretName", {
-      value: tokenSecret.secretName,
-      description:
-        "Bearer token. Readonly can GetSecretValue and DescribeSecret. Operator can also RotateSecret. AWSCURRENT is the token to send.",
-    });
+    if (tokenSecret) {
+      new CfnOutput(this, "McpTokenSecretName", {
+        value: tokenSecret.secretName,
+        description:
+          "Bearer token. Readonly can GetSecretValue and DescribeSecret. Operator can also RotateSecret. AWSCURRENT is the token to send.",
+      });
+    }
     new CfnOutput(this, "McpAppPasswordSecretName", {
       value: appPasswordSecret.secretName,
       description:

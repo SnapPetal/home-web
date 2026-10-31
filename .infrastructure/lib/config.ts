@@ -254,7 +254,6 @@ export const CONFIG = {
     mcpMailbox: "thon@thonbecker.biz",
     mcpRepositoryName: "mailcow-mcp",
     mcpImageSecretName: "mailcow/mcp-image",
-    mcpTokenSecretName: "mailcow/mcp-token",
     mcpAppPasswordSecretName: "mailcow/mcp-app-password",
     mcpOriginSecretName: "mailcow/mcp-origin",
     mcpAwsSecretName: "mailcow/mcp-aws",
