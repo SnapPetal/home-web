@@ -10,6 +10,7 @@
 
 homeassistant:
   name: Home
+  external_url: https://ha.thonbecker.biz
   time_zone: America/Chicago
   unit_system: us_customary
 

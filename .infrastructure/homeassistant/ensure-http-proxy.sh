@@ -65,6 +65,7 @@ PROXY_STAMP = "/var/lib/homeassistant-http-yaml-cleared"
 SEED = """\
 homeassistant:
   name: Home
+  external_url: https://ha.thonbecker.biz
   time_zone: America/Chicago
   unit_system: us_customary
 
