@@ -185,3 +185,24 @@ sudo bash install-hardening.sh
 ```
 
 Do not replace the instance. The log is `/var/log/mailcow-hardening.log`.
+
+
+## Apply-script regression checks
+
+From `.infrastructure/`, run:
+
+```bash
+python3 -m unittest discover -s mailcow -p '*_test.py' -v
+```
+
+These offline tests exercise the embedded SES apply logic and first-start shell
+ordering with mocked Docker commands. They do not fetch secrets or contact AWS,
+Docker, or a mail server. Postmap must use `compose exec -T` in the running
+Postfix service: `compose run` creates a duplicate container and collides with
+Mailcow's fixed IP. The apply script waits for exec readiness before mapping and
+after the existing restart, and only records the SES hash after relay validation.
+
+Changing `user-data.sh` does not update an already-running host. Installation of
+the revised `/usr/local/sbin/mailcow-apply`, its live execution/restart, and mail
+send/receive verification require a separately approved maintenance action. Do
+not rerun the complete first-boot script or Mailcow `update.sh` to install this fix.

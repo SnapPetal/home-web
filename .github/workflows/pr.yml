@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
+      - name: Test Mailcow SES apply
+        run: python3 -m unittest discover -s .infrastructure/mailcow -p '*_test.py' -v
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:
