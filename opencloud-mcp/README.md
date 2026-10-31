@@ -31,3 +31,11 @@ Deployment is managed by `opencloud-mcp-stack`: ECR `opencloud-mcp`, image diges
 A separate nginx vhost forwards `/mcp` and the signed Cloudflare assertion to loopback. The Origin CA private key stays root-only on the snapshotted host at `/etc/ssl/opencloud-mcp/origin.key`. Configure owner-only Cloudflare Access and `/etc/opencloud-mcp/access.json` before publishing DNS. A rebuild needs the installer, Access configuration and a new origin certificate; do not replace an instance to apply an MCP image update.
 
 The ChatGPT package is tracked in `../plugins/opencloud/` with the official OpenCloud icon included. Its MCP endpoint is the planned hostname above and must be deployed before installation.
+
+Runtime readiness check (run from the host after installation):
+
+```sh
+docker compose -p opencloud-mcp -f /etc/opencloud-mcp/compose.json exec -T opencloud-mcp node --input-type=module < .infrastructure/opencloud/check-mcp.mjs
+```
+
+The check uses the container's existing credential files and the same runtime secret cache. It reports only space/calendar/directory counts. It does not modify files or calendar events.

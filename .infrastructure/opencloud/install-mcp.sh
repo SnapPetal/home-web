@@ -63,6 +63,32 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 TIMER
+# The Origin CA certificate and private key are provisioned separately.
+if [ -s /etc/ssl/opencloud-mcp/origin.pem ] && [ -s /etc/ssl/opencloud-mcp/origin.key ]; then
+cat > /etc/nginx/sites-available/opencloud-mcp <<'NGINX'
+server {
+ listen 443 ssl;
+ server_name mcp-files.thonbecker.biz;
+ ssl_certificate /etc/ssl/opencloud-mcp/origin.pem;
+ ssl_certificate_key /etc/ssl/opencloud-mcp/origin.key;
+ client_max_body_size 256k;
+ location = /mcp {
+  proxy_pass http://127.0.0.1:8081;
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header Cf-Access-Jwt-Assertion $http_cf_access_jwt_assertion;
+  proxy_set_header CF-Connecting-IP $http_cf_connecting_ip;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_buffering off;
+  proxy_read_timeout 120s;
+ }
+ location / { return 404; }
+}
+NGINX
+ln -sfn /etc/nginx/sites-available/opencloud-mcp /etc/nginx/sites-enabled/opencloud-mcp
+nginx -t
+systemctl reload nginx
+fi
 systemctl daemon-reload
 systemctl enable --now opencloud-mcp-apply.timer
 systemctl start opencloud-mcp-apply.service
