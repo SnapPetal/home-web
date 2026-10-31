@@ -1,0 +1,1 @@
+Official OpenCloud icon from https://github.com/opencloud-eu/opencloud/blob/main/services/web/assets/themes/opencloud/assets/favicon.svg . The PNG is a 256 x 256 rendering of the bundled SVG (4,580 bytes), suitable for the ChatGPT custom MCP icon upload. OpenCloud branding belongs to its respective owners.
