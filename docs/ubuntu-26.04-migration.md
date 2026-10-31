@@ -72,7 +72,7 @@ Estimated downtime below is the gap from when the static IP or tunnel leaves the
 
 `ha.thonbecker.biz`. Bundle `small_3_0` (2 vCPU, 2 GB, 60 GB SSD, 1 GB swap). No static IP. Public firewall is SSH (`lightsail-connect`) only. The path in is the Cloudflare Tunnel.
 
-**Data.** All of Home Assistant is `/ha/config`, including `.storage` (auth, device registry, the proxy slot) and the recorder database. Automatic snapshots cover that directory. The tunnel token is `homeassistant/cloudflare-tunnel`. `homeassistant/bot-token` is a placeholder the instance cannot read. Do not create a new config and then copy pieces in. The apply script seeds `configuration.yaml` when that file is missing and will start a fresh instance if it wins the race.
+**Data.** All of Home Assistant is `/ha/config`, including `.storage` (auth, device registry, the proxy slot) and the recorder database. Automatic snapshots cover that directory. The tunnel token is `homeassistant/cloudflare-tunnel`. Do not create a new config and then copy pieces in. The apply script seeds `configuration.yaml` when that file is missing and will start a fresh instance if it wins the race.
 
 **Docker.** Image `ghcr.io/home-assistant/home-assistant`, stable pin in `.infrastructure/images/homeassistant/Dockerfile`, not beta, dev, or rc. `restart: unless-stopped`, host networking, port 8123 on localhost. `cloudflared` 2026.10.3 with `--no-autoupdate` is inlined from `install-cloudflared.sh` into user data, so a new instance installs it. It stays stopped until the token file is real. On 26.04, confirm `docker.io` runs this pin and that the cloudflared deb still installs on amd64. The deb is not an Ubuntu archive package.
 

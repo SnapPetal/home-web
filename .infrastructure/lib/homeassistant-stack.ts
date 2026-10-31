@@ -104,23 +104,6 @@ export class HomeassistantStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
-    // Placeholder for a long-lived Home Assistant access token. The instance
-    // does not read it. Bots are not wired in this stack.
-    const botTokenSecret = new secretsmanager.Secret(this, "BotToken", {
-      secretName: CONFIG.homeassistant.botTokenSecretName,
-      description:
-        "Long-lived Home Assistant access token for later bots. Placeholder until created in the UI. The instance cannot read it.",
-      generateSecretString: {
-        secretStringTemplate: JSON.stringify({
-          token: "REPLACE_ME",
-        }),
-        generateStringKey: "generatedUnused",
-        excludePunctuation: true,
-        passwordLength: 32,
-      },
-      removalPolicy: RemovalPolicy.RETAIN,
-    });
-
     // Image pin is not a credential. Updating it does not replace the instance.
     const imageSecret = new secretsmanager.Secret(this, "ImagePin", {
       secretName: CONFIG.homeassistant.imageSecretName,
@@ -373,7 +356,6 @@ export class HomeassistantStack extends Stack {
     enforceInstancePublicPorts(instance, ports);
     instance.node.addDependency(tunnelSecret);
     instance.node.addDependency(imageSecret);
-    instance.node.addDependency(botTokenSecret);
 
     new CfnOutput(this, "InstanceName", {
       value: CONFIG.homeassistant.instanceName,
@@ -385,11 +367,6 @@ export class HomeassistantStack extends Stack {
     });
     new CfnOutput(this, "TunnelSecretName", {
       value: tunnelSecret.secretName,
-    });
-    new CfnOutput(this, "BotTokenSecretName", {
-      value: botTokenSecret.secretName,
-      description:
-        "Placeholder. Put a long-lived access token here after onboarding. The instance cannot read it.",
     });
     new CfnOutput(this, "Image", {
       value: CONFIG.homeassistant.image,

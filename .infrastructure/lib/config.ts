@@ -346,8 +346,6 @@ export const CONFIG = {
      * the generate template once the token is filled.
      */
     tunnelSecretName: "homeassistant/cloudflare-tunnel",
-    /** Long-lived access token for later bots. The instance cannot read it. */
-    botTokenSecretName: "homeassistant/bot-token",
     readerUserName: "homeassistant-instance",
     /** FROM line in `.infrastructure/images/homeassistant/Dockerfile`. */
     image: readPinnedImage(path.join(imageDir, "homeassistant/Dockerfile")),

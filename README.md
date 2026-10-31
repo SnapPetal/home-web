@@ -88,7 +88,7 @@ The image pin is the `FROM` line in `.infrastructure/images/homeassistant/Docker
 
 Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). `/ha/config` is on that disk, so the snapshots are the backup. The hourly Lightsail monitor restarts this instance after failed status checks. An off-instance copy of `/ha/config` is a follow-up.
 
-`homeassistant/bot-token` is a placeholder for a long-lived access token. The instance cannot read it. Honeywell Total Connect Comfort, Ring, and Schlage (Wi-Fi Encode) are added in the Home Assistant UI after onboarding. They are not in `configuration.yaml`.
+Honeywell Total Connect Comfort, Ring, and Schlage (Wi-Fi Encode) are added in the Home Assistant UI after onboarding. They are not in `configuration.yaml`.
 
 DNS is not created in this repo. `.infrastructure/homeassistant/create-tunnel.sh` creates the tunnel and stores the token. It does not change DNS. Run it from the Deploy workflow with `create_homeassistant_tunnel`. The cutover steps are in the pull request that added this stack.
 

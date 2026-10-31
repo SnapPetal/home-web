@@ -358,7 +358,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
     }),
     // The host timer reads the token with the instance user. This role
-    // writes it from create_tunnel.py. It cannot read the bot token.
+    // writes it from create_tunnel.py.
     new iam.PolicyStatement({
       sid: "WriteHomeassistantTunnelToken",
       actions: [
