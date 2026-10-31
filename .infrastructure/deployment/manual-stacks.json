@@ -1,0 +1,3 @@
+{
+  "opencloud-mcp-stack": "Not enrolled in automatic CDK deploy. Review cdk diff and explicitly approve IAM/credential resource changes before deployment; the separate image publisher does not provision this stack."
+}
