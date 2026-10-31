@@ -445,5 +445,3 @@ jobs:
       # does not SSH and does not read the app password or OAuth tokens.
       - name: Publish Mailcow MCP image
         run: .infrastructure/mailcow/mcp-deploy.sh
-      - name: Publish OpenCloud MCP image
-        run: .infrastructure/opencloud/mcp-deploy.sh

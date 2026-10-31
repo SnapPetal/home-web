@@ -1,0 +1,27 @@
+name: Publish OpenCloud MCP
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'opencloud-mcp/**'
+      - '.infrastructure/opencloud/mcp-deploy.sh'
+      - '.github/workflows/opencloud-mcp.yml'
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+concurrency:
+  group: opencloud-mcp-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+      - name: Build and publish OpenCloud MCP
+        run: .infrastructure/opencloud/mcp-deploy.sh
