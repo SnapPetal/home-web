@@ -21,8 +21,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # One lock for production, including manual runs from other refs.
+  # Never interrupt the CDK -> runtime -> image rollout on a newer push.
+  group: homeweb-production-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -55,15 +57,13 @@ jobs:
         working-directory: .infrastructure
         run: |
           pnpm install --frozen-lockfile
-          # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack budget-stack nextcloud-monitoring-stack; do
-            status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
-            if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
-              echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
-              aws cloudformation wait stack-update-complete --stack-name "$stack" || true
-            fi
+          # Read-only checks: wait for all in-progress states; fail on errors,
+          # failed/rolled-back stacks, unknown states, and timeouts.
+          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack opencloud-mcp-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack budget-stack nextcloud-monitoring-stack; do
+            python3 deployment/wait_stack.py "$stack"
           done
           pnpm cdk synth
+          python3 deployment/check_coverage.py cdk.out/manifest.json
           # UpdateTerminationProtection and DeleteStack on onlyoffice-stack,
           # budgets:ViewBudget plus budgets:ModifyBudget on this account's
           # budgets, and GetSecretValue plus PutSecretValue on
@@ -445,3 +445,4 @@ jobs:
       # does not SSH and does not read the app password or OAuth tokens.
       - name: Publish Mailcow MCP image
         run: .infrastructure/mailcow/mcp-deploy.sh
+
