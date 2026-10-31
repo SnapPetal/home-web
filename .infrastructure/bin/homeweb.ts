@@ -8,6 +8,7 @@ import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
+import { OpencloudMcpStack } from "../lib/opencloud-mcp-stack";
 import { OpencloudStack } from "../lib/opencloud-stack";
 import { OnlyofficeStack } from "../lib/onlyoffice-stack";
 import { MailcowStack } from "../lib/mailcow-stack";
@@ -71,6 +72,7 @@ const opencloudStack = new OpencloudStack(app, "opencloud-stack", {
   terminationProtection: true,
 });
 opencloudStack.addDependency(ssmStack);
+new OpencloudMcpStack(app, "opencloud-mcp-stack", { env });
 
 const mailcowStack = new MailcowStack(app, "mailcow-stack", {
   env,
@@ -441,6 +443,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
       resources: [
         `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/${CONFIG.mailcow.mcpRepositoryName}`,
+        `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/opencloud-mcp`,
       ],
     }),
     new iam.PolicyStatement({
@@ -451,6 +454,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
       resources: [
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.mailcow.mcpImageSecretName}-*`,
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:opencloud/mcp-image-*`,
       ],
     }),
   ],

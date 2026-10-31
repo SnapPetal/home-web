@@ -172,3 +172,7 @@ The GitHub role `GitHubActionsPersonalWebProdDeploy` can publish the web bucket,
 ### Application SES mail
 
 Ente and Vaultwarden use `SesSmtpRuntime` to update only SMTP fields in their existing runtime secrets. Each has a dedicated SES SMTP IAM user, limited to its From address (`photos@thonbecker.biz` and `vault@thonbecker.biz`). Do not modify their `GenerateSecretString` templates or regenerate database passwords, Ente crypto keys, or Vaultwarden's admin token/RSA key. `Homeweb-VaultwardenApply` updates the running server's apply script through SSM; user data still runs only on first boot. No instance replacement is needed.
+
+### OpenCloud MCP
+
+`OpencloudMcpStack` owns ECR `opencloud-mcp`, `opencloud/mcp-image` (image digest), and the dedicated `opencloud-mcp` token reader and `opencloud/mcp-aws` credential secret. The app token `opencloud/mcp-app-token` is manually provisioned and imported, never overwritten by CDK. GitHub Actions publishes the image. `.infrastructure/opencloud/install-mcp.sh` installs a separate container and updater on the existing OpenCloud host; loopback port 8081 is proxied by a separate nginx vhost at `mcp-files.thonbecker.biz`. Cloudflare Access MCP OAuth restricts it to the owner. The Origin CA private key stays root-only under `/etc/ssl/opencloud-mcp/`, covered by host snapshots. No OpenCloud or Radicale restart or instance replacement is needed. The plugin source and official icon are in `plugins/opencloud/`.

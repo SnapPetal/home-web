@@ -26,6 +26,8 @@ Required runtime variables:
 
 Node 24, pnpm only. Run `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm test` in this directory. Build the included Dockerfile from this directory. `/healthz` is loopback-only; `/mcp` is stateless Streamable HTTP.
 
-Source is prepared; live deployment, dedicated app token creation, the Cloudflare application/hostname, IAM grant and ChatGPT connection are not provisioned by this directory. Do not point DNS at the service until those are ready. Existing OpenCloud instances, mail services and calendar data are unchanged.
+Deployment is managed by `opencloud-mcp-stack`: ECR `opencloud-mcp`, image digest configuration, a dedicated token-reader IAM identity and its credentials. GitHub Actions publishes the image with `.infrastructure/opencloud/mcp-deploy.sh`. Install `.infrastructure/opencloud/install-mcp.sh` once through SSM. Its timer reconciles only this separate container, bound to loopback port 8081, every five minutes. Existing OpenCloud instances, mail services and calendar data are unchanged.
+
+A separate nginx vhost forwards `/mcp` and the signed Cloudflare assertion to loopback. The Origin CA private key stays root-only on the snapshotted host at `/etc/ssl/opencloud-mcp/origin.key`. Configure owner-only Cloudflare Access and `/etc/opencloud-mcp/access.json` before publishing DNS. A rebuild needs the installer, Access configuration and a new origin certificate; do not replace an instance to apply an MCP image update.
 
 The ChatGPT package is tracked in `../plugins/opencloud/` with the official OpenCloud icon included. Its MCP endpoint is the planned hostname above and must be deployed before installation.
