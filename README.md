@@ -2,22 +2,9 @@
 
 AWS CDK infrastructure for the HomeWeb and PersonalWeb services.
 
-## Server Bot account
+## Retired bot infrastructure
 
-`organization-stack` creates the AWS Organizations member account Server Bot (`thon.becker+serverbot@gmail.com`) in organization `o-u1lpjbo1c7`. The management account stays `664759038511`. ParentIds is omitted, so the account is created in the organization root.
-
-The account is retained. `DeletionPolicy` and `UpdateReplacePolicy` are `Retain`, the stack has termination protection, and the deploy workflow denies `Update:Replace` and `Update:Delete` on logical ID `ServerBotAccount`. Removing the resource from the template, or deleting the stack, does not close the account. The operator role is also denied `organizations:CloseAccount` and `account:CloseAccount`.
-
-Two roles in the management account trust only the new account's root. The session limit on both is one hour.
-
-- `server-bot-readonly` has the AWS managed policies `ReadOnlyAccess` and `AWSBillingReadOnlyAccess`.
-- `server-bot-operator` has those same managed policies plus customer managed policies split so each stays under IAM's size limit: `server-bot-operator-lightsail`, `server-bot-operator-data`, `server-bot-operator-monitor`, `server-bot-operator-deploy`, `server-bot-operator-edge`, `server-bot-operator-guardrails`, and `server-bot-operator-ssm`. Together they can operate the Lightsail instances, container services, database, snapshots, static IPs, and certificates this repo uses, the repo's S3 buckets (including the S3 Vectors bucket), secrets, the `searxng` and `ente-museum` ECR repositories, CloudWatch alarms, ACM certificates, and CloudFront distributions. The role can update CloudFormation stacks and assume the CDK bootstrap roles `cdk-hnb659fds-*`. The guardrails policy denies Organizations writes other than describe and list, account closure, billing and payment writes, creating IAM users or access keys, and any change to the `server-bot-*` roles or those policies. It also denies stack updates that would change `organization-stack` itself. The operator may call `cloudformation:SetStackPolicy` on `personal-database-stack` only. The GitHub deploy role sets that stack's replace and delete deny, and the operator remains denied `SetStackPolicy` on `organization-stack`. `server-bot-operator-ssm` allows `ssm:SendCommand` for `AWS-RunShellScript` only, and only on managed instances tagged `Name` as `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, or `homeassistant` and `HomewebSsmHost=yes`. It also allows `ssm:GetCommandInvocation`, `ssm:ListCommandInvocations`, and `ssm:DescribeInstanceInformation`. It denies Session Manager, changing the hybrid activation tier, creating activations, and reading `ssm/activation/*`.
-
-Assuming `cdk-hnb659fds-deploy-role-*` uses that role's own permissions, so the denies above do not apply to the assumed session. `DeletionPolicy: Retain` still keeps the account if the stack is deleted.
-
-After the stack is deployed, create the bot's user or role in the new account. This repo does not create it. From the management account, assume `OrganizationAccountAccessRole` in the Server Bot account, then create an IAM role or user whose identity policy allows `sts:AssumeRole` on `server-bot-readonly` or `server-bot-operator`. Check `thon.becker+serverbot@gmail.com` for the AWS welcome mail.
-
-`server-bot-readonly` may call `ssm:DescribeInstanceInformation`. It is denied Run Command, Session Manager, activation changes, and `GetSecretValue` on `ssm/activation/*`. Both roles also have `ReadOnlyAccess`, which already includes `ssm:Describe*`, `ssm:Get*`, and `ssm:List*`. This repo does not remove that managed policy, so the readonly role can still call `ssm:GetCommandInvocation` and `ssm:ListCommandInvocations` through it.
+The Server Bot stack is no longer deployed by this repository. Its existing AWS account and stack remain in place pending separate cleanup. Shared stack exports are preserved while that stack still imports them. This change does not delete service instances or close any AWS account.
 
 ## Systems Manager
 

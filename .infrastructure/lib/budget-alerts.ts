@@ -148,8 +148,8 @@ export function assertRetiredMonitoringScript(): void {
   }
   const fullDeploy = "pnpm cdk deploy --require-approval never";
   const deployAt = deploy.indexOf(fullDeploy);
-  const organizationAt = deploy.indexOf(
-    "\n            organization-stack",
+  const budgetAt = deploy.indexOf(
+    `\n            ${BUDGET_STACK_NAME}`,
     deployAt,
   );
   const retireAt = deploy.indexOf("budgets/retire_monitoring_stack.py");
@@ -160,8 +160,8 @@ export function assertRetiredMonitoringScript(): void {
   const oidcAt = deploy.indexOf(oidcDeploy);
   if (
     deployAt < 0 ||
-    organizationAt < 0 ||
-    retireAt < organizationAt ||
+    budgetAt < 0 ||
+    retireAt < budgetAt ||
     oidcAt < 0 ||
     oidcAt > retireAt ||
     !waitLine.includes("nextcloud-monitoring-stack") ||
@@ -169,10 +169,10 @@ export function assertRetiredMonitoringScript(): void {
     waitLoop > deployAt
   ) {
     throw new Error(
-      "the monitoring stack is deleted only after cdk deploy updates organization-stack",
+      "the monitoring retirement check must run after the service and budget deployment",
     );
   }
-  const deployList = deploy.slice(deployAt, organizationAt);
+  const deployList = deploy.slice(deployAt, retireAt);
   if (!deployList.includes(BUDGET_STACK_NAME)) {
     throw new Error(
       "deploy.yml must deploy budget-stack with the other stacks",

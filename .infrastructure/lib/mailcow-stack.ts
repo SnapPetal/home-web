@@ -215,32 +215,6 @@ export class MailcowStack extends Stack {
       },
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    const readonlyRoleArn = `arn:aws:iam::${CONFIG.account}:role/${CONFIG.serverBot.readonlyRoleName}`;
-    const operatorRoleArn = `arn:aws:iam::${CONFIG.account}:role/${CONFIG.serverBot.operatorRoleName}`;
-    tokenSecret.addToResourcePolicy(
-      new iam.PolicyStatement({
-        sid: "ServerBotReadonlyReadMcpToken",
-        principals: [new iam.ArnPrincipal(readonlyRoleArn)],
-        actions: [
-          "secretsmanager:GetSecretValue",
-          "secretsmanager:DescribeSecret",
-        ],
-        resources: ["*"],
-      }),
-    );
-    tokenSecret.addToResourcePolicy(
-      new iam.PolicyStatement({
-        sid: "ServerBotOperatorRotateMcpToken",
-        principals: [new iam.ArnPrincipal(operatorRoleArn)],
-        actions: [
-          "secretsmanager:GetSecretValue",
-          "secretsmanager:DescribeSecret",
-          "secretsmanager:RotateSecret",
-        ],
-        resources: ["*"],
-      }),
-    );
-
     const rotator = new nodejs.NodejsFunction(this, "McpTokenRotator", {
       entry: path.join(__dirname, "../functions/mailcow-mcp-token/index.ts"),
       handler: "handler",
@@ -295,21 +269,6 @@ export class MailcowStack extends Stack {
         removalPolicy: RemovalPolicy.RETAIN,
       },
     );
-    // Put the app password. RotateSecret is not granted, and there is no
-    // rotation schedule.
-    appPasswordSecret.addToResourcePolicy(
-      new iam.PolicyStatement({
-        sid: "ServerBotOperatorWriteMcpAppPassword",
-        principals: [new iam.ArnPrincipal(operatorRoleArn)],
-        actions: [
-          "secretsmanager:GetSecretValue",
-          "secretsmanager:DescribeSecret",
-          "secretsmanager:PutSecretValue",
-        ],
-        resources: [appPasswordSecret.secretArn],
-      }),
-    );
-
     const originSecret = new secretsmanager.Secret(this, "McpOrigin", {
       secretName: CONFIG.mailcow.mcpOriginSecretName,
       description:
@@ -326,20 +285,6 @@ export class MailcowStack extends Stack {
       },
       removalPolicy: RemovalPolicy.RETAIN,
     });
-    // Put the Origin CA material. This secret only.
-    originSecret.addToResourcePolicy(
-      new iam.PolicyStatement({
-        sid: "ServerBotOperatorWriteMcpOrigin",
-        principals: [new iam.ArnPrincipal(operatorRoleArn)],
-        actions: [
-          "secretsmanager:GetSecretValue",
-          "secretsmanager:DescribeSecret",
-          "secretsmanager:PutSecretValue",
-        ],
-        resources: [originSecret.secretArn],
-      }),
-    );
-
     const imageSecret = new secretsmanager.Secret(this, "McpImage", {
       secretName: CONFIG.mailcow.mcpImageSecretName,
       description:

@@ -53,7 +53,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack budget-stack organization-stack nextcloud-monitoring-stack; do
+          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack budget-stack nextcloud-monitoring-stack; do
             status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
             if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
               echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
@@ -351,8 +351,7 @@ jobs:
             personal-site-stack \
             github-oidc-stack \
             personal-web-github-oidc-stack \
-            budget-stack \
-            organization-stack
+            budget-stack
       # SecretStringTemplate is unchanged, so this deploy does not republish
       # personal-web/runtime. The script deletes only nextcloudUsername and
       # nextcloudAppPassword from the live JSON.
@@ -405,16 +404,6 @@ jobs:
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Database"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
           aws cloudformation set-stack-policy --stack-name personal-database-stack --stack-policy-body "$policy"
-      # Retain on the account resource keeps it if the stack is deleted.
-      # This policy blocks a stack update from replacing or deleting it.
-      # Stack policies are not applied when the stack itself is deleted;
-      # termination protection covers that path.
-      - name: Protect the Server Bot account from closure
-        run: |
-          policy='{"Statement":[
-            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/ServerBotAccount"},
-            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          aws cloudformation set-stack-policy --stack-name organization-stack --stack-policy-body "$policy"
       # Opt-in. A push to main does not call Cloudflare. The script is
       # idempotent, stores the token in searxng/cloudflare-tunnel, and does
       # not change DNS. Needs production secrets CLOUDFLARE_API_TOKEN

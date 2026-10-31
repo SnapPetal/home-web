@@ -55,8 +55,7 @@ const APP_TAGS = ["Project", "ManagedBy", "Environment"] as const;
  * The deploy workflow's stack policy does: it denies Update:Replace and
  * Update:Delete on logical ID Database. Termination protection blocks
  * deleting the stack. The GitHub deploy role may call SetStackPolicy on
- * this stack so that step can run. server-bot-operator may call it on
- * this stack only.
+ * this stack so that step can run.
  */
 export class PersonalDatabaseStack extends Stack {
   public readonly database: lightsail.CfnDatabase;

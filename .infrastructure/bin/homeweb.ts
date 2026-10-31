@@ -16,10 +16,6 @@ import {
   PERSONAL_DATABASE_STACK_NAME,
   PersonalDatabaseStack,
 } from "../lib/personal-database-stack";
-import {
-  ORGANIZATION_STACK_NAME,
-  OrganizationStack,
-} from "../lib/organization-stack";
 import { SsmStack } from "../lib/ssm-stack";
 import { HomeassistantStack } from "../lib/homeassistant-stack";
 import { CONFIG } from "../lib/config";
@@ -135,13 +131,6 @@ new GithubOidcStack(app, "github-oidc-stack", {
       actions: ["cloudformation:SetStackPolicy"],
       resources: [
         `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${PERSONAL_DATABASE_STACK_NAME}/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "ProtectServerBotAccountStack",
-      actions: ["cloudformation:SetStackPolicy"],
-      resources: [
-        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${ORGANIZATION_STACK_NAME}/*`,
       ],
     }),
     // A failed first create stays in ROLLBACK_COMPLETE, and CloudFormation
@@ -503,28 +492,18 @@ new GithubOidcStack(app, "personal-web-github-oidc-stack", {
 });
 
 // Personal Budget ($135, ACTUAL 60% and 100% email) is its own stack so a
-// reconcile does not roll back organization-stack.
+// reconcile is independent of service deployments.
 new BudgetStack(app, BUDGET_STACK_NAME, { env });
 
-// The GitHub role does not call Organizations. CloudFormation creates the
-// member account with the CDK bootstrap execution role
-// (cdk-hnb659fds-cfn-exec-role-*), which is not defined in this repo.
-new OrganizationStack(app, ORGANIZATION_STACK_NAME, {
-  env,
-  processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
-  vectorBucketArn: s3VectorsStack.vectorBucketArn,
-  distributionArns: [
-    cdnStack.distribution.distributionArn,
-    enteStack.photosDistribution.distributionArn,
-    personalSiteStack.distribution.distributionArn,
-  ],
-  certificateArns: [
-    cdnStack.certificate.certificateArn,
-    enteStack.webCertificate.certificateArn,
-    personalSiteStack.certificate.certificateArn,
-  ],
-  cloudFrontFunctionArns: [
-    enteStack.webRewrite.functionArn,
-    personalSiteStack.webRewrite.functionArn,
-  ],
-});
+// The retired bot stack remains deployed until its separate account cleanup.
+// Preserve its imports so service deployments cannot remove in-use exports.
+cdnStack.exportValue(cdnStack.processedMediaBucket.bucketArn);
+s3VectorsStack.exportValue(s3VectorsStack.vectorBucketArn);
+for (const stack of [cdnStack, personalSiteStack]) {
+  stack.exportValue(stack.distribution.distributionId);
+  stack.exportValue(stack.certificate.certificateArn);
+}
+enteStack.exportValue(enteStack.photosDistribution.distributionId);
+enteStack.exportValue(enteStack.webCertificate.certificateArn);
+enteStack.exportValue(enteStack.webRewrite.functionArn);
+personalSiteStack.exportValue(personalSiteStack.webRewrite.functionArn);

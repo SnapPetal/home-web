@@ -10,7 +10,7 @@ Hosts: `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and 
 
 ## After deploy
 
-Use admin credentials in account `664759038511`. `server-bot-operator` is denied this.
+Use admin credentials in account `664759038511`.
 
 ```bash
 bash .infrastructure/ssm/create-activations.sh
@@ -31,7 +31,7 @@ bash .infrastructure/ssm/print-paste.sh homeassistant
 
 The script installs `amazon-ssm-agent` from the snap `stable` channel (the regional `.deb` only if snap install fails), runs `amazon-ssm-agent -register`, and tags the managed node `Name=<instance>` and `HomewebSsmHost=yes`. Running it again does not register a second time.
 
-`server-bot-operator` can then `ssm:SendCommand` with `AWS-RunShellScript` on those tagged nodes. The managed instance id starts with `mi-`.
+The managed instance id starts with `mi-`. Use an authorized administrator for SSM Run Command on these nodes.
 
 ## Weekly security patch
 
@@ -49,6 +49,6 @@ aws s3 ls s3://homeweb-ssm-patch-logs-thonbecker/weekly/ --recursive
 
 The maintenance window itself has no charge. Each Sunday is one hybrid Run Command per host. That invocation is $0.002 since 2026-09-30, about $0.05 a month for these six hosts. Session Manager ($0.05 per hybrid session), Automation steps, OpsCenter, and just-in-time node access are not part of this.
 
-Deploying `ssm-stack` creates the window. It does not patch or reboot anything until the next Sunday. The window selects managed nodes by `Name=<instance>` and `HomewebSsmHost=yes`. After a rebuild, deregister the old `mi-*` id. A connection-lost node with those tags is still a target. `server-bot-operator` cannot deregister it.
+Deploying `ssm-stack` creates the window. It does not patch or reboot anything until the next Sunday. The window selects managed nodes by `Name=<instance>` and `HomewebSsmHost=yes`. After a rebuild, deregister the old `mi-*` id. A connection-lost node with those tags is still a target.
 
 Moving one of these hosts to Ubuntu 26.04 is not this job. The plan is `docs/ubuntu-26.04-migration.md`.
