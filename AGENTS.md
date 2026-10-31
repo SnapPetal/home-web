@@ -168,3 +168,7 @@ Manual rollback of a bad jar: `systemctl stop personal-web-apply.timer`, copy `p
 The timer starts Spring Boot only while `cutoverReady` is `yes`, the Origin CA material is PEM, the required secret fields are set, and the jar is on disk. IAM user `personal-web-instance` can read `personal-web/runtime`, `personal-web/cloudflare-tunnel`, and the release bucket, and nothing else. It cannot read `personal-web/tunnel-serving`. The reader's access key is written into the launch script. It is not in git. The GitHub deploy role can read the serving secret and cannot read the tunnel token.
 
 The GitHub role `GitHubActionsPersonalWebProdDeploy` can publish the web bucket, upload the jar, and invalidate this distribution. `e.thonbecker.biz` stays the PostHog proxy and is not part of this stack.
+
+### Application SES mail
+
+Ente and Vaultwarden use `SesSmtpRuntime` to update only SMTP fields in their existing runtime secrets. Each has a dedicated SES SMTP IAM user, limited to its From address (`photos@thonbecker.biz` and `vault@thonbecker.biz`). Do not modify their `GenerateSecretString` templates or regenerate database passwords, Ente crypto keys, or Vaultwarden's admin token/RSA key. `Homeweb-VaultwardenApply` updates the running server's apply script through SSM; user data still runs only on first boot. No instance replacement is needed.

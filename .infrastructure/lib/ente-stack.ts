@@ -16,6 +16,7 @@ import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { CONFIG } from "./config";
+import { SesSmtpRuntime } from "./ses-smtp-runtime";
 
 /**
  * Ente Photos.
@@ -158,6 +159,12 @@ export class EnteStack extends Stack {
         passwordLength: 32,
       },
       removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    new SesSmtpRuntime(this, "SesSmtp", {
+      appName: "ente",
+      from: "photos@thonbecker.biz",
+      runtime: runtimeSecret,
     });
 
     const apiCertificate = new lightsail.CfnCertificate(

@@ -370,6 +370,8 @@ jobs:
       # It does not open Session Manager. A missing registration fails this step.
       - name: Push personal-web apply script
         run: .infrastructure/personal-site/push-apply.sh
+      - name: Push Vaultwarden apply script
+        run: .infrastructure/vaultwarden/push-apply.sh
       # Stack policies are not a CDK setting. Deny replacing or deleting the
       # Lightsail instance. Stacks that still have a static IP also deny
       # replacing or deleting that IP. homeassistant-stack does not have one.

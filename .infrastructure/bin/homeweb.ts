@@ -225,6 +225,26 @@ new GithubOidcStack(app, "github-oidc-stack", {
       },
     }),
     new iam.PolicyStatement({
+      sid: "SendVaultwardenApplyDocument",
+      actions: ["ssm:SendCommand"],
+      resources: [
+        `arn:aws:ssm:${CONFIG.region}:${CONFIG.account}:document/Homeweb-VaultwardenApply`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "SendVaultwardenApplyToVaultwarden",
+      actions: ["ssm:SendCommand"],
+      resources: [
+        `arn:aws:ssm:${CONFIG.region}:${CONFIG.account}:managed-instance/*`,
+      ],
+      conditions: {
+        StringEquals: {
+          "ssm:resourceTag/Name": "vaultwarden",
+          "ssm:resourceTag/HomewebSsmHost": "yes",
+        },
+      },
+    }),
+    new iam.PolicyStatement({
       sid: "ReadPersonalWebApplyCommand",
       actions: ["ssm:DescribeInstanceInformation", "ssm:GetCommandInvocation"],
       resources: ["*"],

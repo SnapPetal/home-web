@@ -11,8 +11,14 @@ import * as fs from "fs";
 import * as path from "path";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
+import * as ssm from "aws-cdk-lib/aws-ssm";
+import {
+  VAULTWARDEN_APPLY_DOCUMENT,
+  vaultwardenApplyInstallCommand,
+} from "./vaultwarden-apply";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import { CONFIG } from "./config";
+import { SesSmtpRuntime } from "./ses-smtp-runtime";
 import {
   cloudflareProxiedInstancePorts,
   enforceInstancePublicPorts,
@@ -106,6 +112,12 @@ export class VaultwardenStack extends Stack {
       },
     );
 
+    new SesSmtpRuntime(this, "SesSmtp", {
+      appName: "vaultwarden",
+      from: "vault@thonbecker.biz",
+      runtime: runtimeSecret,
+    });
+
     // Image pin is not a credential. The apply timer on the instance reads
     // this secret. Updating it does not replace the instance.
     const imageSecret = new secretsmanager.Secret(this, "VaultwardenImagePin", {
@@ -116,6 +128,28 @@ export class VaultwardenStack extends Stack {
         JSON.stringify({ vaultwarden: CONFIG.vaultwarden.image }),
       ),
       removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    new ssm.CfnDocument(this, "VaultwardenApplyDocument", {
+      name: VAULTWARDEN_APPLY_DOCUMENT,
+      documentType: "Command",
+      documentFormat: "JSON",
+      updateMethod: "NewVersion",
+      content: {
+        schemaVersion: "2.2",
+        description:
+          "Install the Vaultwarden apply script and apply SMTP settings without replacing the host.",
+        mainSteps: [
+          {
+            action: "aws:runShellScript",
+            name: "InstallVaultwardenApply",
+            inputs: {
+              timeoutSeconds: 300,
+              runCommand: [vaultwardenApplyInstallCommand()],
+            },
+          },
+        ],
+      },
     });
 
     const imageApply = fs.readFileSync(

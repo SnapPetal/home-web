@@ -120,3 +120,9 @@ Port 22 is not open to the public, so this is a browser SSH paste, not an scp fr
 The timer reads the image secret every 15 minutes. It rewrites the compose file and recreates containers only when the running image id differs from the pin. It does not replace the instance. If the health check fails, that pin is not retried.
 
 Ente (`ghcr.io/ente/server` and `ghcr.io/ente/web`) and SearXNG publish tags Dependabot cannot compare as versions (commit SHAs, or a calendar tag with a commit suffix). Those Dockerfiles pin `latest` by the digest of the image they already run. Dependabot opens a digest pull request when `latest` moves. That pull request is the version bump. Merging it is what rolls the new image out.
+
+## Application email
+
+Ente and Vaultwarden send through Amazon SES in us-east-1, with separate IAM SMTP users restricted to `photos@thonbecker.biz` and `vault@thonbecker.biz`. Their runtime secrets hold `smtpHost`, `smtpPort`, `smtpFrom`, `smtpUsername`, and the derived `smtpPassword`. A custom resource updates only those fields and preserves all database, encryption, admin, and TLS settings. Do not edit the runtime secrets' `GenerateSecretString` templates to migrate SMTP: that can regenerate unrelated values.
+
+Ente reads the SMTP fields when its container is deployed. Vaultwarden uses STARTTLS on port 587. The deploy workflow sends `Homeweb-VaultwardenApply` to the existing tagged hybrid node to install the current apply script and reconcile its configuration. This does not replace the instance, change `/vw-data`, or regenerate its RSA key.
