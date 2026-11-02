@@ -52,5 +52,45 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
+      - name: Set up pnpm for Node 26 tests
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.14.0
+      - name: Set up Node 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - name: Test Mailcow MCP on Node 26
+        working-directory: mailcow-mcp
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
       - name: Build Mailcow MCP image
         run: docker build --platform linux/amd64 --pull -t mailcow-mcp:pr mailcow-mcp
+      - name: Smoke-test isolated Mailcow MCP image
+        run: |
+          set -euo pipefail
+          cid=$(docker run --detach --network none --env AWS_EC2_METADATA_DISABLED=true mailcow-mcp:pr)
+          trap 'docker rm --force "$cid" >/dev/null 2>&1 || true' EXIT
+          # No credentials or secret IDs: startup must not contact AWS or IMAP.
+          # Probe inside the container because healthz accepts loopback only.
+          ready=false
+          for attempt in $(seq 1 30); do
+            if [ "$(docker inspect --format '{{.State.Running}}' "$cid")" != true ]; then
+              echo "Mailcow MCP exited before becoming healthy."
+              exit 1
+            fi
+            if docker exec "$cid" node -e "fetch('http://127.0.0.1:8080/healthz', {signal: AbortSignal.timeout(1000)}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            echo "Mailcow MCP did not become healthy within the startup window."
+            exit 1
+          fi
+          # docker stop sends SIGTERM; timeout/SIGKILL must not pass this check.
+          docker stop --time 10 "$cid" >/dev/null
+          test "$(docker inspect --format '{{.State.Running}}' "$cid")" = false
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$cid")" = 0
