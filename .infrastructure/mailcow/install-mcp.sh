@@ -66,6 +66,25 @@ python3 - <<'PY'
 import json, os, re, sys, urllib.request
 from pathlib import Path
 
+# Non-secret Access configuration is local to the host. Configure the
+# Cloudflare application and this file before publishing the OAuth image.
+access_path = Path("/etc/mailcow-mcp/access.json")
+if not access_path.is_file():
+    raise SystemExit("Configure /etc/mailcow-mcp/access.json before applying the OAuth MCP image")
+access = json.loads(access_path.read_text())
+issuer = str(access.get("issuer", "")).rstrip("/")
+audience = str(access.get("audience", ""))
+emails = access.get("allowedEmails", [])
+if not re.fullmatch(r"https://[a-z0-9-]+\.cloudflareaccess\.com", issuer):
+    raise SystemExit("Access issuer must be the HTTPS Cloudflare Access team origin")
+if not re.fullmatch(r"[a-fA-F0-9]{64}", audience):
+    raise SystemExit("Access audience must be the application's AUD tag")
+if not isinstance(emails, list) or not emails or any(
+    not isinstance(email, str) or not re.fullmatch(r"[A-Za-z0-9._+%\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", email)
+    for email in emails
+):
+    raise SystemExit("Access allowedEmails must list explicit email addresses")
+
 image_doc = json.loads(os.environ["IMAGE_JSON"])
 aws_doc = json.loads(os.environ["AWS_JSON"])
 origin_doc = json.loads(os.environ["ORIGIN_JSON"])
@@ -128,7 +147,9 @@ services:
       IMAP_TLS_SERVERNAME: {mail_hostname}
       IMAP_TLS_REJECT_UNAUTHORIZED: "true"
       APP_PASSWORD_SECRET_ID: mailcow/mcp-app-password
-      TOKEN_SECRET_ID: mailcow/mcp-token
+      CF_ACCESS_ISSUER: {json.dumps(issuer)}
+      CF_ACCESS_AUDIENCE: {json.dumps(audience)}
+      CF_ACCESS_ALLOWED_EMAILS: {json.dumps(",".join(emails))}
       AWS_REGION: us-east-1
       SECRET_REFRESH_SECONDS: "300"
       ALLOWED_HOSTS: {hostname}
@@ -194,6 +215,7 @@ server {{
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header CF-Connecting-IP $http_cf_connecting_ip;
+        proxy_set_header Cf-Access-Jwt-Assertion $http_cf_access_jwt_assertion;
         proxy_read_timeout 120s;
         proxy_buffering off;
     }}

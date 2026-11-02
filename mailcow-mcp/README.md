@@ -19,7 +19,9 @@ The process is configured only by environment variables. Hostnames, usernames, a
 
 Streamable HTTP from `@modelcontextprotocol/sdk`, stateless, JSON responses. The MCP path is `POST /mcp`.
 
-Every `/mcp` request must send `Authorization: Bearer <token>`. The comparison is a SHA-256 digest compared with `timingSafeEqual`, so a different length does not throw or return early. When `TOKEN_SECRET_ID` is set, the process loads Secrets Manager stages `AWSCURRENT` and `AWSPREVIOUS` and accepts either. It re-reads both secrets on `SECRET_REFRESH_SECONDS` (default 300) and does not need a restart when the token rotates.
+Every `/mcp` request must carry a `Cf-Access-Jwt-Assertion` issued by the configured Cloudflare Access application. The server verifies the RS256 signature using the team's cached public keys, the exact issuer and application audience, expiry and required user claims, and an explicit email allowlist. Unsigned identity headers and old shared bearer tokens do not authorize requests. Missing Access configuration returns 503; invalid assertions return 401.
+
+Cloudflare Access Managed OAuth handles ChatGPT sign-in and OAuth token renewal. ChatGPT does not need an AWS credential or a copy of the mailbox password. The IMAP-only app password stays in Secrets Manager and is re-read every `SECRET_REFRESH_SECONDS` (default 300). It is not rotated.
 
 `GET /healthz` answers `{ok:true}` only from the loopback interface. It is the container health check. It returns no mailbox data.
 
@@ -41,8 +43,9 @@ Requests are limited to `MAX_BODY_BYTES` (default 512 KiB). Each client key allo
 | `IMAP_USERNAME` | unset | Used when the app-password secret has no username. |
 | `IMAP_PASSWORD` | unset | Local override. Leave unset when `APP_PASSWORD_SECRET_ID` is set. |
 | `APP_PASSWORD_SECRET_ID` | unset | Secrets Manager secret. JSON `{"username","password"}`. `REPLACE_ME` is treated as unset. |
-| `TOKEN_SECRET_ID` | unset | Secrets Manager secret whose string is the bearer token. |
-| `TOKEN_CURRENT` / `TOKEN_PREVIOUS` | unset | Local tokens used when `TOKEN_SECRET_ID` is unset. |
+| `CF_ACCESS_ISSUER` | unset | HTTPS team origin, such as `https://your-team.cloudflareaccess.com`. |
+| `CF_ACCESS_AUDIENCE` | unset | The MCP Access application's 64-character AUD tag. |
+| `CF_ACCESS_ALLOWED_EMAILS` | unset | Comma-separated explicit email addresses allowed to use this mailbox. |
 | `AWS_REGION` | SDK default | Region for Secrets Manager. |
 | `SECRET_REFRESH_SECONDS` | `300` | How often to re-read secrets. |
 | `DRAFTS_FOLDER` | unset | Skip special-use discovery and append here. |
@@ -68,4 +71,6 @@ pnpm start
 docker build -t mailcow-mcp .
 ```
 
-Mount AWS credentials where the SDK can read them, or set the standard environment variables. The entrypoint reads `/run/secrets/aws-access-key-id` and `/run/secrets/aws-secret-access-key` when those files exist. The image does not contain a mailbox password or a bearer token.
+Mount AWS credentials where the SDK can read them, or set the standard environment variables. The entrypoint reads `/run/secrets/aws-access-key-id` and `/run/secrets/aws-secret-access-key` when those files exist. The image does not contain a mailbox password or any OAuth tokens.
+
+See [the deployment instructions](../.infrastructure/mailcow/README.md#mcp-server) for the Access application, host settings, and migration order.

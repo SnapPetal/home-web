@@ -16,7 +16,14 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
+import * as ssm from "aws-cdk-lib/aws-ssm";
 import { CONFIG } from "./config";
+import {
+  assertPersonalWebApplyDeployWiring,
+  personalWebApplyInstallCommand,
+  personalWebApplySource,
+  renderPersonalWebApplyScript,
+} from "./personal-web-apply";
 import {
   browserSshOnlyInstancePorts,
   cloudflareProxiedInstancePorts,
@@ -255,8 +262,9 @@ export class PersonalSiteStack extends Stack {
           // Changing SecretStringTemplate creates a new secret version and
           // replaces the live JSON, including the database password and the
           // Origin CA key. nextcloudUsername and nextcloudAppPassword stay
-          // for that reason. Nextcloud is retired and the jar does not read
-          // them. Removing the keys would still rewrite the live secret.
+          // in this template so CloudFormation does not publish that version.
+          // drop_runtime_nextcloud_keys.py removes them from the live value
+          // and copies every other field unchanged.
           secretStringTemplate: JSON.stringify({
             dbHost: "REPLACE_ME",
             dbPort: "5432",
@@ -343,7 +351,12 @@ export class PersonalSiteStack extends Stack {
       );
     }
 
+    assertPersonalWebApplyDeployWiring();
     const launchScript = [
+      // Inserted before the other replacements so its placeholders are filled
+      // by the same pass. The file has no trailing newline; the line break
+      // after the token closes the script.
+      ["__PERSONAL_WEB_APPLY_SCRIPT__", personalWebApplySource()],
       ["__APP_DOMAIN__", CONFIG.personalSite.appDomainName],
       ["__BOOKING_DOMAIN__", CONFIG.personalSite.bookingDomainName],
       ["__APEX_DOMAIN__", CONFIG.personalSite.apexDomainName],
@@ -371,6 +384,12 @@ export class PersonalSiteStack extends Stack {
         "utf8",
       ),
     );
+    const renderedApply = renderPersonalWebApplyScript().replace(/\s+$/, "");
+    if (!launchScript.includes(renderedApply)) {
+      throw new Error(
+        "personal-web user data apply script drifted from the SSM document",
+      );
+    }
     const registerOnBoot = ssmRegisterOuterLines(
       CONFIG.personalSite.instanceName,
     );
@@ -530,6 +549,40 @@ export class PersonalSiteStack extends Stack {
     });
     new CfnOutput(this, "RuntimeSecretName", {
       value: runtimeSecret.secretName,
+    });
+
+    // User data does not re-run. Deploy sends this document to the registered
+    // personal-web hybrid node, which replaces /usr/local/sbin/personal-web-apply.
+    // Logical ID stays fixed so a rename does not leave the old document behind.
+    const applyDocument = new ssm.CfnDocument(
+      this,
+      "PersonalWebApplyDocument",
+      {
+        name: CONFIG.personalSite.applyDocumentName,
+        documentType: "Command",
+        documentFormat: "JSON",
+        updateMethod: "NewVersion",
+        content: {
+          schemaVersion: "2.2",
+          description:
+            "Install personal-web-apply from this repository and run it once. Does not open Session Manager.",
+          mainSteps: [
+            {
+              action: "aws:runShellScript",
+              name: "InstallPersonalWebApply",
+              inputs: {
+                timeoutSeconds: 300,
+                runCommand: [personalWebApplyInstallCommand()],
+              },
+            },
+          ],
+        },
+      },
+    );
+    new CfnOutput(this, "PersonalWebApplyDocumentName", {
+      value: applyDocument.ref,
+      description:
+        "SSM command the deploy workflow sends to the personal-web hybrid node.",
     });
   }
 }

@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "opencloud": {
+      "type": "streamable-http",
+      "url": "https://mcp-files.thonbecker.biz/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            }
+          }
+        }
+      }
+    }
+  }
+}

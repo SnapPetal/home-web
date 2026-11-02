@@ -348,7 +348,7 @@ nexthop = f"[{ses_host}]:{ses_port}"
 api_key = str(runtime["apiKey"]).strip()
 root = os.environ["MAILCOW_ROOT"]
 
-def compose(*args, input_text=None):
+def compose(*args, input_text=None, timeout=None):
     return subprocess.run(
         ["docker", "compose", *args],
         cwd=root,
@@ -356,7 +356,23 @@ def compose(*args, input_text=None):
         text=True,
         capture_output=True,
         check=False,
+        timeout=timeout,
     )
+
+def wait_for_postfix():
+    # Use the existing fixed-IP container, never a duplicate compose run.
+    # Bound both each probe and the number of retries (at most 175 seconds).
+    for attempt in range(12):
+        try:
+            probe = compose("exec", "-T", "postfix-mailcow", "true", timeout=10)
+            if probe.returncode == 0:
+                return
+        except subprocess.TimeoutExpired:
+            pass
+        if attempt < 11:
+            time.sleep(5)
+    print("postfix container did not become ready for exec", file=sys.stderr)
+    sys.exit(1)
 
 def api(method, path, payload=None):
     data = None if payload is None else json.dumps(payload).encode()
@@ -512,8 +528,9 @@ if not ok(body):
     sys.exit(1)
 
 if Path("/var/lib/mailcow-ses-changed").read_text(encoding="utf-8").strip() == "1":
+    wait_for_postfix()
     mapped = compose(
-        "run", "--rm", "--no-deps", "--entrypoint", "bash", "postfix-mailcow",
+        "exec", "-T", "postfix-mailcow", "bash",
         "-c",
         "postmap /opt/postfix/conf/sasl_passwd && chown root:postfix /opt/postfix/conf/sasl_passwd /opt/postfix/conf/sasl_passwd.db && chmod 640 /opt/postfix/conf/sasl_passwd /opt/postfix/conf/sasl_passwd.db",
     )
@@ -524,9 +541,9 @@ if Path("/var/lib/mailcow-ses-changed").read_text(encoding="utf-8").strip() == "
     if restarted.returncode != 0:
         print(restarted.stderr[-400:], file=sys.stderr)
         sys.exit(1)
-    time.sleep(5)
+    wait_for_postfix()
     shown = compose("exec", "-T", "postfix-mailcow", "postconf", "-c", "/opt/postfix/conf", "-h", "relayhost")
-    if shown.stdout.strip() != nexthop:
+    if shown.returncode != 0 or shown.stdout.strip() != nexthop:
         print(f"postfix relayhost is {shown.stdout.strip()!r}", file=sys.stderr)
         sys.exit(1)
     Path("/var/lib/mailcow-ses.sha").write_text(
@@ -595,3 +612,4 @@ INSTALL_HARDENING_EOF
 bash -s -- 04:00 03:50 03:45 <<'OS_UPDATES_EOF'
 __OS_UPDATES_SCRIPT__
 OS_UPDATES_EOF
+

@@ -16,13 +16,18 @@ export const CONFIG = {
   /** Primary AWS region */
   region: "us-east-1" as const,
 
-  /** Alert email for SNS notifications */
-  alertEmail: "thon.becker@gmail.com",
+  /**
+   * Direct AWS Budgets email. budget-stack subscribes Personal Budget's
+   * ACTUAL alerts to this address. `.infrastructure/budgets/retire_monitoring_stack.py`
+   * hardcodes the same address for every other budget still on the retired
+   * monitoring topic. It is not an SNS subscription.
+   */
+  budgetAlertEmail: "thon.becker@gmail.com",
 
   /**
    * Standard-tier SSM hybrid nodes. Lightsail is not EC2, so these hosts
-   * register with an activation. Nextcloud is retired and is not in this
-   * list. Do not enable the advanced tier or Session Manager.
+   * register with an activation. Do not enable the advanced tier or
+   * Session Manager.
    * Activation codes are written by `.infrastructure/ssm/create-activations.sh`
    * into `ssm/activation/<instance>`. They are not in git.
    */
@@ -83,45 +88,11 @@ export const CONFIG = {
     },
   },
 
-  /**
-   * Server Bot member account in organization o-u1lpjbo1c7.
-   * organization-stack creates it in this management account.
-   */
-  serverBot: {
-    accountName: "Server Bot",
-    email: "thon.becker+serverbot@gmail.com",
-    /** Default role Organizations preconfigures in the member account. */
-    crossAccountRoleName: "OrganizationAccountAccessRole",
-    readonlyRoleName: "server-bot-readonly",
-    operatorRoleName: "server-bot-operator",
-    /**
-     * Customer managed policies on the operator role. Split so each
-     * document stays under IAM's 6,144 character managed-policy limit.
-     */
-    operatorPolicyNames: [
-      "server-bot-operator-lightsail",
-      "server-bot-operator-data",
-      "server-bot-operator-monitor",
-      "server-bot-operator-deploy",
-      "server-bot-operator-edge",
-      "server-bot-operator-guardrails",
-      "server-bot-operator-ssm",
-    ],
-    organizationId: "o-u1lpjbo1c7",
-  },
-
   /** Primary domain for services */
   domain: "thonbecker.com",
 
   /** CDN subdomain */
   cdnDomain: "cdn.thonbecker.com",
-
-  /**
-   * Lightsail instances the hourly monitor restarts on failed status checks.
-   * Home Assistant is included. Its public firewall is SSH only; the check
-   * is the Lightsail status metric, not an HTTP probe. Nextcloud is retired.
-   */
-  monitoredInstanceNames: ["vaultwarden", "personal-web", "homeassistant"],
 
   /**
    * SearXNG on a Lightsail container service. There is no SearXNG instance.
@@ -283,7 +254,6 @@ export const CONFIG = {
     mcpMailbox: "thon@thonbecker.biz",
     mcpRepositoryName: "mailcow-mcp",
     mcpImageSecretName: "mailcow/mcp-image",
-    mcpTokenSecretName: "mailcow/mcp-token",
     mcpAppPasswordSecretName: "mailcow/mcp-app-password",
     mcpOriginSecretName: "mailcow/mcp-origin",
     mcpAwsSecretName: "mailcow/mcp-aws",
@@ -341,6 +311,12 @@ export const CONFIG = {
      */
     mediaConvertRoleName,
     mediaConvertRoleArn: `arn:aws:iam::${account}:role/${mediaConvertRoleName}`,
+    /**
+     * SSM command that copies personal-web-apply.sh onto the running host.
+     * User data does not re-run. The deploy workflow and
+     * `.infrastructure/personal-site/push-apply.sh` hardcode this name.
+     */
+    applyDocumentName: "Homeweb-PersonalWebApply",
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "dbmaster",
@@ -369,8 +345,6 @@ export const CONFIG = {
      * the generate template once the token is filled.
      */
     tunnelSecretName: "homeassistant/cloudflare-tunnel",
-    /** Long-lived access token for later bots. The instance cannot read it. */
-    botTokenSecretName: "homeassistant/bot-token",
     readerUserName: "homeassistant-instance",
     /** FROM line in `.infrastructure/images/homeassistant/Dockerfile`. */
     image: readPinnedImage(path.join(imageDir, "homeassistant/Dockerfile")),

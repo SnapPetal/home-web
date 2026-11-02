@@ -21,8 +21,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # One lock for production, including manual runs from other refs.
+  # Never interrupt the CDK -> runtime -> image rollout on a newer push.
+  group: homeweb-production-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -30,6 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     # AWS_ROLE_TO_ASSUME comes from this environment; the role trusts only it.
     environment: production
+    env:
+      # Cloudflare Access and the Mailcow host settings were provisioned before this cutover.
+      MAILCOW_MCP_OAUTH_READY: "yes"
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -52,26 +57,23 @@ jobs:
         working-directory: .infrastructure
         run: |
           pnpm install --frozen-lockfile
-          # If a previous deployment was cancelled mid-update, wait for CloudFormation stacks to complete
-          for stack in cdn-page-stack iam-stack nextcloud-monitoring-stack ente-stack db-backup-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack nextcloud-stack onlyoffice-stack opencloud-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack organization-stack; do
-            status=$(aws cloudformation describe-stacks --stack-name "$stack" --query "Stacks[0].StackStatus" --output text 2>/dev/null || true)
-            if [ "$status" = "UPDATE_IN_PROGRESS" ]; then
-              echo "Stack $stack is UPDATE_IN_PROGRESS. Waiting for completion..."
-              aws cloudformation wait stack-update-complete --stack-name "$stack" || true
-            fi
+          # Read-only checks: wait for all in-progress states; fail on errors,
+          # failed/rolled-back stacks, unknown states, and timeouts.
+          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack opencloud-mcp-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack budget-stack nextcloud-monitoring-stack; do
+            python3 deployment/wait_stack.py "$stack"
           done
           pnpm cdk synth
-          # DeleteStack on the retired Nextcloud stacks, and DeleteStack plus
-          # UpdateTerminationProtection on onlyoffice-stack, are added to
-          # GitHubActionsHomeWebProdDeploy below. CDK itself uses the
-          # bootstrap roles, which this role can already assume.
+          python3 deployment/check_coverage.py cdk.out/manifest.json
+          # UpdateTerminationProtection and DeleteStack on onlyoffice-stack,
+          # budgets:ViewBudget plus budgets:ModifyBudget on this account's
+          # budgets, and GetSecretValue plus PutSecretValue on
+          # personal-web/runtime, are added to GitHubActionsHomeWebProdDeploy
+          # below. This exclusive deploy runs before the retire step and
+          # before the runtime-key step, so a re-run has those actions first.
+          # CDK itself uses the bootstrap roles, which this role can already
+          # assume. SendCommand for Homeweb-PersonalWebApply is on this role
+          # too. The document is created by the personal-site deploy below.
           pnpm cdk deploy github-oidc-stack --exclusively --require-approval never
-
-          # Drop nextcloud from the monitor, and add homeassistant, before
-          # the instance is deleted. The stack id stays
-          # nextcloud-monitoring-stack. The full deploy below updates it
-          # again if organization-stack needs the same template.
-          pnpm cdk deploy nextcloud-monitoring-stack --exclusively --require-approval never
 
           # A stack left in ROLLBACK_COMPLETE cannot be updated. Only a delete
           # is accepted. This matches that status only, and only onlyoffice-stack.
@@ -339,7 +341,6 @@ jobs:
             "${deploy_context[@]}" \
             cdn-page-stack \
             iam-stack \
-            nextcloud-monitoring-stack \
             ente-stack \
             s3-vectors-stack \
             searxng-stack \
@@ -353,7 +354,27 @@ jobs:
             personal-site-stack \
             github-oidc-stack \
             personal-web-github-oidc-stack \
-            organization-stack
+            budget-stack
+      # SecretStringTemplate is unchanged, so this deploy does not republish
+      # personal-web/runtime. The script deletes only nextcloudUsername and
+      # nextcloudAppPassword from the live JSON.
+      - name: Drop unused personal-web runtime keys
+        run: python3 .infrastructure/personal-site/drop_runtime_nextcloud_keys.py
+      # organization-stack no longer imports the monitoring topic. Switch
+      # Budgets other than Personal Budget to a direct email, then delete
+      # nextcloud-monitoring-stack. Personal Budget is budget-stack.
+      # The monitoring stack is not in the CDK app, so this is the AWS CLI,
+      # not cdk destroy. A remaining import fails the job and leaves the stack
+      # in place.
+      - name: Retire operations alert topic
+        run: python3 .infrastructure/budgets/retire_monitoring_stack.py
+      # User data does not re-run. This sends Homeweb-PersonalWebApply to the
+      # online personal-web hybrid node and replaces /usr/local/sbin/personal-web-apply.
+      # It does not open Session Manager. A missing registration fails this step.
+      - name: Push personal-web apply script
+        run: .infrastructure/personal-site/push-apply.sh
+      - name: Push Vaultwarden apply script
+        run: .infrastructure/vaultwarden/push-apply.sh
       # Stack policies are not a CDK setting. Deny replacing or deleting the
       # Lightsail instance. Stacks that still have a static IP also deny
       # replacing or deleting that IP. homeassistant-stack does not have one.
@@ -388,16 +409,6 @@ jobs:
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Database"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
           aws cloudformation set-stack-policy --stack-name personal-database-stack --stack-policy-body "$policy"
-      # Retain on the account resource keeps it if the stack is deleted.
-      # This policy blocks a stack update from replacing or deleting it.
-      # Stack policies are not applied when the stack itself is deleted;
-      # termination protection covers that path.
-      - name: Protect the Server Bot account from closure
-        run: |
-          policy='{"Statement":[
-            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/ServerBotAccount"},
-            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          aws cloudformation set-stack-policy --stack-name organization-stack --stack-policy-body "$policy"
       # Opt-in. A push to main does not call Cloudflare. The script is
       # idempotent, stores the token in searxng/cloudflare-tunnel, and does
       # not change DNS. Needs production secrets CLOUDFLARE_API_TOKEN
@@ -431,6 +442,7 @@ jobs:
       - name: Deploy Ente museum and photos web
         run: .infrastructure/ente/deploy.sh
       # Image push only. The mailcow host timer pulls the digest. The script
-      # does not SSH and does not read the app password or the bearer token.
+      # does not SSH and does not read the app password or OAuth tokens.
       - name: Publish Mailcow MCP image
         run: .infrastructure/mailcow/mcp-deploy.sh
+

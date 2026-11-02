@@ -3,8 +3,16 @@
 # by mailcow-stack, and store the image digest in mailcow/mcp-image.
 #
 # The host timer pulls that digest. This script does not SSH, and it does not
-# read the bearer token or the IMAP app password.
+# read an OAuth token or the IMAP app password.
 set -euo pipefail
+
+# Publishing automatically changes the running host through its apply timer.
+# The old installer does not supply Access settings, so do not publish the
+# new authentication mode until the operator completes the documented cutover.
+if [ "${MAILCOW_MCP_OAUTH_READY:-}" != "yes" ]; then
+  echo "Skipping Mailcow MCP publish: configure Access and the updated host installer, then set MAILCOW_MCP_OAUTH_READY=yes."
+  exit 0
+fi
 
 STACK_NAME="${MAILCOW_STACK_NAME:-mailcow-stack}"
 AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"

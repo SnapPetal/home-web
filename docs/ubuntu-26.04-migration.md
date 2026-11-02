@@ -4,7 +4,7 @@ This is a plan. It does not change any running server. Do not run `do-release-up
 
 The six hosts are Lightsail instances on the `ubuntu_24_04` blueprint: `onlyoffice`, `homeassistant`, `personal-web`, `vaultwarden`, `opencloud`, and `mailcow`. Each one is rebuilt from CDK. An in-place release upgrade would leave the disk on a release the template does not describe, would not re-run user data, and is not how these hosts are built.
 
-`personal-database` stays on the Lightsail Postgres blueprint `postgres_18`. SearXNG and Ente museum are container services, not these instances. Nextcloud is already retired.
+`personal-database` stays on the Lightsail Postgres blueprint `postgres_18`. SearXNG and Ente museum are container services, not these instances.
 
 ## Order
 
@@ -72,7 +72,7 @@ Estimated downtime below is the gap from when the static IP or tunnel leaves the
 
 `ha.thonbecker.biz`. Bundle `small_3_0` (2 vCPU, 2 GB, 60 GB SSD, 1 GB swap). No static IP. Public firewall is SSH (`lightsail-connect`) only. The path in is the Cloudflare Tunnel.
 
-**Data.** All of Home Assistant is `/ha/config`, including `.storage` (auth, device registry, the proxy slot) and the recorder database. Automatic snapshots cover that directory. The tunnel token is `homeassistant/cloudflare-tunnel`. `homeassistant/bot-token` is a placeholder the instance cannot read. Do not create a new config and then copy pieces in. The apply script seeds `configuration.yaml` when that file is missing and will start a fresh instance if it wins the race.
+**Data.** All of Home Assistant is `/ha/config`, including `.storage` (auth, device registry, the proxy slot) and the recorder database. Automatic snapshots cover that directory. The tunnel token is `homeassistant/cloudflare-tunnel`. Do not create a new config and then copy pieces in. The apply script seeds `configuration.yaml` when that file is missing and will start a fresh instance if it wins the race.
 
 **Docker.** Image `ghcr.io/home-assistant/home-assistant`, stable pin in `.infrastructure/images/homeassistant/Dockerfile`, not beta, dev, or rc. `restart: unless-stopped`, host networking, port 8123 on localhost. `cloudflared` 2026.10.3 with `--no-autoupdate` is inlined from `install-cloudflared.sh` into user data, so a new instance installs it. It stays stopped until the token file is real. On 26.04, confirm `docker.io` runs this pin and that the cloudflared deb still installs on amd64. The deb is not an Ubuntu archive package.
 
@@ -100,7 +100,7 @@ Estimated downtime below is the gap from when the static IP or tunnel leaves the
 
 `vault.thonbecker.biz`. Bundle `micro_3_0` (2 vCPU, 1 GB, 40 GB SSD). Static IP `vaultwarden-ip`. Database `vaultwarden` on `personal-database`. Cloudflare proxied, Full (strict). The admin path stays behind the existing WAF rule.
 
-**Data.** Postgres stays where it is. Public mode stays off. What has to move is `/vw-data`: attachments, Sends, the icon cache, and `rsa_key.pem`. The apply script will not start the container without that key, and it will not generate a new one. The admin token in `vaultwarden/runtime` stays the existing Argon2 PHC string. A new key or a new token does not match the clients. The nightly `pg_dump` of this database used to run on Nextcloud and is gone with that host. The Lightsail automatic snapshots are what covers `/vw-data`. Take the manual snapshot anyway.
+**Data.** Postgres stays where it is. Public mode stays off. What has to move is `/vw-data`: attachments, Sends, the icon cache, and `rsa_key.pem`. The apply script will not start the container without that key, and it will not generate a new one. The admin token in `vaultwarden/runtime` stays the existing Argon2 PHC string. A new key or a new token does not match the clients. The nightly `pg_dump` of this database left with the retired files host. The Lightsail automatic snapshots are what covers `/vw-data`. Take the manual snapshot anyway.
 
 **Docker.** Official image pin in `.infrastructure/images/vaultwarden/Dockerfile`. `restart: unless-stopped`. The data directory is a bind mount of `/vw-data`, not a Docker named volume. nginx terminates the Origin CA certificate. On 26.04, confirm `docker.io` and `docker-compose-v2` and that this pin becomes healthy against the existing database endpoint. Do not change the image pin in the same window.
 

@@ -3,9 +3,6 @@
 # the code in Secrets Manager. Run this with admin credentials in account
 # 664759038511, region us-east-1, after ssm-stack has been deployed.
 #
-# server-bot-operator cannot run this. It is denied CreateActivation,
-# UpdateServiceSetting, and GetSecretValue on ssm/activation/*.
-#
 # This script does not call UpdateServiceSetting. If the account tier is
 # already advanced, it stops. Re-running keeps a code that expires more
 # than a day from now. Pass --force to mint a replacement before then.

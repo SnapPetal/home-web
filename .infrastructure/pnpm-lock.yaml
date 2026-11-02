@@ -215,13 +215,13 @@ importers:
         specifier: 10.8.1
         version: 10.8.1
     devDependencies:
+      '@aws-sdk/client-budgets':
+        specifier: 3.1152.0
+        version: 3.1152.0
       '@aws-sdk/client-lightsail':
         specifier: 3.1152.0
         version: 3.1152.0
       '@aws-sdk/client-secrets-manager':
-        specifier: 3.1152.0
-        version: 3.1152.0
-      '@aws-sdk/client-sns':
         specifier: 3.1152.0
         version: 3.1152.0
       '@types/node':
@@ -255,16 +255,16 @@ packages:
       - jsonschema
       - semver
 
+  '@aws-sdk/client-budgets@3.1152.0':
+    resolution: {integrity: sha512-K9CKW1LBzPNs7Ir/2e0CkpIS1LLF/HW+/dt7L8rKaGGUTbhdXi3R88IfdJuuQFwtpOJ1Kv5rGBF5MPEbePYA0A==}
+    engines: {node: '>=20.0.0'}
+
   '@aws-sdk/client-lightsail@3.1152.0':
     resolution: {integrity: sha512-szcUcy5u6ls53mU2qiQwPovJ10aFX23FMxF2rnU9qo6/6VSa5OO6m8xIoA6B9nWLu24/jqzEuS/R8CvsOwaUDw==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-secrets-manager@3.1152.0':
     resolution: {integrity: sha512-6Czhl2ksbZjjIjvj74gif1lyHYI5Xa/2KXFlrpY47d3uU7yabu8NJhRl8w01YQoB/WXdaPleUn8q0uwopgTxAw==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-sns@3.1152.0':
-    resolution: {integrity: sha512-o2f/Fld/y0mSBsj0S8lShYNrfTrMCDjT8q7NMoKwWgUYYTkwjG9fOT1AJkd091lj3dP6njrQV7XbA8NZfL+RcQ==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.978.3':
@@ -489,6 +489,17 @@ snapshots:
 
   '@aws-cdk/cloud-assembly-schema@54.24.0': {}
 
+  '@aws-sdk/client-budgets@3.1152.0':
+    dependencies:
+      '@aws-sdk/core': 3.978.3
+      '@aws-sdk/credential-provider-node': 3.972.86
+      '@aws-sdk/types': 3.974.6
+      '@smithy/core': 3.35.2
+      '@smithy/fetch-http-handler': 5.8.0
+      '@smithy/node-http-handler': 4.12.1
+      '@smithy/types': 4.19.0
+      tslib: 2.8.1
+
   '@aws-sdk/client-lightsail@3.1152.0':
     dependencies:
       '@aws-sdk/core': 3.978.3
@@ -501,17 +512,6 @@ snapshots:
       tslib: 2.8.1
 
   '@aws-sdk/client-secrets-manager@3.1152.0':
-    dependencies:
-      '@aws-sdk/core': 3.978.3
-      '@aws-sdk/credential-provider-node': 3.972.86
-      '@aws-sdk/types': 3.974.6
-      '@smithy/core': 3.35.2
-      '@smithy/fetch-http-handler': 5.8.0
-      '@smithy/node-http-handler': 4.12.1
-      '@smithy/types': 4.19.0
-      tslib: 2.8.1
-
-  '@aws-sdk/client-sns@3.1152.0':
     dependencies:
       '@aws-sdk/core': 3.978.3
       '@aws-sdk/credential-provider-node': 3.972.86

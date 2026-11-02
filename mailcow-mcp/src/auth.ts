@@ -1,44 +1,42 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import type { AccessConfig } from "./config.js";
 
-const MAX_TOKEN_LENGTH = 512;
+const MAX_ASSERTION_LENGTH = 16_384;
+export type AccessVerifier = (
+  assertion: string | undefined,
+) => Promise<boolean>;
 
-export interface BearerTokens {
-  current?: string;
-  previous?: string;
-}
-
-/**
- * SHA-256 both sides so timingSafeEqual always compares equal-length digests.
- * A length mismatch on the raw token must not throw or return early.
- */
-export function tokenMatches(presented: string, expected: string): boolean {
-  const left = createHash("sha256").update(presented).digest();
-  const right = createHash("sha256").update(expected).digest();
-  return timingSafeEqual(left, right);
-}
-
-export function bearerToken(header: string | undefined): string | null {
-  if (!header) return null;
-  const match = /^Bearer\s+(\S+)\s*$/i.exec(header);
-  if (!match) return null;
-  const token = match[1];
-  if (!token || token.length > MAX_TOKEN_LENGTH) return null;
-  return token;
-}
-
-/**
- * Accept the current token and, when one is loaded, the previous token.
- * Both comparisons run whenever a previous token is configured.
- */
-export function authorize(
-  authorizationHeader: string | undefined,
-  tokens: BearerTokens,
-): boolean {
-  const presented = bearerToken(authorizationHeader);
-  const current = tokens.current ?? "";
-  if (!presented || !current) return false;
-  const currentOk = tokenMatches(presented, current);
-  const previous = tokens.previous ?? "";
-  const previousOk = previous ? tokenMatches(presented, previous) : false;
-  return currentOk || previousOk;
+/** Verify the signed assertion, never an email or identity header by itself. */
+export function createAccessVerifier(
+  config: AccessConfig,
+  key?: JWTVerifyGetKey,
+): AccessVerifier {
+  const jwks =
+    key ??
+    createRemoteJWKSet(new URL("/cdn-cgi/access/certs", config.issuer), {
+      timeoutDuration: 5_000,
+      cooldownDuration: 30_000,
+      cacheMaxAge: 600_000,
+    });
+  return async (assertion) => {
+    if (!assertion || assertion.length > MAX_ASSERTION_LENGTH) return false;
+    try {
+      const { payload } = await jwtVerify(assertion, jwks, {
+        algorithms: ["RS256"],
+        issuer: config.issuer,
+        audience: config.audience,
+        requiredClaims: ["exp", "iat", "sub", "email", "type"],
+      });
+      return (
+        payload.type === "app" &&
+        typeof payload.sub === "string" &&
+        payload.sub.length > 0 &&
+        typeof payload.email === "string" &&
+        config.allowedEmails.includes(payload.email.toLowerCase())
+      );
+    } catch {
+      // Never log JWTs or verification errors that could contain claims.
+      return false;
+    }
+  };
 }

@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
+      - name: Test Mailcow SES apply
+        run: python3 -m unittest discover -s .infrastructure/mailcow -p '*_test.py' -v
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:
@@ -27,17 +29,24 @@ jobs:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: .infrastructure/pnpm-lock.yaml
+      - name: Test deployment safeguards
+        run: python3 -m unittest discover -s .infrastructure/deployment -p '*_test.py' -v
       - name: Test SearXNG tunnel deployment
         run: |
           python3 .infrastructure/searxng/tunnel_secret_test.py
           python3 .infrastructure/searxng/render_deployment_test.py
           python3 .infrastructure/homeassistant/create_tunnel_test.py
           python3 .infrastructure/homeassistant/http_proxy_test.py
+          python3 .infrastructure/budgets/retire_monitoring_stack_test.py
+          node --experimental-strip-types --test .infrastructure/functions/personal-budget/plan.test.ts
+          node --experimental-strip-types --test .infrastructure/functions/ses-smtp-runtime/settings.test.ts
+          python3 .infrastructure/personal-site/drop_runtime_nextcloud_keys_test.py
       - name: Install and test infrastructure
         working-directory: .infrastructure
         run: |
           pnpm install --frozen-lockfile
           pnpm cdk synth
+          python3 deployment/check_coverage.py cdk.out/manifest.json
       - name: Test Mailcow MCP server
         working-directory: mailcow-mcp
         run: |

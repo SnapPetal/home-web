@@ -3,12 +3,12 @@ import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import { CdnWebStack } from "../lib/cdnweb-stack";
 import { IamStack } from "../lib/iam-stack";
-import { NextcloudMonitoringStack } from "../lib/nextcloud-monitoring-stack";
 import { EnteStack } from "../lib/ente-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
+import { OpencloudMcpStack } from "../lib/opencloud-mcp-stack";
 import { OpencloudStack } from "../lib/opencloud-stack";
 import { OnlyofficeStack } from "../lib/onlyoffice-stack";
 import { MailcowStack } from "../lib/mailcow-stack";
@@ -17,13 +17,18 @@ import {
   PERSONAL_DATABASE_STACK_NAME,
   PersonalDatabaseStack,
 } from "../lib/personal-database-stack";
-import {
-  ORGANIZATION_STACK_NAME,
-  OrganizationStack,
-} from "../lib/organization-stack";
 import { SsmStack } from "../lib/ssm-stack";
 import { HomeassistantStack } from "../lib/homeassistant-stack";
 import { CONFIG } from "../lib/config";
+import {
+  BUDGET_STACK_NAME,
+  BudgetStack,
+  assertRetiredMonitoringScript,
+} from "../lib/budget-alerts";
+import { assertPersonalWebRuntimeSecretStays } from "../lib/personal-web-runtime-secret";
+
+assertRetiredMonitoringScript();
+assertPersonalWebRuntimeSecretStays();
 
 const app = new cdk.App();
 
@@ -43,12 +48,6 @@ const iamStack = new IamStack(app, "iam-stack", {
   env,
   processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
 });
-
-const monitoringStack = new NextcloudMonitoringStack(
-  app,
-  "nextcloud-monitoring-stack",
-  { env },
-);
 
 const enteStack = new EnteStack(app, "ente-stack", { env });
 
@@ -73,6 +72,7 @@ const opencloudStack = new OpencloudStack(app, "opencloud-stack", {
   terminationProtection: true,
 });
 opencloudStack.addDependency(ssmStack);
+new OpencloudMcpStack(app, "opencloud-mcp-stack", { env });
 
 const mailcowStack = new MailcowStack(app, "mailcow-stack", {
   env,
@@ -133,13 +133,6 @@ new GithubOidcStack(app, "github-oidc-stack", {
       actions: ["cloudformation:SetStackPolicy"],
       resources: [
         `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${PERSONAL_DATABASE_STACK_NAME}/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "ProtectServerBotAccountStack",
-      actions: ["cloudformation:SetStackPolicy"],
-      resources: [
-        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/${ORGANIZATION_STACK_NAME}/*`,
       ],
     }),
     // A failed first create stays in ROLLBACK_COMPLETE, and CloudFormation
@@ -207,123 +200,87 @@ new GithubOidcStack(app, "github-oidc-stack", {
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.onlyoffice.imageSecretName}-*`,
       ],
     }),
-    // nextcloud-stack and db-backup-stack are no longer in the CDK app.
-    // DeletionPolicy on their resources is Retain, so delete-stack leaves
-    // the instance, users, secrets, and bucket. The deploy workflow removes
-    // those exact names. DescribeStacks is already granted on every stack.
+    // User data does not re-run. Deploy sends this one document to the
+    // personal-web hybrid node so /usr/local/sbin/personal-web-apply matches
+    // the repo. Session Manager is not granted. DescribeInstanceInformation
+    // and GetCommandInvocation do not support resource ARNs.
     new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudStacks",
+      sid: "SendPersonalWebApplyDocument",
+      actions: ["ssm:SendCommand"],
+      resources: [
+        `arn:aws:ssm:${CONFIG.region}:${CONFIG.account}:document/${CONFIG.personalSite.applyDocumentName}`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "SendPersonalWebApplyToPersonalWeb",
+      actions: ["ssm:SendCommand"],
+      resources: [
+        `arn:aws:ssm:${CONFIG.region}:${CONFIG.account}:managed-instance/*`,
+      ],
+      conditions: {
+        StringEquals: {
+          [`ssm:resourceTag/${CONFIG.ssm.nameTagKey}`]:
+            CONFIG.personalSite.instanceName,
+          [`ssm:resourceTag/${CONFIG.ssm.markerTagKey}`]:
+            CONFIG.ssm.markerTagValue,
+        },
+      },
+    }),
+    new iam.PolicyStatement({
+      sid: "SendVaultwardenApplyDocument",
+      actions: ["ssm:SendCommand"],
+      resources: [
+        `arn:aws:ssm:${CONFIG.region}:${CONFIG.account}:document/Homeweb-VaultwardenApply`,
+      ],
+    }),
+    new iam.PolicyStatement({
+      sid: "SendVaultwardenApplyToVaultwarden",
+      actions: ["ssm:SendCommand"],
+      resources: [
+        `arn:aws:ssm:${CONFIG.region}:${CONFIG.account}:managed-instance/*`,
+      ],
+      conditions: {
+        StringEquals: {
+          "ssm:resourceTag/Name": "vaultwarden",
+          "ssm:resourceTag/HomewebSsmHost": "yes",
+        },
+      },
+    }),
+    new iam.PolicyStatement({
+      sid: "ReadPersonalWebApplyCommand",
+      actions: ["ssm:DescribeInstanceInformation", "ssm:GetCommandInvocation"],
+      resources: ["*"],
+    }),
+    // nextcloud-monitoring-stack is no longer in the app. cdk destroy cannot
+    // see it. After organization-stack drops the import, the deploy workflow
+    // switches Budgets off that topic and deletes the stack with the CLI.
+    new iam.PolicyStatement({
+      sid: "DeleteRetiredMonitoringStack",
       actions: [
         "cloudformation:DeleteStack",
         "cloudformation:UpdateTerminationProtection",
+        "cloudformation:DescribeStackResources",
       ],
       resources: [
-        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/nextcloud-stack/*`,
-        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/db-backup-stack/*`,
+        `arn:aws:cloudformation:${CONFIG.region}:${CONFIG.account}:stack/nextcloud-monitoring-stack/*`,
       ],
     }),
-    // Lightsail authorizes DeleteInstance on the instance UUID, not the
-    // name, so the resource is Instance/*. The script passes
-    // --instance-name nextcloud and refuses any other name.
+    // ListExports and ListImports do not accept a stack ARN.
     new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudInstance",
-      actions: ["lightsail:DeleteInstance"],
-      resources: [
-        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:Instance/*`,
-      ],
-    }),
-    // GetInstance does not support a resource ARN. The other reads are the
-    // same: Lightsail authorizes them on *.
-    new iam.PolicyStatement({
-      sid: "ReadRetiredNextcloudLightsail",
-      actions: [
-        "lightsail:GetInstance",
-        "lightsail:GetInstanceSnapshot",
-        "lightsail:GetInstanceSnapshots",
-        "lightsail:GetStaticIp",
-        "lightsail:GetDisk",
-        "lightsail:GetDisks",
-      ],
+      sid: "ReadMonitoringStackExports",
+      actions: ["cloudformation:ListExports", "cloudformation:ListImports"],
       resources: ["*"],
     }),
+    // IAM authorizes the Budgets APIs as these two actions. DescribeBudgets,
+    // DescribeNotificationsForBudget, and DescribeSubscribersForNotification
+    // are ViewBudget. CreateSubscriber and DeleteSubscriber are ModifyBudget.
+    // Personal Budget's limit and notifications are budget-stack. This
+    // statement is the retire script's subscriber switch on other budgets.
+    // The denied resource is this account's budgets, with no Region in the ARN.
     new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudSnapshots",
-      actions: ["lightsail:DeleteInstanceSnapshot"],
-      resources: [
-        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:InstanceSnapshot/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "ReleaseRetiredNextcloudStaticIp",
-      actions: ["lightsail:DetachStaticIp", "lightsail:ReleaseStaticIp"],
-      resources: [
-        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:StaticIp/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "DetachRetiredNextcloudDisks",
-      actions: ["lightsail:DetachDisk"],
-      resources: [
-        `arn:aws:lightsail:${CONFIG.region}:${CONFIG.account}:Disk/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudUsers",
-      actions: [
-        "iam:GetUser",
-        "iam:ListAccessKeys",
-        "iam:DeleteAccessKey",
-        "iam:ListUserPolicies",
-        "iam:DeleteUserPolicy",
-        "iam:ListAttachedUserPolicies",
-        "iam:DeleteUser",
-        "iam:ListGroupsForUser",
-        "iam:RemoveUserFromGroup",
-        "iam:DeleteLoginProfile",
-      ],
-      resources: [
-        `arn:aws:iam::${CONFIG.account}:user/nextcloud-instance`,
-        `arn:aws:iam::${CONFIG.account}:user/nextcloud-db-backup-user`,
-        `arn:aws:iam::${CONFIG.account}:group/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "DetachRetiredNextcloudUserPolicies",
-      actions: ["iam:DetachUserPolicy"],
-      resources: [
-        `arn:aws:iam::${CONFIG.account}:user/nextcloud-instance`,
-        `arn:aws:iam::${CONFIG.account}:user/nextcloud-db-backup-user`,
-        `arn:aws:iam::${CONFIG.account}:policy/*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudSecrets",
-      actions: ["secretsmanager:DescribeSecret", "secretsmanager:DeleteSecret"],
-      resources: [
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud/runtime-*`,
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud/images-*`,
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:nextcloud-db-backup-user-secret-key-*`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "EmptyRetiredNextcloudBackupBucket",
-      actions: [
-        "s3:ListBucket",
-        "s3:GetBucketLocation",
-        "s3:GetBucketVersioning",
-        "s3:ListBucketMultipartUploads",
-      ],
-      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker"],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudBackupObjects",
-      actions: ["s3:DeleteObject", "s3:AbortMultipartUpload"],
-      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker/*"],
-    }),
-    new iam.PolicyStatement({
-      sid: "DeleteRetiredNextcloudBackupBucket",
-      actions: ["s3:DeleteBucket"],
-      resources: ["arn:aws:s3:::nextcloud-glacier-backups-thonbecker"],
+      sid: "SwitchBudgetAlertsToEmail",
+      actions: ["budgets:ViewBudget", "budgets:ModifyBudget"],
+      resources: [`arn:aws:budgets::${CONFIG.account}:budget/*`],
     }),
     // Same check for personal-web-ip. The serving secret has no tunnel token.
     new iam.PolicyStatement({
@@ -338,6 +295,20 @@ new GithubOidcStack(app, "github-oidc-stack", {
       actions: ["secretsmanager:GetSecretValue"],
       resources: [
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.tunnelServingSecretName}-*`,
+      ],
+    }),
+    // SecretStringTemplate still contains the Nextcloud keys. Changing it
+    // makes CloudFormation publish a new version and replace dbPassword and
+    // the Origin CA material. This statement lets the deploy script copy the
+    // live JSON back without those two keys. No rotate and no other secret.
+    new iam.PolicyStatement({
+      sid: "DropPersonalWebNextcloudKeys",
+      actions: [
+        "secretsmanager:GetSecretValue",
+        "secretsmanager:PutSecretValue",
+      ],
+      resources: [
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.runtimeSecretName}-*`,
       ],
     }),
     new iam.PolicyStatement({
@@ -389,7 +360,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
     }),
     // The host timer reads the token with the instance user. This role
-    // writes it from create_tunnel.py. It cannot read the bot token.
+    // writes it from create_tunnel.py.
     new iam.PolicyStatement({
       sid: "WriteHomeassistantTunnelToken",
       actions: [
@@ -472,6 +443,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
       resources: [
         `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/${CONFIG.mailcow.mcpRepositoryName}`,
+        `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/opencloud-mcp`,
       ],
     }),
     new iam.PolicyStatement({
@@ -482,6 +454,7 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
       resources: [
         `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.mailcow.mcpImageSecretName}-*`,
+        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:opencloud/mcp-image-*`,
       ],
     }),
   ],
@@ -542,28 +515,19 @@ new GithubOidcStack(app, "personal-web-github-oidc-stack", {
   ],
 });
 
-// The GitHub role does not call Organizations. CloudFormation creates the
-// member account with the CDK bootstrap execution role
-// (cdk-hnb659fds-cfn-exec-role-*), which is not defined in this repo.
-new OrganizationStack(app, ORGANIZATION_STACK_NAME, {
-  env,
-  processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
-  vectorBucketArn: s3VectorsStack.vectorBucketArn,
-  distributionArns: [
-    cdnStack.distribution.distributionArn,
-    enteStack.photosDistribution.distributionArn,
-    personalSiteStack.distribution.distributionArn,
-  ],
-  certificateArns: [
-    cdnStack.certificate.certificateArn,
-    enteStack.webCertificate.certificateArn,
-    personalSiteStack.certificate.certificateArn,
-  ],
-  cloudFrontFunctionArns: [
-    enteStack.webRewrite.functionArn,
-    personalSiteStack.webRewrite.functionArn,
-  ],
-  alertTopicArn: monitoringStack.alertTopic.topicArn,
-  monitorFunctionArn: monitoringStack.monitorFunction.functionArn,
-  monitorLogGroupName: monitoringStack.monitorLogGroup.logGroupName,
-});
+// Personal Budget ($135, ACTUAL 60% and 100% email) is its own stack so a
+// reconcile is independent of service deployments.
+new BudgetStack(app, BUDGET_STACK_NAME, { env });
+
+// The retired bot stack remains deployed until its separate account cleanup.
+// Preserve its imports so service deployments cannot remove in-use exports.
+cdnStack.exportValue(cdnStack.processedMediaBucket.bucketArn);
+s3VectorsStack.exportValue(s3VectorsStack.vectorBucketArn);
+for (const stack of [cdnStack, personalSiteStack]) {
+  stack.exportValue(stack.distribution.distributionId);
+  stack.exportValue(stack.certificate.certificateArn);
+}
+enteStack.exportValue(enteStack.photosDistribution.distributionId);
+enteStack.exportValue(enteStack.webCertificate.certificateArn);
+enteStack.exportValue(enteStack.webRewrite.functionArn);
+personalSiteStack.exportValue(personalSiteStack.webRewrite.functionArn);

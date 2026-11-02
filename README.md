@@ -2,40 +2,21 @@
 
 AWS CDK infrastructure for the HomeWeb and PersonalWeb services.
 
-## Server Bot account
+## Retired bot infrastructure
 
-`organization-stack` creates the AWS Organizations member account Server Bot (`thon.becker+serverbot@gmail.com`) in organization `o-u1lpjbo1c7`. The management account stays `664759038511`. ParentIds is omitted, so the account is created in the organization root.
-
-The account is retained. `DeletionPolicy` and `UpdateReplacePolicy` are `Retain`, the stack has termination protection, and the deploy workflow denies `Update:Replace` and `Update:Delete` on logical ID `ServerBotAccount`. Removing the resource from the template, or deleting the stack, does not close the account. The operator role is also denied `organizations:CloseAccount` and `account:CloseAccount`.
-
-Two roles in the management account trust only the new account's root. The session limit on both is one hour.
-
-- `server-bot-readonly` has the AWS managed policies `ReadOnlyAccess` and `AWSBillingReadOnlyAccess`.
-- `server-bot-operator` has those same managed policies plus customer managed policies split so each stays under IAM's size limit: `server-bot-operator-lightsail`, `server-bot-operator-data`, `server-bot-operator-monitor`, `server-bot-operator-deploy`, `server-bot-operator-edge`, `server-bot-operator-guardrails`, and `server-bot-operator-ssm`. Together they can operate the Lightsail instances, container services, database, snapshots, static IPs, and certificates this repo uses, the repo's S3 buckets (including the S3 Vectors bucket), secrets, the `searxng` and `ente-museum` ECR repositories, CloudWatch alarms and the monitor log group, the Operations Alerts topic, the monitor Lambda, ACM certificates, and CloudFront distributions. The role can update CloudFormation stacks and assume the CDK bootstrap roles `cdk-hnb659fds-*`. The guardrails policy denies Organizations writes other than describe and list, account closure, billing and payment writes, creating IAM users or access keys, and any change to the `server-bot-*` roles or those policies. It also denies stack updates that would change `organization-stack` itself. The operator may call `cloudformation:SetStackPolicy` on `personal-database-stack` only. The GitHub deploy role sets that stack's replace and delete deny, and the operator remains denied `SetStackPolicy` on `organization-stack`. `server-bot-operator-ssm` allows `ssm:SendCommand` for `AWS-RunShellScript` only, and only on managed instances tagged `Name` as `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, or `homeassistant` and `HomewebSsmHost=yes`. It also allows `ssm:GetCommandInvocation`, `ssm:ListCommandInvocations`, and `ssm:DescribeInstanceInformation`. It denies Session Manager, changing the hybrid activation tier, creating activations, and reading `ssm/activation/*`.
-
-Assuming `cdk-hnb659fds-deploy-role-*` uses that role's own permissions, so the denies above do not apply to the assumed session. `DeletionPolicy: Retain` still keeps the account if the stack is deleted.
-
-After the stack is deployed, create the bot's user or role in the new account. This repo does not create it. From the management account, assume `OrganizationAccountAccessRole` in the Server Bot account, then create an IAM role or user whose identity policy allows `sts:AssumeRole` on `server-bot-readonly` or `server-bot-operator`. Check `thon.becker+serverbot@gmail.com` for the AWS welcome mail.
-
-`server-bot-readonly` may call `ssm:DescribeInstanceInformation`. It is denied Run Command, Session Manager, activation changes, and `GetSecretValue` on `ssm/activation/*`. Both roles also have `ReadOnlyAccess`, which already includes `ssm:Describe*`, `ssm:Get*`, and `ssm:List*`. This repo does not remove that managed policy, so the readonly role can still call `ssm:GetCommandInvocation` and `ssm:ListCommandInvocations` through it.
+The Server Bot stack is no longer deployed by this repository. Its existing AWS account and stack remain in place pending separate cleanup. Shared stack exports are preserved while that stack still imports them. This change does not delete service instances or close any AWS account.
 
 ## Systems Manager
 
-`ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and `homeassistant`. Nextcloud is retired and is not included. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
+`ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and `homeassistant`. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
 
 The role `homeweb-ssm-hybrid` trusts `ssm.amazonaws.com` and has `AmazonSSMManagedInstanceCore`. Activation codes are written by `.infrastructure/ssm/create-activations.sh` into the retained secrets `ssm/activation/<instance>`. They are not in git and they are not stack outputs. The registration script itself is in the retained secret `ssm/register-script` (the repo file, not a code) because inlining it exceeds Lightsail's 16 KB user-data cap on `mailcow`. A new instance copies that secret and registers from user data. User data does not re-run on a host that is already up, and changing it does not replace the instance. The one-time paste for each existing host is in `.infrastructure/ssm/README.md`. On `mailcow` that script does not change the firewall or the mail ports.
 
 The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens Sunday at 04:15 America/Chicago, after the nightly security reboot slot, and patches one tagged host at a time (`homeassistant`, `onlyoffice`, `vaultwarden`, `opencloud`, `personal-web`, `mailcow`). The command installs 24.04 security updates only and reboots only when `/var/run/reboot-required` exists. It does not move a host to 26.04. That move is a per-server rebuild, written up in `docs/ubuntu-26.04-migration.md`. Command output is stored in `homeweb-ssm-patch-logs-thonbecker` for 14 days. Deploying the stack does not run the patch.
 
-## Operations Alerts
+## Budget alerts
 
-The `nextcloud-monitoring-stack` owns the shared SNS alert topic. Its display name is `Operations Alerts`, and it has a confirmed email subscription to `thon.becker@gmail.com`.
-
-Current publishers include:
-
-- The hourly Lightsail monitoring Lambda, which checks `vaultwarden`, `personal-web`, and `homeassistant` and restarts an instance after failed status checks. The check is the Lightsail `StatusCheckFailed` metric. `homeassistant` has no public HTTP port. `status.thonbecker.biz` is an Upptime site outside this repo; this stack does not publish it.
-
-The topic also allows AWS Budgets to publish, so billing notifications can be moved to the same alert channel.
+AWS Budgets notifications go straight to `thon.becker@gmail.com`. `budget-stack` keeps Personal Budget at $135 a month, with ACTUAL spend alerts at 60% and 100%. The Operations Alerts SNS topic and the hourly restart Lambda lived in `nextcloud-monitoring-stack`. Health checks stay on the status page. The deploy workflow deletes that stack after `organization-stack` stops importing `homeweb:OperationsAlertsTopicArn`. Do not recreate the topic or the Lambda.
 
 ## Cloudflare S3V Explorer credentials
 
@@ -91,9 +72,9 @@ The OpenCloud instance bundle is unchanged. User data on that host does not re-r
 
 The database is `dbmaster` on the Lightsail Postgres `personal-database`, over `sslmode=require` with public mode off.
 
-CloudFront uses an ACM certificate for the apex and `www`, validated by DNS-only CNAMEs in Cloudflare. Nginx on the instance terminates a Cloudflare Origin CA certificate for `app.thonbecker.biz` and `booking.thonbecker.biz`, stored as `originCert` and `originKey` in `personal-web/runtime`. Until the tunnel cutover, ports 80 and 443 allow Cloudflare only. After `serving=yes`, SSH is the only public port. SSH is the Lightsail browser client only. `e.thonbecker.biz` is the PostHog proxy and is not part of this stack. The running instance needs `.infrastructure/personal-site/install-cloudflared.sh` once; user data does not re-run.
+CloudFront uses an ACM certificate for the apex and `www`, validated by DNS-only CNAMEs in Cloudflare. Nginx on the instance terminates a Cloudflare Origin CA certificate for `app.thonbecker.biz` and `booking.thonbecker.biz`, stored as `originCert` and `originKey` in `personal-web/runtime`. Until the tunnel cutover, ports 80 and 443 allow Cloudflare only. After `serving=yes`, SSH is the only public port. SSH is the Lightsail browser client only. `e.thonbecker.biz` is the PostHog proxy and is not part of this stack. The running instance needs `.infrastructure/personal-site/install-cloudflared.sh` once; user data does not re-run. Deploy sends SSM document `Homeweb-PersonalWebApply` to the online hybrid node so `/usr/local/sbin/personal-web-apply` matches `.infrastructure/personal-site/personal-web-apply.sh`. That command does not open Session Manager. The host has to be registered first.
 
-`personal-web/runtime` holds the database credentials, the `homeweb-services-user` access key, the Cloudflare Access issuer and audience, the Perenual API key, and the PostHog settings. The jar starts only while `cutoverReady` is `yes`. Booking calendar sync uses that access key to read `booking_app_token` from `opencloud/calendar-app-tokens`. The CalDAV username and collection URL stay in the application config. No calendar password is written into the process environment.
+`personal-web/runtime` holds the database credentials, the `homeweb-services-user` access key, the Cloudflare Access issuer and audience, the Perenual API key, and the PostHog settings. `nextcloudUsername` and `nextcloudAppPassword` stay in `SecretStringTemplate` so CloudFormation does not publish a new version. The deploy workflow removes only those two keys from the live JSON. The jar starts only while `cutoverReady` is `yes`. Booking calendar sync uses that access key to read `booking_app_token` from `opencloud/calendar-app-tokens`. The CalDAV username and collection URL stay in the application config. No calendar password is written into the process environment.
 
 SnapPetal/personal-web publishes `static-site/`, the portrait and favicon, and `build/tankgame/` to `personal-site-thonbecker`, invalidates the distribution, and uploads the jar to `personal-site-releases-thonbecker`. The instance pulls the jar within about a minute. Before replacing the jar it copies the current file to `/opt/personal-web/personal-web.jar.previous`, then restarts the service. It does not roll back on a failed health check. To roll back by hand, stop `personal-web-apply.timer`, copy the previous jar back, and restart `personal-web`. Leave the timer stopped until the release bucket holds the jar you want, or it installs the current S3 object again.
 
@@ -107,7 +88,7 @@ The image pin is the `FROM` line in `.infrastructure/images/homeassistant/Docker
 
 Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). `/ha/config` is on that disk, so the snapshots are the backup. The hourly Lightsail monitor restarts this instance after failed status checks. An off-instance copy of `/ha/config` is a follow-up.
 
-`homeassistant/bot-token` is a placeholder for a long-lived access token. The instance cannot read it. Honeywell Total Connect Comfort, Ring, and Schlage (Wi-Fi Encode) are added in the Home Assistant UI after onboarding. They are not in `configuration.yaml`.
+Honeywell Total Connect Comfort, Ring, and Schlage (Wi-Fi Encode) are added in the Home Assistant UI after onboarding. They are not in `configuration.yaml`.
 
 DNS is not created in this repo. `.infrastructure/homeassistant/create-tunnel.sh` creates the tunnel and stores the token. It does not change DNS. Run it from the Deploy workflow with `create_homeassistant_tunnel`. The cutover steps are in the pull request that added this stack.
 
@@ -139,3 +120,9 @@ Port 22 is not open to the public, so this is a browser SSH paste, not an scp fr
 The timer reads the image secret every 15 minutes. It rewrites the compose file and recreates containers only when the running image id differs from the pin. It does not replace the instance. If the health check fails, that pin is not retried.
 
 Ente (`ghcr.io/ente/server` and `ghcr.io/ente/web`) and SearXNG publish tags Dependabot cannot compare as versions (commit SHAs, or a calendar tag with a commit suffix). Those Dockerfiles pin `latest` by the digest of the image they already run. Dependabot opens a digest pull request when `latest` moves. That pull request is the version bump. Merging it is what rolls the new image out.
+
+## Application email
+
+Ente and Vaultwarden send through Amazon SES in us-east-1, with separate IAM SMTP users restricted to `photos@thonbecker.biz` and `vault@thonbecker.biz`. Their runtime secrets hold `smtpHost`, `smtpPort`, `smtpFrom`, `smtpUsername`, and the derived `smtpPassword`. A custom resource updates only those fields and preserves all database, encryption, admin, and TLS settings. Do not edit the runtime secrets' `GenerateSecretString` templates to migrate SMTP: that can regenerate unrelated values.
+
+Ente reads the SMTP fields when its container is deployed. Vaultwarden uses STARTTLS on port 587. The deploy workflow sends `Homeweb-VaultwardenApply` to the existing tagged hybrid node to install the current apply script and reconcile its configuration. This does not replace the instance, change `/vw-data`, or regenerate its RSA key.
