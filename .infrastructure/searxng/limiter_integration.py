@@ -40,6 +40,7 @@ full = False
 # Large allocation failure may leave room after its input buffer is released.
 # Fill progressively smaller allocations so the limiting path truly cannot write.
 for size in (1024 * 1024, 16 * 1024, 256):
+    full = False
     for i in range(4096):
         try:
             client.set(f'test-memory-{size}-{i}', b'x' * size)
@@ -48,8 +49,17 @@ for size in (1024 * 1024, 16 * 1024, 256):
             break
 assert full, 'Expected bounded noeviction store to reject writes'
 assert client.ping()
-code = search(visitor='8.8.4.4')
-assert code >= 500, ('Full datastore bypassed limiting', code, client.info('memory')['used_memory'])
+# Tiny counters may legitimately fit after a larger allocation is denied.
+# Do not mislabel that as a limiter bypass. Inject a deterministic *write*
+# denial in this disposable test store to verify fail-closed handling.
 client.flushdb()
+client.execute_command('ACL', 'SETUSER', 'default', '-set', '-eval', '-evalsha')
+try:
+    assert client.ping()
+    code = search(visitor='8.8.4.4')
+    assert code == 503, ('Datastore write denial failed open', code)
+finally:
+    client.execute_command('ACL', 'SETUSER', 'default', '+set', '+eval', '+evalsha')
+assert search(visitor='8.8.4.4') < 400, 'Write recovery did not restore service'
 client.set('restart-must-discard', 'temporary')
-print('Real 429, distinct clients, forged forwarding headers and write exhaustion verified')
+print('Real 429, distinct clients, forged forwarding headers, bounded memory and write-denial recovery verified')
