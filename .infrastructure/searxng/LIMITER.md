@@ -26,7 +26,7 @@ ProxyFix. Only loopback is trusted. Same-zone Cloudflare Workers and local
 containers remain trusted components: Docker alone does not isolate them.
 
 Startup waits briefly for Valkey, then checks the actual limiter installation.
-The guard probes Valkey before serving any request, including `/healthz`, and
+The guard writes one fixed, two-second health marker with no visitor data before serving any request, including `/healthz`, and
 returns 503 on an outage. `/healthz` is permitted without a visitor header only
 from loopback and reveals no configuration. Public origin deployment is refused.
 No pass list or link-token quota bypass is enabled.

@@ -37,15 +37,19 @@ assert search(visitor='1.1.1.1') < 400, 'Distinct visitors share counters'
 client = valkey.Valkey(host='127.0.0.1', socket_timeout=2)
 assert client.ping()
 full = False
-for i in range(64):
-    try:
-        client.set(f'test-memory-{i}', b'x' * (1024 * 1024))
-    except valkey.exceptions.OutOfMemoryError:
-        full = True
-        break
+# Large allocation failure may leave room after its input buffer is released.
+# Fill progressively smaller allocations so the limiting path truly cannot write.
+for size in (1024 * 1024, 16 * 1024, 256):
+    for i in range(4096):
+        try:
+            client.set(f'test-memory-{size}-{i}', b'x' * size)
+        except valkey.exceptions.OutOfMemoryError:
+            full = True
+            break
 assert full, 'Expected bounded noeviction store to reject writes'
 assert client.ping()
-assert search(visitor='8.8.4.4') >= 500, 'Full datastore bypassed limiting'
+code = search(visitor='8.8.4.4')
+assert code >= 500, ('Full datastore bypassed limiting', code, client.info('memory')['used_memory'])
 client.flushdb()
 client.set('restart-must-discard', 'temporary')
 print('Real 429, distinct clients, forged forwarding headers and write exhaustion verified')

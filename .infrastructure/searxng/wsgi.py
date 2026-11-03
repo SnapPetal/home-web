@@ -48,14 +48,19 @@ def build_app():
     client.connection_pool.disconnect()
     client.connection_pool.reset()
     bounded(client)
+    def writable():
+        # PING can succeed when noeviction denies limiter writes. One fixed,
+        # expiring marker contains no visitor data and also detects that state.
+        return client.set('SearXNG_guard_ready', '1', ex=2)
+
     try:
-        ready = client.ping()
+        ready = writable()
     except valkey.exceptions.ValkeyError:
         ready = False
     if not ready:
         raise RuntimeError('SearXNG limiter database unavailable after initialization') from None
     upstream.wsgi_app = LimiterGuard(
-        upstream.wsgi_app, client.ping, limiter.is_installed,
+        upstream.wsgi_app, writable, limiter.is_installed,
         (valkey.exceptions.ValkeyError,),
     )
     return upstream
