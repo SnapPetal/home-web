@@ -31,6 +31,8 @@ jobs:
           cache-dependency-path: .infrastructure/pnpm-lock.yaml
       - name: Test deployment safeguards
         run: python3 -m unittest discover -s .infrastructure/deployment -p '*_test.py' -v
+      - name: Test SearXNG credential rotation
+        run: python3 -m unittest discover -s .infrastructure/searxng/rotation -p '*_test.py' -v
       - name: Test SearXNG tunnel deployment
         run: |
           python3 .infrastructure/searxng/tunnel_secret_test.py
