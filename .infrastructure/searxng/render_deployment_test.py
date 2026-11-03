@@ -23,34 +23,36 @@ def document(**overrides: object) -> dict:
         "domain": "search.thonbecker.biz",
         "port": 8080,
         "health_path": "/healthz",
-        "cloudflared_image": "",
-        "tunnel_token": "",
-        "serving": "no",
+        "cloudflared_image": "repo:cloudflared",
+        "valkey_image": "repo:valkey",
+        "tunnel_token": TOKEN,
+        "serving": "yes",
     }
     values.update(overrides)
     return build_deployment(**values)  # type: ignore[arg-type]
 
 
 class DeploymentTest(unittest.TestCase):
-    def test_placeholder_keeps_the_public_endpoint(self) -> None:
-        body = document(tunnel_token="REPLACE_ME")
-        self.assertEqual(list(body["containers"]), ["searxng"])
-        self.assertEqual(body["publicEndpoint"]["containerPort"], 8080)
-        self.assertEqual(body["publicEndpoint"]["healthCheck"]["path"], "/healthz")
-        self.assertNotIn("TUNNEL_TOKEN", json_text(body))
+    def test_missing_tunnel_refuses(self):
+        with self.assertRaises(SystemExit):
+            document(tunnel_token="REPLACE_ME")
 
-    def test_token_adds_cloudflared_and_keeps_the_endpoint(self) -> None:
-        body = document(
-            tunnel_token=TOKEN,
-            cloudflared_image="123.dkr.ecr.us-east-1.amazonaws.com/searxng:cloudflared-2026.10.3",
-        )
-        self.assertEqual(list(body["containers"]), ["searxng", "cloudflared"])
-        connector = body["containers"]["cloudflared"]
-        self.assertEqual(connector["environment"], {"TUNNEL_TOKEN": TOKEN})
-        self.assertNotIn("ports", connector)
-        self.assertNotIn("command", connector)
-        self.assertEqual(body["publicEndpoint"]["containerName"], "searxng")
-        self.assertNotIn("SEARXNG_SECRET", connector["environment"])
+    def test_public_origin_refuses(self):
+        with self.assertRaises(SystemExit):
+            document(serving="no")
+
+    def test_private_valkey_required(self):
+        with self.assertRaises(SystemExit):
+            document(valkey_image="")
+
+    def test_only_private_containers(self):
+        body = document()
+        self.assertEqual(set(body["containers"]), {"searxng", "cloudflared", "valkey"})
+        self.assertNotIn("publicEndpoint", body)
+        for container in body["containers"].values():
+            self.assertNotIn("ports", container)
+        self.assertEqual(body["containers"]["valkey"], {"image": "repo:valkey"})
+        self.assertEqual(body["containers"]["searxng"]["environment"]["SEARXNG_LIMITER"], "true")
         self.assertNotIn("TUNNEL_TOKEN", body["containers"]["searxng"]["environment"])
 
     def test_serving_yes_omits_the_public_endpoint(self) -> None:

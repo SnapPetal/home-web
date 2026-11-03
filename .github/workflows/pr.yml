@@ -64,3 +64,13 @@ jobs:
       - name: Build Mailcow MCP image
         run: docker build --platform linux/amd64 --pull -t mailcow-mcp:pr mailcow-mcp
 
+
+  searxng-private-limiter:
+    name: SearXNG private limiter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test limiter and deployment contracts
+        run: python3 -m unittest discover -s .infrastructure/searxng -p '*_test.py' -v
+      - name: Test guarded containers under Nano memory budget
+        run: bash .infrastructure/searxng/container_test.sh

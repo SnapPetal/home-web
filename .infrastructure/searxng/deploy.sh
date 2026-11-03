@@ -67,7 +67,7 @@ require_output() {
 
 wait_for_service() {
   local wanted="$1"
-  local state deployment attempt
+  local state deployment attempt current_version
   for attempt in $(seq 1 40); do
     state=$(aws lightsail get-container-services \
       --service-name "$SERVICE_NAME" \
@@ -93,7 +93,10 @@ wait_for_service() {
         esac
         ;;
       active)
-        if [ "$state" = "RUNNING" ] && [ "$deployment" = "ACTIVE" ]; then
+        current_version=$(aws lightsail get-container-services --service-name "$SERVICE_NAME" \
+          --query 'containerServices[0].currentDeployment.version' --output text)
+        if [ "$state" = "RUNNING" ] && [ "$deployment" = "ACTIVE" ] && \
+          [ "$current_version" = "${expected_deployment_version:-}" ]; then
           return 0
         fi
         if [ "$deployment" = "FAILED" ]; then
@@ -301,6 +304,25 @@ if [ "$serving" = "yes" ] && [ -z "$token" ]; then
   exit 1
 fi
 
+# Approved limiter rollout requires a private origin and measured headroom.
+# Do this before building/pushing images or making any deployment mutation.
+if [ "$serving" != "yes" ] || [ -z "$token" ]; then
+  echo "Private limiter rollout requires an already serving Cloudflare tunnel" >&2
+  exit 1
+fi
+capacity_dir=$(mktemp -d)
+trap 'rm -rf "$capacity_dir"' EXIT
+aws lightsail get-container-services --service-name "$SERVICE_NAME" \
+  --query 'containerServices[0].{power:power,scale:scale,currentDeployment:{state:currentDeployment.state,publicEndpoint:currentDeployment.publicEndpoint,containers:{searxng:currentDeployment.containers.searxng.image,cloudflared:currentDeployment.containers.cloudflared.image}}}' \
+  --output json >"$capacity_dir/service.json"
+read -r metric_start metric_end < <(python3 -c 'import datetime; n=datetime.datetime.now(datetime.timezone.utc); print((n-datetime.timedelta(hours=1)).isoformat(), n.isoformat())')
+aws lightsail get-container-service-metric-data --service-name "$SERVICE_NAME" \
+  --metric-name MemoryUtilization --start-time "$metric_start" --end-time "$metric_end" \
+  --period 300 --statistics Maximum --output json >"$capacity_dir/memory.json"
+python3 "$script_dir/limiter_preflight.py" "$capacity_dir/service.json" "$capacity_dir/memory.json"
+rm -rf "$capacity_dir"
+trap - EXIT
+
 if [ -n "${GITHUB_SHA:-}" ]; then
   image_tag="${GITHUB_SHA:0:12}"
 else
@@ -323,6 +345,15 @@ login_to_ecr() {
 }
 retry login_to_ecr
 docker push "$image"
+
+# Keep all sidecar images in the existing repository; no new IAM resources.
+valkey_image="${REPOSITORY_URI}:valkey-${image_tag}"
+docker build --platform linux/amd64 --pull -t "$valkey_image" "$script_dir/valkey"
+if [ "$(docker image inspect "$valkey_image" --format '{{.Architecture}}')" != "amd64" ]; then
+  echo "Valkey image must be amd64" >&2
+  exit 1
+fi
+docker push "$valkey_image"
 
 cloudflared_image=""
 if [ -n "$token" ]; then
@@ -386,19 +417,21 @@ cleanup_deployment() {
 }
 trap cleanup_deployment EXIT
 SECRET="$secret" IMAGE="$image" SERVICE_NAME="$SERVICE_NAME" \
-  DOMAIN_NAME="$DOMAIN_NAME" CLOUDFLARED_IMAGE="$cloudflared_image" \
+  DOMAIN_NAME="$DOMAIN_NAME" CLOUDFLARED_IMAGE="$cloudflared_image" VALKEY_IMAGE="$valkey_image" \
   TUNNEL_TOKEN="$token" SEARXNG_TUNNEL_SERVING="$serving" \
   SEARXNG_PORT=8080 SEARXNG_HEALTH_PATH=/healthz \
   python3 "$script_dir/render_deployment.py" "$deployment_json"
 unset secret
 
 echo "Creating Lightsail deployment for ${image}"
-create_deployment() {
-  aws lightsail create-container-service-deployment \
-    --region "$AWS_REGION" \
-    --cli-input-json "file://${deployment_json}" >/dev/null
-}
-retry create_deployment
+# Do not repeat an uncertain deployment submission. Output only its version,
+# never the returned deployment's environment values.
+expected_deployment_version=$(aws lightsail create-container-service-deployment \
+  --region "$AWS_REGION" --cli-input-json "file://${deployment_json}" \
+  --query 'containerService.nextDeployment.version' --output text)
+case "$expected_deployment_version" in
+  ''|None|*[!0-9]*) echo "Deployment submitted but its version is uncertain; inspect before retrying" >&2; exit 1 ;;
+esac
 cleanup_deployment
 trap - EXIT
 unset token

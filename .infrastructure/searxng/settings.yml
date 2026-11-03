@@ -14,7 +14,7 @@ server:
   # Deploy injects SEARXNG_SECRET, which overrides this placeholder.
   # The placeholder is not a credential. Do not commit a real secret here.
   secret_key: "change-me"
-  limiter: false
+  limiter: true
   image_proxy: true
   public_instance: false
   base_url: "https://search.thonbecker.biz/"
@@ -25,3 +25,7 @@ server:
     X-Download-Options: noopen
     X-Robots-Tag: noindex, nofollow
     Referrer-Policy: no-referrer
+
+# Disposable local counters only. Personal PostgreSQL is not involved.
+valkey:
+  url: valkey://127.0.0.1:6379/0?socket_connect_timeout=1&socket_timeout=1
