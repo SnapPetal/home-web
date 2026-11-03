@@ -463,7 +463,7 @@ const githubOidcStack = new GithubOidcStack(app, "github-oidc-stack", {
 // Owner-approved persistent rotation permission, restricted to these existing
 // secret ARNs. No wildcard secret suffix, new credential or database permission.
 new iam.Policy(githubOidcStack, "SearxngCredentialRotation", {
-  policyName: "SearxngCredentialRotation",
+  policyName: "SearxngCredentialRotationCdk",
   roles: [githubOidcStack.deployRole],
   statements: [new iam.PolicyStatement({
     sid: "RotateOnlyExistingSearxngCredentials",
