@@ -98,7 +98,7 @@ const s3VectorsStack = new S3VectorsStack(app, "s3-vectors-stack", {
   user: iamStack.user,
 });
 
-new GithubOidcStack(app, "github-oidc-stack", {
+const githubOidcStack = new GithubOidcStack(app, "github-oidc-stack", {
   env,
   terminationProtection: true,
   repository: "SnapPetal/home-web",
@@ -458,6 +458,22 @@ new GithubOidcStack(app, "github-oidc-stack", {
       ],
     }),
   ],
+});
+
+// Owner-approved persistent rotation permission, restricted to these existing
+// secret ARNs. No wildcard secret suffix, new credential or database permission.
+new iam.Policy(githubOidcStack, "SearxngCredentialRotation", {
+  policyName: "SearxngCredentialRotation",
+  roles: [githubOidcStack.deployRole],
+  statements: [new iam.PolicyStatement({
+    sid: "RotateOnlyExistingSearxngCredentials",
+    actions: ["secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret"],
+    resources: [
+      "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/secret-nNV0jz",
+      "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/cloudflare-tunnel-Xc1rZb",
+    ],
+    conditions: { StringEquals: { "aws:RequestedRegion": "us-east-1" } },
+  })],
 });
 
 const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
