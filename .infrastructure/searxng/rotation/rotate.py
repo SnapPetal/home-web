@@ -178,7 +178,7 @@ def main():
     expected = int(os.environ['EXPECTED_DEPLOYMENT_VERSION'])
     if os.environ.get('GITHUB_REPOSITORY') != 'SnapPetal/home-web':
         raise RuntimeError('Unexpected repository')
-    if os.environ.get('GITHUB_EVENT_NAME') != 'push' or os.environ.get('GITHUB_REF') != 'refs/heads/atlas/searxng-credential-rotation':
+    if os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or os.environ.get('GITHUB_REF') != 'refs/heads/main':
         raise RuntimeError('Only the reviewed owner branch push is allowed')
     if not os.environ.get('CLOUDFLARE_API_TOKEN'):
         raise RuntimeError('Production Cloudflare credential is unavailable')

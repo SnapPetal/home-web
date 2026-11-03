@@ -15,7 +15,7 @@ class RotationTests(unittest.TestCase):
     def setUp(self):
         self.base={'searxng':{'image':'existing:app','environment':{'SEARXNG_SECRET':'OLD-TEST-KEY','other':'keep'},'ports':{'8080':'HTTP'}},'cloudflared':{'image':'existing:tunnel','environment':{'TUNNEL_TOKEN':'OLD-TEST-TOKEN'}}}
         self.service={'containerServiceName':'searxng','state':'RUNNING','power':'nano','scale':1,'currentDeployment':{'version':72,'state':'ACTIVE','containers':copy.deepcopy(self.base)}}
-        self.env={'GITHUB_REPOSITORY':'SnapPetal/home-web','GITHUB_EVENT_NAME':'push','GITHUB_REF':'refs/heads/atlas/searxng-credential-rotation','EXPECTED_DEPLOYMENT_VERSION':'72','CLOUDFLARE_API_TOKEN':'TEST-CF-API','ROTATION_APPROVED':'2026-11-03-searxng-two-credentials'}
+        self.env={'GITHUB_REPOSITORY':'SnapPetal/home-web','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REF':'refs/heads/main','EXPECTED_DEPLOYMENT_VERSION':'72','CLOUDFLARE_API_TOKEN':'TEST-CF-API','ROTATION_APPROVED':'2026-11-03-searxng-two-credentials'}
         self.actions=[];self.stored={};self.new=None;self.connections=0
     def aws(self,service,operation,params):
         self.actions.append((service,operation))
@@ -58,6 +58,14 @@ class RotationTests(unittest.TestCase):
         self.env.pop('ROTATION_APPROVED');self.invoke()
         self.assertFalse(self.stored);self.assertIsNone(self.new)
         self.assertNotIn(('cf','PATCH'),self.actions)
+    def test_feature_branch_refused(self):
+        self.env['GITHUB_REF']='refs/heads/atlas/searxng-credential-rotation'
+        with self.assertRaises(RuntimeError):self.invoke()
+        self.assertEqual(self.actions,[])
+    def test_push_event_refused(self):
+        self.env['GITHUB_EVENT_NAME']='push'
+        with self.assertRaises(RuntimeError):self.invoke()
+        self.assertEqual(self.actions,[])
     def test_pr_event_refused(self):
         self.env['GITHUB_EVENT_NAME']='pull_request'
         with self.assertRaises(RuntimeError):self.invoke()
@@ -105,6 +113,40 @@ class RotationTests(unittest.TestCase):
         self.assertFalse(self.stored)
         self.assertNotIn(('cf','DELETE/connections'), self.actions)
 
+    def test_uncertain_secret_write_survives_transient_read(self):
+        responses = [TimeoutError(), TimeoutError(), {'VersionIdsToStages':{'test-request-id':['AWSCURRENT']}}]
+        with patch.object(m, 'aws', side_effect=responses) as calls, patch.object(m.uuid, 'uuid4', return_value='test-request-id'), patch.object(m.time, 'sleep'), patch('sys.stdout', io.StringIO()):
+            self.assertEqual(m.store_replacement(m.SECRET, 'TEST-NEW-KEY', 'test'), 'test-request-id')
+        self.assertEqual([c.args[1] for c in calls.call_args_list], ['put-secret-value','describe-secret','describe-secret'])
+
+    def test_uncertain_disconnect_reconciles_without_repeat(self):
+        original = self.cf
+        def uncertain(method, suffix='', body=None):
+            result = original(method, suffix, body)
+            if method == 'DELETE': raise TimeoutError('TEST-NO-LOG')
+            return result
+        self.cf = uncertain
+        output = self.invoke()
+        self.assertIn('rotation_verified', output)
+        self.assertIn('reconciling_connector_disconnect', output)
+        self.assertNotIn('TEST-NO-LOG', output)
+        self.assertEqual(self.actions.count(('cf','DELETE/connections')), 1)
+
+    def test_transient_deployment_read_is_retried_readonly(self):
+        original = self.aws
+        failed = False
+        def transient(service, operation, params):
+            nonlocal failed
+            if operation == 'get-container-services' and self.new and not failed:
+                failed = True
+                raise TimeoutError('TEST-NO-LOG')
+            return original(service, operation, params)
+        self.aws = transient
+        with patch.object(m.time, 'sleep'):
+            output = self.invoke()
+        self.assertIn('rotation_verified', output)
+        self.assertEqual(self.actions.count(('lightsail','create-container-service-deployment')),1)
+
     def test_policy_exact_scope(self):
         p=json.loads(pathlib.Path(__file__).with_name('policy.json').read_text())['Statement']
         self.assertEqual(len(p),1)
@@ -113,3 +155,4 @@ class RotationTests(unittest.TestCase):
         self.assertEqual(p[0]['Condition'],{'StringEquals':{'aws:RequestedRegion':'us-east-1'}})
 
 if __name__=='__main__':unittest.main()
+
