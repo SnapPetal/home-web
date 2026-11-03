@@ -66,7 +66,31 @@ def current_service():
     return services[0]
 
 
-def validate_service(service, expected_version):
+def validate_origin(service, expected_domains=None):
+    # Custom domain mappings are dormant without a deployment public endpoint.
+    # AWS ContainerService docs: the default URL returns 404 in that state.
+    for key in ('currentDeployment', 'nextDeployment'):
+        deployment = service.get(key)
+        if deployment is None:
+            continue
+        if not isinstance(deployment, dict):
+            raise RuntimeError('Malformed deployment metadata')
+        if deployment.get('publicEndpoint') is not None:
+            raise RuntimeError('Origin is not tunnel-only')
+    domains = service.get('publicDomainNames')
+    if domains is None:
+        domains = {}
+    if not isinstance(domains, dict) or len(domains) > 1:
+        raise RuntimeError('Unexpected public domain mapping')
+    for names in domains.values():
+        if not isinstance(names, list) or names != ['search.thonbecker.biz']:
+            raise RuntimeError('Unexpected public domain mapping')
+    if expected_domains is not None and domains != expected_domains:
+        raise RuntimeError('Public domain mapping changed')
+    return copy.deepcopy(domains)
+
+
+def validate_service(service, expected_version, expected_domains=None):
     dep = service.get('currentDeployment') or {}
     if service.get('state') != 'RUNNING' or dep.get('state') != 'ACTIVE':
         raise RuntimeError('Service must already be healthy')
@@ -74,8 +98,7 @@ def validate_service(service, expected_version):
         raise RuntimeError('Unexpected service topology')
     if dep.get('version') != expected_version or service.get('nextDeployment'):
         raise RuntimeError('Deployment changed or another deployment is pending')
-    if dep.get('publicEndpoint') or service.get('publicDomainNames'):
-        raise RuntimeError('Origin is not tunnel-only')
+    validate_origin(service, expected_domains)
     containers = dep.get('containers') or {}
     if set(containers) != {'searxng', 'cloudflared'}:
         raise RuntimeError('Unexpected current containers')
@@ -128,10 +151,10 @@ def store_replacement(arn, value, label):
     return request_id
 
 
-def submit_and_wait(containers, baseline, expected):
+def submit_and_wait(containers, baseline, expected, baseline_domains):
     # Refuse to overwrite a concurrent change. Production deployment concurrency
     # is also shared by the workflow, but this check defends external deployers.
-    fresh = validate_service(current_service(), expected)
+    fresh = validate_service(current_service(), expected, baseline_domains)
     if fresh != baseline:
         raise RuntimeError('Baseline changed during rotation; existing connections retained')
     receipt('submitting_credential_only_deployment')
@@ -158,6 +181,7 @@ def submit_and_wait(containers, baseline, expected):
         except Exception:
             time.sleep(15)
             continue
+        validate_origin(state, baseline_domains)
         candidates = [state.get('currentDeployment') or {}, state.get('nextDeployment') or {}]
         for dep in candidates:
             if dep.get('containers') == containers and isinstance(dep.get('version'), int) and dep['version'] > expected:
@@ -167,8 +191,7 @@ def submit_and_wait(containers, baseline, expected):
                 if dep.get('state') == 'FAILED':
                     raise RuntimeError('Replacement deployment failed; old established connections were not disconnected')
                 if dep is candidates[0] and dep.get('state') == 'ACTIVE' and state.get('state') == 'RUNNING':
-                    if dep.get('publicEndpoint') or state.get('publicDomainNames'):
-                        raise RuntimeError('Origin exposure changed')
+                    validate_origin(state, baseline_domains)
                     return version
         time.sleep(15)
     raise RuntimeError('Deployment outcome unresolved; old connections were not explicitly disconnected')
@@ -198,6 +221,7 @@ def main():
     service = current_service()
     receipt('checking_service_baseline')
     baseline = validate_service(service, expected)
+    baseline_domains = validate_origin(service)
     receipt('reading_tunnel_metadata')
     tunnel = cf('GET')
     receipt('checking_tunnel_metadata')
@@ -220,7 +244,7 @@ def main():
     # Generate both replacements only after every non-mutating preflight passes.
     new_secret = secrets.token_hex(32)
     new_tunnel_secret = base64.b64encode(secrets.token_bytes(32)).decode()
-    if validate_service(current_service(), expected) != baseline:
+    if validate_service(current_service(), expected, baseline_domains) != baseline:
         raise RuntimeError('Baseline changed before rotation')
     receipt('rotating_tunnel_token')
     try:
@@ -240,7 +264,7 @@ def main():
     containers['searxng']['environment']['SEARXNG_SECRET'] = new_secret
     containers['cloudflared']['environment']['TUNNEL_TOKEN'] = token
     # Existing images, ports, command and other environment values are unchanged.
-    version = submit_and_wait(containers, baseline, expected)
+    version = submit_and_wait(containers, baseline, expected, baseline_domains)
     receipt('replacement_deployment_active', deployment_version=version,
             tunnel_secret_version=tunnel_version, searxng_secret_version=secret_version)
     # ACTIVE alone does not prove cloudflared connected to its origin. Confirm
@@ -258,6 +282,8 @@ def main():
         time.sleep(10)
     else:
         raise RuntimeError('Replacement connector not healthy; existing connections retained')
+    if validate_service(current_service(), version, baseline_domains) != containers:
+        raise RuntimeError('Replacement changed before connector disconnect')
     receipt('disconnecting_old_connectors')
     try:
         cf('DELETE', '/connections')
@@ -274,6 +300,8 @@ def main():
             time.sleep(10)
             continue
         if tunnel.get('status') == 'healthy' and connected and not old_connections.intersection(connected):
+            if validate_service(current_service(), version, baseline_domains) != containers:
+                raise RuntimeError('Replacement changed before final verification')
             receipt('rotation_verified', deployment_version=version,
                     new_connector_count=len(connected), old_connectors_remaining=0)
             return

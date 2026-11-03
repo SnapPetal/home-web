@@ -44,6 +44,85 @@ class RotationTests(unittest.TestCase):
         with patch.dict(os.environ,self.env,clear=True), patch.object(m,'aws',side_effect=self.aws), patch.object(m,'cf',side_effect=self.cf), patch('sys.stdout',output):m.main()
         return output.getvalue()
 
+    def test_dormant_domain_mapping_preserved_during_rotation(self):
+        self.service['publicDomainNames'] = {'existing-certificate': ['search.thonbecker.biz']}
+        output = self.invoke()
+        self.assertIn('rotation_verified', output)
+        self.assertEqual(self.service['publicDomainNames'],
+                         {'existing-certificate': ['search.thonbecker.biz']})
+        self.assertNotIn(('lightsail', 'update-container-service'), self.actions)
+
+    def test_origin_rejects_unknown_domain_or_shape(self):
+        for domains in ([], False, '', {'cert': ['other.example']}, {'cert': []},
+                        {'cert': 'search.thonbecker.biz'}, ['search.thonbecker.biz'],
+                        {'one': ['search.thonbecker.biz'], 'two': ['search.thonbecker.biz']}):
+            with self.subTest(domains=domains):
+                service = copy.deepcopy(self.service)
+                service['publicDomainNames'] = domains
+                with self.assertRaises(RuntimeError):
+                    m.validate_origin(service)
+
+    def test_origin_rejects_mapping_change_and_pending_public_endpoint(self):
+        service = copy.deepcopy(self.service)
+        service['publicDomainNames'] = {'cert': ['search.thonbecker.biz']}
+        baseline = m.validate_origin(service)
+        service['publicDomainNames'] = {'different-cert': ['search.thonbecker.biz']}
+        with self.assertRaises(RuntimeError):
+            m.validate_origin(service, baseline)
+        service['publicDomainNames'] = baseline
+        service['nextDeployment'] = {'publicEndpoint': {'containerName': 'searxng', 'containerPort': 8080}}
+        with self.assertRaises(RuntimeError):
+            m.validate_origin(service, baseline)
+
+    def test_post_submission_mapping_change_never_disconnects_old_tunnel(self):
+        original = self.aws
+        def changed_mapping(service, operation, params):
+            result = original(service, operation, params)
+            if operation == 'get-container-services' and self.new:
+                result['containerServices'][0]['publicDomainNames'] = {'new-cert': ['search.thonbecker.biz']}
+            return result
+        with patch.object(self, 'aws', side_effect=changed_mapping):
+            with self.assertRaises(RuntimeError):
+                self.invoke()
+        self.assertNotIn(('cf', 'DELETE/connections'), self.actions)
+
+    def test_malformed_endpoint_and_deployment_are_rejected(self):
+        for value in (False, [], '', 0):
+            service = copy.deepcopy(self.service)
+            service['nextDeployment'] = value
+            with self.assertRaises(RuntimeError):
+                m.validate_origin(service)
+        for value in (False, {}, [], '', 0):
+            service = copy.deepcopy(self.service)
+            service['currentDeployment']['publicEndpoint'] = value
+            with self.assertRaises(RuntimeError):
+                m.validate_origin(service)
+
+    def test_change_during_connector_wait_prevents_disconnect(self):
+        original = self.cf
+        def changed_service(method, suffix='', body=None):
+            result = original(method, suffix, body)
+            if self.new and method == 'GET' and suffix == '/connections':
+                self.service['publicDomainNames'] = {'changed': ['search.thonbecker.biz']}
+            return result
+        with patch.object(self, 'cf', side_effect=changed_service):
+            with self.assertRaises(RuntimeError):
+                self.invoke()
+        self.assertNotIn(('cf', 'DELETE/connections'), self.actions)
+
+    def test_change_after_disconnect_prevents_success_claim(self):
+        original = self.cf
+        def changed_service(method, suffix='', body=None):
+            result = original(method, suffix, body)
+            if method == 'DELETE':
+                self.service['publicDomainNames'] = {'changed': ['search.thonbecker.biz']}
+            return result
+        with patch.object(self, 'cf', side_effect=changed_service):
+            with self.assertRaises(RuntimeError):
+                self.invoke()
+        self.assertEqual(self.actions.count(('cf', 'DELETE/connections')), 1)
+        self.assertNotEqual(m.STAGE, 'rotation_verified')
+
     def test_diagnostic_labels_contain_no_payload_values(self):
         self.env.pop('ROTATION_APPROVED')
         output = self.invoke()
