@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""One approved rotation, secrets confined to this runner process.
+
+No GetSecretValue, secret-bearing stdout, shell tracing, uploads or new IAM.
+The old image/config baseline is retained; exposed credentials are never rollback targets.
+"""
+import base64
+import copy
+import datetime
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+import urllib.request
+import uuid
+
+ACCOUNT = '664759038511'
+REGION = 'us-east-1'
+SERVICE = 'searxng'
+CF_ACCOUNT = '44b827831d68eb00760766508412b4c9'
+TUNNEL = '7e2b46cc-cc1e-4c3e-b909-7d8e85647bda'
+SECRET = 'arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/secret-nNV0jz'
+TUNNEL_SECRET = 'arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/cloudflare-tunnel-Xc1rZb'
+STAGE = 'initialization'
+
+
+def receipt(stage, **fields):
+    global STAGE
+    STAGE = stage
+    # Callers pass only fixed labels, integers and non-secret version IDs.
+    print(json.dumps({'stage': stage, **fields}), flush=True)
+
+
+def aws(service, operation, params):
+    # stdin keeps secret payloads out of argv and shell history. Suppress all
+    # command stderr, which may include payload fragments in an error response.
+    p = subprocess.run(['aws', service, operation, '--region', REGION,
+                        '--cli-input-json', 'file:///dev/stdin', '--output', 'json'],
+                       input=json.dumps(params).encode(), stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, check=False, timeout=120,
+                       env={**os.environ, 'AWS_MAX_ATTEMPTS':'1','AWS_PAGER':''})
+    if p.returncode:
+        raise RuntimeError('AWS operation failed; inspect non-secret metadata before retry')
+    return json.loads(p.stdout)
+
+
+def cf(method, suffix='', body=None):
+    request = urllib.request.Request(
+        f'https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/cfd_tunnel/{TUNNEL}{suffix}',
+        data=None if body is None else json.dumps(body).encode(), method=method,
+        headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'],
+                 'Content-Type':'application/json'})
+    with urllib.request.urlopen(request, timeout=45) as response:
+        payload = json.load(response)
+    if not payload.get('success'):
+        raise RuntimeError('Cloudflare operation failed')
+    return payload.get('result')
+
+
+def current_service():
+    services = aws('lightsail', 'get-container-services', {'serviceName': SERVICE})['containerServices']
+    if len(services) != 1 or services[0].get('containerServiceName') != SERVICE:
+        raise RuntimeError('Unexpected service identity')
+    return services[0]
+
+
+def validate_service(service, expected_version):
+    dep = service.get('currentDeployment') or {}
+    if service.get('state') != 'RUNNING' or dep.get('state') != 'ACTIVE':
+        raise RuntimeError('Service must already be healthy')
+    if service.get('power') != 'nano' or service.get('scale') != 1:
+        raise RuntimeError('Unexpected service topology')
+    if dep.get('version') != expected_version or service.get('nextDeployment'):
+        raise RuntimeError('Deployment changed or another deployment is pending')
+    if dep.get('publicEndpoint') or service.get('publicDomainNames'):
+        raise RuntimeError('Origin is not tunnel-only')
+    containers = dep.get('containers') or {}
+    if set(containers) != {'searxng', 'cloudflared'}:
+        raise RuntimeError('Unexpected current containers')
+    for name in containers:
+        if not containers[name].get('image'):
+            raise RuntimeError('Missing image reference')
+    if not containers['searxng'].get('environment', {}).get('SEARXNG_SECRET'):
+        raise RuntimeError('Current SearXNG secret injection missing')
+    if not containers['cloudflared'].get('environment', {}).get('TUNNEL_TOKEN'):
+        raise RuntimeError('Current tunnel token injection missing')
+    return copy.deepcopy(containers)
+
+
+def connection_ids(records):
+    return {r.get('client_id') or r.get('id') for r in (records or []) if r.get('client_id') or r.get('id')}
+
+
+def validate_token(token, expected_secret, previous_token):
+    if not isinstance(token, str) or token == previous_token:
+        raise RuntimeError('Replacement token is absent or unchanged')
+    try:
+        decoded = json.loads(base64.b64decode(token + '=' * (-len(token) % 4)))
+    except Exception:
+        raise RuntimeError('Replacement token format cannot be verified') from None
+    if decoded.get('a') != CF_ACCOUNT or decoded.get('t') != TUNNEL or decoded.get('s') != expected_secret:
+        raise RuntimeError('Replacement token identity cannot be verified')
+
+
+def store_replacement(arn, value, label):
+    request_id = str(uuid.uuid4())
+    receipt('storing_' + label, request_id=request_id)
+    try:
+        result = aws('secretsmanager', 'put-secret-value', {
+            'SecretId':arn, 'ClientRequestToken':request_id, 'SecretString':value})
+        if result.get('VersionId') != request_id:
+            raise RuntimeError('Secret version does not match submission')
+    except Exception:
+        # The request ID is idempotent, but do not blindly repeat an unknown write.
+        # DescribeSecret can establish whether this exact version became current.
+        for _ in range(6):
+            try:
+                meta = aws('secretsmanager', 'describe-secret', {'SecretId':arn})
+            except Exception:
+                time.sleep(5)
+                continue
+            if 'AWSCURRENT' in (meta.get('VersionIdsToStages') or {}).get(request_id, []):
+                return request_id
+            time.sleep(5)
+        raise RuntimeError('Secret write outcome unconfirmed; existing connections retained') from None
+    return request_id
+
+
+def submit_and_wait(containers, baseline, expected):
+    # Refuse to overwrite a concurrent change. Production deployment concurrency
+    # is also shared by the workflow, but this check defends external deployers.
+    fresh = validate_service(current_service(), expected)
+    if fresh != baseline:
+        raise RuntimeError('Baseline changed during rotation; existing connections retained')
+    receipt('submitting_credential_only_deployment')
+    version = None
+    try:
+        response = aws('lightsail', 'create-container-service-deployment', {
+            'serviceName':SERVICE, 'containers':containers})
+        candidate = (response.get('containerService') or {}).get('nextDeployment') or {}
+        if candidate.get('containers') not in (None, containers):
+            raise RuntimeError('Submission response differs from requested config')
+        version = candidate.get('version')
+    except Exception:
+        # Retain replacements in process while discovering whether submit executed.
+        # Never issue another create on an uncertain outcome.
+        receipt('reconciling_deployment_submission')
+    if isinstance(version, int) and version > expected:
+        receipt('deployment_submitted', deployment_version=version)
+    else:
+        version = None
+    deadline = time.monotonic() + 900
+    while time.monotonic() < deadline:
+        try:
+            state = current_service()
+        except Exception:
+            time.sleep(15)
+            continue
+        candidates = [state.get('currentDeployment') or {}, state.get('nextDeployment') or {}]
+        for dep in candidates:
+            if dep.get('containers') == containers and isinstance(dep.get('version'), int) and dep['version'] > expected:
+                if version is not None and version != dep['version']:
+                    raise RuntimeError('Unexpected duplicate deployment; inspect before continuing')
+                version = dep['version']
+                if dep.get('state') == 'FAILED':
+                    raise RuntimeError('Replacement deployment failed; old established connections were not disconnected')
+                if dep is candidates[0] and dep.get('state') == 'ACTIVE' and state.get('state') == 'RUNNING':
+                    if dep.get('publicEndpoint') or state.get('publicDomainNames'):
+                        raise RuntimeError('Origin exposure changed')
+                    return version
+        time.sleep(15)
+    raise RuntimeError('Deployment outcome unresolved; old connections were not explicitly disconnected')
+
+
+def main():
+    expected = int(os.environ['EXPECTED_DEPLOYMENT_VERSION'])
+    if os.environ.get('GITHUB_REPOSITORY') != 'SnapPetal/home-web':
+        raise RuntimeError('Unexpected repository')
+    if os.environ.get('GITHUB_EVENT_NAME') != 'push' or os.environ.get('GITHUB_REF') != 'refs/heads/atlas/searxng-credential-rotation':
+        raise RuntimeError('Only the reviewed owner branch push is allowed')
+    if not os.environ.get('CLOUDFLARE_API_TOKEN'):
+        raise RuntimeError('Production Cloudflare credential is unavailable')
+    identity = aws('sts', 'get-caller-identity', {})
+    if identity.get('Account') != ACCOUNT or ':assumed-role/GitHubActionsHomeWebProdDeploy/' not in identity.get('Arn', ''):
+        raise RuntimeError('Unexpected deployment principal')
+    for arn in (SECRET, TUNNEL_SECRET):
+        meta = aws('secretsmanager', 'describe-secret', {'SecretId':arn})
+        if meta.get('ARN') != arn or meta.get('DeletedDate'):
+            raise RuntimeError('Unexpected secret metadata')
+    service = current_service()
+    baseline = validate_service(service, expected)
+    tunnel = cf('GET')
+    if tunnel.get('id') != TUNNEL or tunnel.get('name') != SERVICE or tunnel.get('deleted_at'):
+        raise RuntimeError('Unexpected Cloudflare tunnel')
+    config = cf('GET', '/configurations')
+    ingress = (config.get('config') or {}).get('ingress') or []
+    if not any(r.get('hostname') == 'search.thonbecker.biz' and r.get('service') == 'http://localhost:8080' for r in ingress):
+        raise RuntimeError('Unexpected tunnel origin')
+    old_connections = connection_ids(cf('GET', '/connections'))
+    receipt('preflight_verified', previous_deployment_version=expected,
+            old_connector_count=len(old_connections))
+    if os.environ.get('ROTATION_APPROVED') != '2026-11-03-searxng-two-credentials':
+        receipt('dry_run_only')
+        return
+
+    # Generate both replacements only after every non-mutating preflight passes.
+    new_secret = secrets.token_hex(32)
+    new_tunnel_secret = base64.b64encode(secrets.token_bytes(32)).decode()
+    if validate_service(current_service(), expected) != baseline:
+        raise RuntimeError('Baseline changed before rotation')
+    receipt('rotating_tunnel_token')
+    try:
+        rotated = cf('PATCH', body={'tunnel_secret':new_tunnel_secret})
+        token = (rotated or {}).get('token')
+    except Exception:
+        token = None
+    if not token:
+        # Read token only within the runner; verify this particular rotation.
+        token = cf('GET', '/token')
+    validate_token(token, new_tunnel_secret, baseline['cloudflared']['environment']['TUNNEL_TOKEN'])
+    # Capture every pre-replacement connector after old-token admission closes.
+    old_connections.update(connection_ids(cf('GET', '/connections')))
+    tunnel_version = store_replacement(TUNNEL_SECRET, json.dumps({'tunnelId':TUNNEL,'token':token}), 'tunnel_replacement')
+    secret_version = store_replacement(SECRET, new_secret, 'searxng_replacement')
+    containers = copy.deepcopy(baseline)
+    containers['searxng']['environment']['SEARXNG_SECRET'] = new_secret
+    containers['cloudflared']['environment']['TUNNEL_TOKEN'] = token
+    # Existing images, ports, command and other environment values are unchanged.
+    version = submit_and_wait(containers, baseline, expected)
+    receipt('replacement_deployment_active', deployment_version=version,
+            tunnel_secret_version=tunnel_version, searxng_secret_version=secret_version)
+    # ACTIVE alone does not prove cloudflared connected to its origin. Confirm
+    # a new connector and healthy tunnel before tearing down established paths.
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        try:
+            tunnel = cf('GET')
+            connected = connection_ids(cf('GET', '/connections'))
+        except Exception:
+            time.sleep(10)
+            continue
+        if tunnel.get('status') == 'healthy' and connected.difference(old_connections):
+            break
+        time.sleep(10)
+    else:
+        raise RuntimeError('Replacement connector not healthy; existing connections retained')
+    receipt('disconnecting_old_connectors')
+    try:
+        cf('DELETE', '/connections')
+    except Exception:
+        # Do not repeat an uncertain destructive API call. Establish the outcome
+        # by checking that all pre-rotation connectors are gone and new is live.
+        receipt('reconciling_connector_disconnect')
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        try:
+            tunnel = cf('GET')
+            connected = connection_ids(cf('GET', '/connections'))
+        except Exception:
+            time.sleep(10)
+            continue
+        if tunnel.get('status') == 'healthy' and connected and not old_connections.intersection(connected):
+            receipt('rotation_verified', deployment_version=version,
+                    new_connector_count=len(connected), old_connectors_remaining=0)
+            return
+        time.sleep(10)
+    raise RuntimeError('New tunnel connections not verified; investigate without exposing origin')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except BaseException as error:
+        # Deliberately no traceback, exception message, response or locals.
+        print(json.dumps({'stage':STAGE,'outcome':'blocked_or_uncertain',
+                          'error_type':type(error).__name__}), flush=True)
+        sys.exit(1)

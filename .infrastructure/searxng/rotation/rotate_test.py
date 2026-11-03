@@ -1,0 +1,115 @@
+import base64
+import copy
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import unittest
+from unittest.mock import patch
+
+spec=importlib.util.spec_from_file_location('rotate', pathlib.Path(__file__).with_name('rotate.py'))
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+
+class RotationTests(unittest.TestCase):
+    def setUp(self):
+        self.base={'searxng':{'image':'existing:app','environment':{'SEARXNG_SECRET':'OLD-TEST-KEY','other':'keep'},'ports':{'8080':'HTTP'}},'cloudflared':{'image':'existing:tunnel','environment':{'TUNNEL_TOKEN':'OLD-TEST-TOKEN'}}}
+        self.service={'containerServiceName':'searxng','state':'RUNNING','power':'nano','scale':1,'currentDeployment':{'version':72,'state':'ACTIVE','containers':copy.deepcopy(self.base)}}
+        self.env={'GITHUB_REPOSITORY':'SnapPetal/home-web','GITHUB_EVENT_NAME':'push','GITHUB_REF':'refs/heads/atlas/searxng-credential-rotation','EXPECTED_DEPLOYMENT_VERSION':'72','CLOUDFLARE_API_TOKEN':'TEST-CF-API','ROTATION_APPROVED':'2026-11-03-searxng-two-credentials'}
+        self.actions=[];self.stored={};self.new=None;self.connections=0
+    def aws(self,service,operation,params):
+        self.actions.append((service,operation))
+        if operation=='get-caller-identity':return {'Account':m.ACCOUNT,'Arn':'arn:aws:sts::'+m.ACCOUNT+':assumed-role/GitHubActionsHomeWebProdDeploy/test'}
+        if operation=='describe-secret':return {'ARN':params['SecretId']}
+        if operation=='get-container-services':
+            s=copy.deepcopy(self.service)
+            if self.new:s['currentDeployment']={'version':73,'state':'ACTIVE','containers':self.new}
+            return {'containerServices':[s]}
+        if operation=='put-secret-value':self.stored[params['SecretId']]=params['SecretString'];return {'VersionId':params['ClientRequestToken']}
+        if operation=='create-container-service-deployment':
+            self.assertEqual(set(params),{'serviceName','containers'})
+            self.new=params['containers'];return {'containerService':{'nextDeployment':{'version':73}}}
+        raise AssertionError('Unexpected AWS operation')
+    def cf(self,method,suffix='',body=None):
+        self.actions.append(('cf',method+suffix))
+        if method=='GET' and not suffix:return {'id':m.TUNNEL,'name':'searxng','status':'healthy'}
+        if suffix=='/configurations':return {'config':{'ingress':[{'hostname':'search.thonbecker.biz','service':'http://localhost:8080'}]}}
+        if suffix=='/connections':
+            if method=='DELETE':return []
+            return [{'client_id':'new' if self.new else 'old'}]
+        if method=='PATCH':return {'token':base64.b64encode(json.dumps({'a':m.CF_ACCOUNT,'t':m.TUNNEL,'s':body['tunnel_secret']}).encode()).decode()}
+        raise AssertionError('Unexpected CF operation')
+    def invoke(self):
+        output=io.StringIO()
+        with patch.dict(os.environ,self.env,clear=True), patch.object(m,'aws',side_effect=self.aws), patch.object(m,'cf',side_effect=self.cf), patch('sys.stdout',output):m.main()
+        return output.getvalue()
+    def test_rotates_only_credentials_and_never_logs_values(self):
+        output=self.invoke()
+        expected=copy.deepcopy(self.base)
+        expected['searxng']['environment']['SEARXNG_SECRET']=self.stored[m.SECRET]
+        expected['cloudflared']['environment']['TUNNEL_TOKEN']=json.loads(self.stored[m.TUNNEL_SECRET])['token']
+        self.assertEqual(self.new,expected)
+        self.assertIn('rotation_verified',output)
+        for value in [self.stored[m.SECRET],expected['cloudflared']['environment']['TUNNEL_TOKEN'],'OLD-TEST-KEY','TEST-CF-API']:
+            self.assertNotIn(value,output)
+        self.assertLess(self.actions.index(('secretsmanager','put-secret-value')),self.actions.index(('cf','DELETE/connections')))
+        self.assertLess(self.actions.index(('lightsail','create-container-service-deployment')),self.actions.index(('cf','DELETE/connections')))
+    def test_dry_run_never_mutates(self):
+        self.env.pop('ROTATION_APPROVED');self.invoke()
+        self.assertFalse(self.stored);self.assertIsNone(self.new)
+        self.assertNotIn(('cf','PATCH'),self.actions)
+    def test_pr_event_refused(self):
+        self.env['GITHUB_EVENT_NAME']='pull_request'
+        with self.assertRaises(RuntimeError):self.invoke()
+        self.assertEqual(self.actions,[])
+    def test_wrong_current_version_refused_before_rotation(self):
+        self.service['currentDeployment']['version']=74
+        with self.assertRaises(RuntimeError):self.invoke()
+        self.assertNotIn(('cf','PATCH'),self.actions)
+    def test_public_origin_refused(self):
+        self.service['currentDeployment']['publicEndpoint']={'containerName':'searxng'}
+        with self.assertRaises(RuntimeError):self.invoke()
+        self.assertNotIn(('cf','PATCH'),self.actions)
+    def test_uncertain_submit_reconciles_without_duplicate(self):
+        original = self.aws
+        def uncertain(service, operation, params):
+            result = original(service, operation, params)
+            if operation == 'create-container-service-deployment':
+                raise TimeoutError('TEST-SECRET-MUST-NOT-LOG')
+            return result
+        self.aws = uncertain
+        output = self.invoke()
+        self.assertIn('rotation_verified', output)
+        self.assertEqual(self.actions.count(('lightsail','create-container-service-deployment')), 1)
+        self.assertNotIn('TEST-SECRET-MUST-NOT-LOG', output)
+
+    def test_failed_submit_does_not_disconnect(self):
+        original = self.aws
+        def failed(service, operation, params):
+            if operation == 'create-container-service-deployment':
+                raise RuntimeError('failed')
+            return original(service, operation, params)
+        self.aws = failed
+        with patch.object(m.time, 'monotonic', side_effect=[0, 1000]), self.assertRaises(RuntimeError):
+            self.invoke()
+        self.assertNotIn(('cf','DELETE/connections'), self.actions)
+
+    def test_unchanged_token_refused(self):
+        original = self.cf
+        def wrong(method, suffix='', body=None):
+            if method == 'PATCH':
+                return {'token':'OLD-TEST-TOKEN'}
+            return original(method, suffix, body)
+        self.cf = wrong
+        with self.assertRaises(RuntimeError):self.invoke()
+        self.assertFalse(self.stored)
+        self.assertNotIn(('cf','DELETE/connections'), self.actions)
+
+    def test_policy_exact_scope(self):
+        p=json.loads(pathlib.Path(__file__).with_name('policy.json').read_text())['Statement']
+        self.assertEqual(len(p),1)
+        self.assertEqual(set(p[0]['Action']),{'secretsmanager:PutSecretValue','secretsmanager:DescribeSecret'})
+        self.assertEqual(set(p[0]['Resource']),{m.SECRET,m.TUNNEL_SECRET})
+        self.assertEqual(p[0]['Condition'],{'StringEquals':{'aws:RequestedRegion':'us-east-1'}})
+
+if __name__=='__main__':unittest.main()
