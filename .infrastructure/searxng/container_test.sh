@@ -42,6 +42,7 @@ for headers in ({}, {'X-Forwarded-For':'8.8.8.8'}, {'CF-Connecting-IP':'127.0.0.
     except urllib.error.HTTPError as e:
         assert e.code in (400,403), e.code
 PY
+docker exec -i "$app" /usr/local/searxng/.venv/bin/python - < limiter_integration.py
 # Runtime outage must be visible even on upstream's normally unguarded health endpoint.
 docker stop "$kv" >/dev/null
 [ "$(probe)" = 503 ] || { echo "Runtime Valkey outage did not fail closed"; exit 1; }
@@ -52,6 +53,7 @@ for _ in $(seq 1 15); do
   sleep 1
 done
 [ "$ready" = yes ] || { echo "Valkey recovery did not restore guarded health"; exit 1; }
+[ "$(docker exec "$kv" valkey-cli --raw EXISTS restart-must-discard)" = 0 ] || { echo "Limiter state survived restart"; exit 1; }
 # Runtime configuration contract: persistence off and bounded memory.
 docker exec "$kv" valkey-cli --raw INFO persistence | grep -q 'aof_enabled:0'
 docker exec "$kv" valkey-cli --raw INFO memory | grep -q 'maxmemory:33554432'
