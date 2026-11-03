@@ -43,6 +43,47 @@ class RotationTests(unittest.TestCase):
         output=io.StringIO()
         with patch.dict(os.environ,self.env,clear=True), patch.object(m,'aws',side_effect=self.aws), patch.object(m,'cf',side_effect=self.cf), patch('sys.stdout',output):m.main()
         return output.getvalue()
+
+    def test_diagnostic_labels_contain_no_payload_values(self):
+        self.env.pop('ROTATION_APPROVED')
+        output = self.invoke()
+        labels = [json.loads(line)['stage'] for line in output.splitlines()]
+        self.assertEqual(labels, [
+            'checking_workflow_context', 'reading_aws_identity',
+            'checking_aws_identity', 'reading_searxng_secret_metadata',
+            'checking_searxng_secret_metadata', 'reading_tunnel_secret_metadata',
+            'checking_tunnel_secret_metadata', 'reading_service_baseline',
+            'checking_service_baseline', 'reading_tunnel_metadata',
+            'checking_tunnel_metadata', 'reading_tunnel_configuration',
+            'checking_tunnel_configuration', 'reading_existing_connections',
+            'preflight_verified', 'dry_run_only'])
+        for value in ('OLD-TEST-KEY', 'OLD-TEST-TOKEN', 'TEST-CF-API',
+                      m.SECRET, m.TUNNEL_SECRET):
+            self.assertNotIn(value, output)
+        self.assertFalse(self.stored)
+        self.assertIsNone(self.new)
+
+    def test_diagnostic_service_guard_fails_before_cloudflare(self):
+        self.service['nextDeployment'] = {'state': 'ACTIVATING'}
+        with self.assertRaises(RuntimeError):
+            self.invoke()
+        self.assertEqual(m.STAGE, 'checking_service_baseline')
+        self.assertFalse(any(service == 'cf' for service, _ in self.actions))
+        self.assertFalse(self.stored)
+        self.assertIsNone(self.new)
+
+    def test_diagnostic_identity_guard_fails_before_secret_metadata(self):
+        original = self.aws
+        def wrong_identity(service, operation, params):
+            if operation == 'get-caller-identity':
+                return {'Account': 'wrong', 'Arn': 'untrusted-test-value'}
+            return original(service, operation, params)
+        with patch.object(self, 'aws', side_effect=wrong_identity):
+            with self.assertRaises(RuntimeError):
+                self.invoke()
+        self.assertEqual(m.STAGE, 'checking_aws_identity')
+        self.assertEqual(self.actions, [])
+
     def test_rotates_only_credentials_and_never_logs_values(self):
         output=self.invoke()
         expected=copy.deepcopy(self.base)

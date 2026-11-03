@@ -175,29 +175,41 @@ def submit_and_wait(containers, baseline, expected):
 
 
 def main():
+    receipt('checking_workflow_context')
     expected = int(os.environ['EXPECTED_DEPLOYMENT_VERSION'])
     if os.environ.get('GITHUB_REPOSITORY') != 'SnapPetal/home-web':
         raise RuntimeError('Unexpected repository')
     if os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or os.environ.get('GITHUB_REF') != 'refs/heads/main':
-        raise RuntimeError('Only the reviewed owner branch push is allowed')
+        raise RuntimeError('Only the reviewed manual main workflow is allowed')
     if not os.environ.get('CLOUDFLARE_API_TOKEN'):
         raise RuntimeError('Production Cloudflare credential is unavailable')
+    receipt('reading_aws_identity')
     identity = aws('sts', 'get-caller-identity', {})
+    receipt('checking_aws_identity')
     if identity.get('Account') != ACCOUNT or ':assumed-role/GitHubActionsHomeWebProdDeploy/' not in identity.get('Arn', ''):
         raise RuntimeError('Unexpected deployment principal')
-    for arn in (SECRET, TUNNEL_SECRET):
+    for label, arn in (('searxng', SECRET), ('tunnel', TUNNEL_SECRET)):
+        receipt('reading_' + label + '_secret_metadata')
         meta = aws('secretsmanager', 'describe-secret', {'SecretId':arn})
+        receipt('checking_' + label + '_secret_metadata')
         if meta.get('ARN') != arn or meta.get('DeletedDate'):
             raise RuntimeError('Unexpected secret metadata')
+    receipt('reading_service_baseline')
     service = current_service()
+    receipt('checking_service_baseline')
     baseline = validate_service(service, expected)
+    receipt('reading_tunnel_metadata')
     tunnel = cf('GET')
+    receipt('checking_tunnel_metadata')
     if tunnel.get('id') != TUNNEL or tunnel.get('name') != SERVICE or tunnel.get('deleted_at'):
         raise RuntimeError('Unexpected Cloudflare tunnel')
+    receipt('reading_tunnel_configuration')
     config = cf('GET', '/configurations')
+    receipt('checking_tunnel_configuration')
     ingress = (config.get('config') or {}).get('ingress') or []
     if not any(r.get('hostname') == 'search.thonbecker.biz' and r.get('service') == 'http://localhost:8080' for r in ingress):
         raise RuntimeError('Unexpected tunnel origin')
+    receipt('reading_existing_connections')
     old_connections = connection_ids(cf('GET', '/connections'))
     receipt('preflight_verified', previous_deployment_version=expected,
             old_connector_count=len(old_connections))
