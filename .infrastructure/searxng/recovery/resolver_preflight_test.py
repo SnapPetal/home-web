@@ -8,43 +8,48 @@ import urllib.error
 import resolver_preflight as module
 from resolver_preflight import check
 
+TOOL={"name":"aws___run_script","inputSchema":{"type":"object","required":["code"],"properties":{"code":{"type":"string"}}}}
+ENVELOPE={"status":"completed","return_value":{"SecretString":module.PROBE_MARKER},"stdout":"","stderr":""}
+PROBE=({"result":{"content":[{"type":"text","text":json.dumps(ENVELOPE)}]}},None)
+def extract(envelope):return envelope.get("return_value",{}).get("SecretString")
+
 class ResolverTest(unittest.TestCase):
     def test_supported_tool(self):
         post=Mock(side_effect=[({'result':{}},'session'),({},None),
-            ({'result':{'tools':[{'name':'aws___call_aws'}]}},None)])
-        check(post)
+            ({'result':{'tools':[TOOL]}},None),PROBE])
+        check(post,extract)
         self.assertEqual([c.args[0]['method'] for c in post.call_args_list],
-                         ['initialize','notifications/initialized','tools/list'])
-        self.assertNotIn('tools/call',[c.args[0]['method'] for c in post.call_args_list])
+                         ['initialize','notifications/initialized','tools/list','tools/call'])
+        self.assertEqual(post.call_args_list[-1].args[0]['params'],{'name':module.TOOL,'arguments':{'code':module.PROBE_CODE}})
 
     def test_paginated_tools(self):
         post=Mock(side_effect=[({'result':{}},'s'),({},None),
             ({'result':{'tools':[],'nextCursor':'next'}},None),
-            ({'result':{'tools':[{'name':'aws___call_aws'}]}},None)])
-        check(post)
-        self.assertEqual(post.call_args_list[-1].args[0]['params'],{'cursor':'next'})
+            ({'result':{'tools':[TOOL]}},None),PROBE])
+        check(post,extract)
+        self.assertEqual(post.call_args_list[-2].args[0]['params'],{'cursor':'next'})
 
     def test_missing_tool(self):
         post=Mock(side_effect=[({'result':{}},'s'),({},None),({'result':{'tools':[]}},None)])
-        with self.assertRaises(RuntimeError):check(post)
+        with self.assertRaises(RuntimeError):check(post,extract)
 
     def test_protocol_error(self):
-        with self.assertRaises(RuntimeError):check(Mock(return_value=({'error':{}},None)))
+        with self.assertRaises(RuntimeError):check(Mock(return_value=({'error':{}},None)),extract)
 
     def run_main(self, post=None, load_error=None):
         out, err = io.StringIO(), io.StringIO()
-        load = Mock(side_effect=load_error) if load_error else Mock(return_value={'_mcp_post':post})
+        load = Mock(side_effect=load_error) if load_error else Mock(return_value={'_mcp_post':post,'_extract_secret_string':extract})
         with patch.object(module.runpy,'run_path',load), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code=module.main()
         return code,out.getvalue(),err.getvalue()
 
     def test_success_output_and_no_secret_call_unchanged(self):
         post=Mock(side_effect=[({'result':{}},'session'),({},None),
-            ({'result':{'tools':[{'name':'aws___call_aws'}]}},None)])
+            ({'result':{'tools':[TOOL]}},None),PROBE])
         code,out,err=self.run_main(post)
         self.assertEqual(code,0);self.assertEqual(err,'')
         self.assertEqual(json.loads(out),{'stage':'resolver_protocol_ready','secret_access':'not tested'})
-        self.assertEqual([c.args[0]['method'] for c in post.call_args_list],['initialize','notifications/initialized','tools/list'])
+        self.assertEqual([c.args[0]['method'] for c in post.call_args_list],['initialize','notifications/initialized','tools/list','tools/call'])
 
     def test_http_failure_reports_only_fixed_labels_and_status(self):
         marker='PRIVATE-TOKEN-BODY-HEADER-URL'
@@ -99,6 +104,26 @@ class ResolverTest(unittest.TestCase):
         code,out,err=self.run_main(post)
         self.assertEqual(code,1);self.assertEqual(out,'');self.assertEqual(post.call_count,12)
         self.assertEqual(json.loads(err)['category'],'required_tool_missing');self.assertNotIn('PRIVATE',err)
+
+    def test_schema_mismatch_never_calls_script(self):
+        for tool in ({'name':module.TOOL}, {'name':module.TOOL,'inputSchema':{'type':'object','required':['code','other'],'properties':{'code':{'type':'string'}}}}):
+            post=Mock(side_effect=[({'result':{}},'s'),({},None),({'result':{'tools':[tool]}},None)])
+            code,out,err=self.run_main(post)
+            self.assertEqual(code,1);self.assertEqual(post.call_count,3)
+
+    def test_probe_is_literal_only_and_not_an_aws_call(self):
+        import ast
+        tree=ast.parse(module.PROBE_CODE)
+        self.assertFalse(any(isinstance(n,(ast.Call,ast.Import,ast.ImportFrom,ast.Attribute)) for n in ast.walk(tree)))
+        self.assertEqual(ast.literal_eval(tree.body[0].value),{'SecretString':module.PROBE_MARKER})
+
+    def test_bad_probe_response_remains_sanitized_and_closed(self):
+        for envelope in ({'status':'working','task_id':'PRIVATE'}, {'status':'error','stderr':'PRIVATE'},
+                         {'return_value':{'SecretString':'PRIVATE'}}, {'stdout':'PRIVATE',**{'return_value':{'SecretString':module.PROBE_MARKER}}}):
+            post=Mock(side_effect=[({'result':{}},'s'),({},None),({'result':{'tools':[TOOL]}},None),({'result':envelope},None)])
+            code,out,err=self.run_main(post)
+            self.assertEqual(code,1);self.assertEqual(out,'');self.assertNotIn('PRIVATE',err)
+            self.assertEqual(json.loads(err)['stage'],'mcp_constant_script_probe')
 
 if __name__=='__main__':unittest.main()
 

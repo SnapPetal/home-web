@@ -9,6 +9,10 @@ import urllib.error
 
 # Labels are fixed here, never derived from responses, exception text or URLs.
 STAGE = 'resolver_module_load'
+TOOL = 'aws___run_script'
+PROBE_MARKER = 'asm-exec-public-protocol-probe'
+# Synthetic data only. No imports, environment access or AWS API call.
+PROBE_CODE = "result = {'SecretString': 'asm-exec-public-protocol-probe'}\nresult"
 
 
 class ProtocolError(RuntimeError):
@@ -50,7 +54,41 @@ def safe_diagnostic(error):
     return result
 
 
-def check(post):
+def validate_schema(tool):
+    schema = tool.get('inputSchema') or {}
+    required = schema.get('required')
+    properties = schema.get('properties') or {}
+    if (schema.get('type') != 'object' or not isinstance(required,list)
+            or set(required) != {'code'} or properties.get('code',{}).get('type') != 'string'):
+        raise ProtocolError('Unsupported advertised script input schema')
+
+
+def probe(post, session, extract):
+    global STAGE
+    STAGE = 'mcp_constant_script_probe'
+    response,_ = post({'jsonrpc':'2.0','id':99,'method':'tools/call',
+                      'params':{'name':TOOL,'arguments':{'code':PROBE_CODE}}},session)
+    if 'error' in response:
+        raise ProtocolError('Script probe rejected')
+    result = response.get('result')
+    if not isinstance(result,dict) or result.get('isError'):
+        raise ProtocolError('Script probe failed')
+    # These are the two envelope forms supported by the pinned official wrapper.
+    if 'content' in result:
+        if (not isinstance(result['content'],list) or len(result['content']) != 1
+                or result['content'][0].get('type') != 'text'):
+            raise ProtocolError('Unexpected script result envelope')
+        envelope = json.loads(result['content'][0]['text'])
+    else:
+        envelope = result
+    if (not isinstance(envelope,dict) or envelope.get('status') in ('error','working')
+            or envelope.get('task_id') or envelope.get('stdout') or envelope.get('stderr')
+            or envelope.get('return_value') != {'SecretString':PROBE_MARKER}
+            or extract(envelope) != PROBE_MARKER):
+        raise ProtocolError('Official resolver response contract not verified')
+
+
+def check(post, extract):
     global STAGE
     STAGE = 'mcp_initialize'
     response, session = post({'jsonrpc':'2.0','id':1,'method':'initialize','params':{
@@ -67,7 +105,12 @@ def check(post):
         if 'error' in response:
             raise ProtocolError('MCP tools discovery failed')
         result=response.get('result') or {}
-        if any(tool.get('name')=='aws___call_aws' for tool in result.get('tools',[])):
+        matches = [tool for tool in result.get('tools',[]) if tool.get('name') == TOOL]
+        if matches:
+            if len(matches) != 1:
+                raise ProtocolError('Ambiguous script tool')
+            validate_schema(matches[0])
+            probe(post,session,extract)
             return
         cursor=result.get('nextCursor')
         if not cursor:break
@@ -79,7 +122,7 @@ def main():
     STAGE = 'resolver_module_load'
     try:
         module=runpy.run_path(str(Path(__file__).with_name('asm-exec')),run_name='asm_preflight')
-        check(module['_mcp_post'])
+        check(module['_mcp_post'],module['_extract_secret_string'])
         print(json.dumps({'stage':'resolver_protocol_ready','secret_access':'not tested'}))
         return 0
     except Exception as error:
