@@ -476,6 +476,29 @@ new iam.Policy(githubOidcStack, "SearxngCredentialRotation", {
   })],
 });
 
+// Owner-approved read-only recovery checks. Deployment history cannot be
+// scoped to a Lightsail service ARN; restrict that read to the existing region.
+// Image reads are limited to this one existing repository. No new writes.
+new iam.Policy(githubOidcStack, "SearxngRecoveryRead", {
+  policyName: "SearxngRecoveryReadCdk",
+  roles: [githubOidcStack.deployRole],
+  statements: [
+    new iam.PolicyStatement({
+      sid: "ReadLightsailContainerDeploymentHistory",
+      actions: ["lightsail:GetContainerServiceDeployments"],
+      resources: ["*"],
+      conditions: { StringEquals: { "aws:RequestedRegion": "us-east-1" } },
+    }),
+    new iam.PolicyStatement({
+      sid: "ReadOnlySearxngImages",
+      actions: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
+      resources: [
+        "arn:aws:ecr:us-east-1:664759038511:repository/searxng",
+      ],
+    }),
+  ],
+});
+
 const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
   env,
   terminationProtection: true,
@@ -547,3 +570,4 @@ enteStack.exportValue(enteStack.photosDistribution.distributionId);
 enteStack.exportValue(enteStack.webCertificate.certificateArn);
 enteStack.exportValue(enteStack.webRewrite.functionArn);
 personalSiteStack.exportValue(personalSiteStack.webRewrite.functionArn);
+
