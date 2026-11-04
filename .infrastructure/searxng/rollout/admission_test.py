@@ -1,0 +1,57 @@
+import unittest
+from unittest.mock import Mock
+import admission as a
+
+def d(i):return 'sha256:'+format(i,'064x')
+def imgs(n):return {d(i):{'tag'+str(i)} for i in range(n)}
+def base():return {'searxng':{'image':a.rollout.REPOSITORY+':tag0'},'cloudflared':{'image':a.rollout.REPOSITORY+'@'+d(1)}}
+class AdmissionTests(unittest.TestCase):
+    def test_boundary(self):
+        a.admit(imgs(18),2,base(),['new'])
+        with self.assertRaises(ValueError):a.admit(imgs(19),2,base(),['new'])
+        a.admit(imgs(20),0,base(),[])
+        with self.assertRaises(ValueError):a.admit(imgs(21),0,base(),[])
+    def test_preserves_all_images(self):
+        before=imgs(10);snapshot={d:set(t) for d,t in before.items()};a.admit(before,2,base(),['new']);self.assertEqual(before,snapshot)
+    def test_missing_or_untagged_current(self):
+        for images in [{d(0):{'tag0'}},{d(0):{'tag0'},d(1):set()}]:
+            with self.assertRaises(ValueError):a.admit(images,2,base(),[])
+    def test_reused_tag_blocks(self):
+        with self.assertRaises(ValueError):a.admit(imgs(2),2,base(),['tag1'])
+    def test_reservation_bounds(self):
+        for reserve in [-1,3,True,2.0]:
+            with self.assertRaises(ValueError):a.admit(imgs(2),reserve,base(),[])
+    def test_pagination(self):
+        call=Mock(side_effect=[{'imageDetails':[{'imageStatus':'ACTIVE','imageDigest':d(0),'imageTags':['tag0']}],'nextToken':'n'}, {'imageDetails':[{'imageStatus':'ACTIVE','imageDigest':d(1),'imageTags':['tag1']}]}])
+        self.assertEqual(a.inventory(call),imgs(2));self.assertEqual(call.call_args.args[2]['nextToken'],'n')
+    def test_duplicate_digest_counts_once(self):
+        call=Mock(return_value={'imageDetails':[{'imageStatus':'ACTIVE','imageDigest':d(0)},{'imageStatus':'ACTIVE','imageDigest':d(0)}]});self.assertEqual(len(a.inventory(call)),1)
+    def test_pagination_and_schema_fail_closed(self):
+        for response in [{}, {'imageDetails':None},{'imageDetails':[{'imageDigest':'malformed'}]},{'imageDetails':[],'nextToken':'repeat'}]:
+            with self.assertRaises(ValueError):a.inventory(Mock(return_value=response))
+    def test_archive_and_unknown_status_fail_closed(self):
+        for status in ['ARCHIVED','ACTIVATING','UNKNOWN',None]:
+            with self.assertRaises(ValueError):a.inventory(Mock(return_value={'imageDetails':[{'imageDigest':d(0),'imageStatus':status}]}))
+    def test_all_statuses_requested(self):
+        call=Mock(return_value={'imageDetails':[]});a.inventory(call)
+        self.assertEqual(call.call_args.args[2]['filter'],{'imageStatus':'ANY'})
+    def test_falsey_malformed_cursor_rejected(self):
+        for token in [[],{},False,0]:
+            with self.assertRaises(ValueError):a.inventory(Mock(return_value={'imageDetails':[],'nextToken':token}))
+    def test_baseline_drift_stops_before_inventory(self):
+        import os
+        from unittest.mock import patch
+        env={'GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REPOSITORY':'SnapPetal/home-web','GITHUB_SHA':'a','EXPECTED_SOURCE_SHA':'a','ROLLOUT_CONFIRMATION':a.rollout.CONFIRM,'EXPECTED_DEPLOYMENT_VERSION':'74','RUNNER_TEMP':'/unused'}
+        with patch.dict(os.environ,env,clear=True),patch.object(a.rollout,'service_now',return_value={}),patch.object(a.rollout,'validate_service',return_value=base()),patch.object(a.rollout,'baseline_fingerprint',return_value='changed'),patch.object(a.Path,'read_text',return_value='original'),patch.object(a,'inventory') as inv:
+            with self.assertRaises(ValueError):a.main()
+            inv.assert_not_called()
+    def test_partial_push_fills_slots(self):
+        a.admit(imgs(19),1,base(),['new'])
+        with self.assertRaises(ValueError):a.admit(imgs(20),1,base(),['new'])
+    def test_no_delete_source_and_before_each_push(self):
+        from pathlib import Path
+        source=Path(__file__).with_name('build_images.sh').read_text()
+        self.assertLess(source.index('admission.py'),source.index('docker push'))
+        self.assertIn('admission.py" "$remaining" "${tag##*:}"',source)
+        self.assertNotIn('batch-delete-image',source)
+if __name__=='__main__':unittest.main()

@@ -193,17 +193,47 @@ export class SearxngStack extends Stack {
         "cloudflared Dockerfile must pin cloudflare/cloudflared by digest",
       );
     }
-    const deployScript = fs.readFileSync(
-      path.join(__dirname, "../searxng/deploy.sh"),
+    // Runtime rollout is separate from resource management. Validate the
+    // reviewed manual route without adding resources or resolving credentials.
+    const rolloutWorkflow = fs.readFileSync(
+      path.join(__dirname, "../../.github/workflows/searxng-limiter-rollout.yml"),
       "utf8",
     );
+    for (const needle of [
+      "workflow_dispatch:",
+      "group: homeweb-production-deploy",
+      "cancel-in-progress: false",
+      "rollout/launch.py",
+    ]) {
+      if (!rolloutWorkflow.includes(needle)) {
+        throw new Error(`SearXNG manual workflow must include ${needle}`);
+      }
+    }
+    const launcher = fs.readFileSync(path.join(__dirname, "../searxng/rollout/launch.py"), "utf8");
+    for (const needle of ["subprocess.DEVNULL", "{{resolve:secretsmanager:searxng/secret:SecretString::AWSCURRENT}}", "{{resolve:secretsmanager:searxng/cloudflare-tunnel:SecretString:token:AWSCURRENT}}", "scoped_rollout.py", "submit"]) {
+      if (!launcher.includes(needle)) throw new Error("SearXNG launcher must retain secure resolution and stderr suppression");
+    }
+    const rolloutScript = fs.readFileSync(
+      path.join(__dirname, "../searxng/rollout/scoped_rollout.py"),
+      "utf8",
+    );
+    for (const needle of [
+      "validate_evidence(evidence, expected)",
+      "bind_evidence(evidence, current)",
+      "validate_service(fresh, expected)",
+      "dep.get('publicEndpoint') is not None",
+      "validated_domains(service)",
+      "create-container-service-deployment",
+    ]) {
+      if (!rolloutScript.includes(needle)) {
+        throw new Error(`SearXNG scoped rollout must include ${needle}`);
+      }
+    }
     if (
-      !deployScript.includes("TunnelServingSecretName") ||
-      !deployScript.includes("TUNNEL_TOKEN")
+      rolloutScript.includes("get-secret-value") ||
+      rolloutScript.includes("update-container-service")
     ) {
-      throw new Error(
-        "deploy.sh must read the serving output and inject TUNNEL_TOKEN",
-      );
+      throw new Error("SearXNG scoped rollout must not read raw secrets or change service settings");
     }
     new CfnOutput(this, "ImagePullerRoleArn", {
       value: service.attrPrivateRegistryAccessEcrImagePullerRolePrincipalArn,
