@@ -149,11 +149,11 @@ class RolloutTest(unittest.TestCase):
         if outcome=='normalized':active['currentDeployment']['containers']['valkey'].update(command=[],ports={},environment={})
         if outcome=='failed':active['currentDeployment']['state']='FAILED'
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp,'searxng-baseline.sha256').write_text(r.baseline_fingerprint(self.service))
+            Path(tmp,'searxng-baseline.json').write_text(json.dumps({'version':73,'fingerprint':r.baseline_fingerprint(self.service),'source_sha':'a'*40,'run_id':'1','run_attempt':'1','created_at':self.service['currentDeployment']['createdAt']}))
             env={'GITHUB_REPOSITORY':'SnapPetal/home-web','GITHUB_EVENT_NAME':'workflow_dispatch',
                 'GITHUB_REF':'refs/heads/main','GITHUB_SHA':'a'*40,'EXPECTED_SOURCE_SHA':'a'*40,
                 'ROLLOUT_CONFIRMATION':r.CONFIRM,'EXPECTED_DEPLOYMENT_VERSION':'73',
-                'CAPACITY_EVIDENCE':json.dumps(self.e),'RUNNER_TEMP':tmp,
+                'GITHUB_RUN_ID':'1','GITHUB_RUN_ATTEMPT':'1','RUNNER_TEMP':tmp,
                 'SEARXNG_IMAGE':self.image,'VALKEY_IMAGE':self.valkey,
                 'SECRET':'test-only-secret','TUNNEL_TOKEN':'test-only-token'}
             calls=[]
@@ -166,8 +166,8 @@ class RolloutTest(unittest.TestCase):
                 return {'containerService':{'nextDeployment':{'version':74}}}
             output=io.StringIO()
             with patch.dict(os.environ,env,clear=True), patch.object(r.sys,'argv',['script','submit']), \
-                 patch.object(r,'validate_evidence',return_value=40), patch.object(r,'aws',side_effect=fake_aws), \
-                 patch.object(r,'service_now',side_effect=[self.service,self.service,active]), \
+                 patch.object(r,'validate_evidence',return_value=40), patch('capacity.check',return_value=(self.service,self.containers,self.e,40)), patch.object(r,'aws',side_effect=fake_aws), \
+                 patch.object(r,'service_now',side_effect=[self.service,active]), \
                  patch.object(r.time,'monotonic',side_effect=[0,1000] if outcome=='timeout' else [0,1]), \
                  contextlib.redirect_stdout(output):
                 if outcome in ('failed','timeout'):

@@ -38,13 +38,21 @@ class AdmissionTests(unittest.TestCase):
     def test_falsey_malformed_cursor_rejected(self):
         for token in [[],{},False,0]:
             with self.assertRaises(ValueError):a.inventory(Mock(return_value={'imageDetails':[],'nextToken':token}))
-    def test_baseline_drift_stops_before_inventory(self):
+    def test_capacity_failure_stops_before_inventory(self):
         import os
         from unittest.mock import patch
-        env={'GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REPOSITORY':'SnapPetal/home-web','GITHUB_SHA':'a','EXPECTED_SOURCE_SHA':'a','ROLLOUT_CONFIRMATION':a.rollout.CONFIRM,'EXPECTED_DEPLOYMENT_VERSION':'74','RUNNER_TEMP':'/unused'}
-        with patch.dict(os.environ,env,clear=True),patch.object(a.rollout,'service_now',return_value={}),patch.object(a.rollout,'validate_service',return_value=base()),patch.object(a.rollout,'baseline_fingerprint',return_value='changed'),patch.object(a.Path,'read_text',return_value='original'),patch.object(a,'inventory') as inv:
+        env={'GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REPOSITORY':'SnapPetal/home-web','GITHUB_SHA':'a','EXPECTED_SOURCE_SHA':'a','ROLLOUT_CONFIRMATION':a.rollout.CONFIRM}
+        with patch.dict(os.environ,env,clear=True),patch('capacity.load',return_value={}),patch('capacity.check',side_effect=ValueError('blocked')),patch.object(a,'inventory') as inv:
             with self.assertRaises(ValueError):a.main()
             inv.assert_not_called()
+    def test_inventory_delay_or_drift_blocks_admission(self):
+        import os
+        from unittest.mock import patch
+        env={'GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REPOSITORY':'SnapPetal/home-web','GITHUB_SHA':'a','EXPECTED_SOURCE_SHA':'a','ROLLOUT_CONFIRMATION':a.rollout.CONFIRM}
+        for drift in [True,False]:
+            with patch.dict(os.environ,env,clear=True),patch('capacity.load',return_value={'version':74}),patch('capacity.check',return_value=({},base(),{},40)),patch.object(a,'inventory',return_value=imgs(2)),patch.object(a.rollout,'service_now',return_value={}),patch('capacity.same',return_value={} if drift else base()),patch.object(a.rollout,'validate_evidence',side_effect=ValueError('expired') if not drift else None),patch.object(a,'admit') as admit:
+                with self.assertRaises(ValueError):a.main()
+                admit.assert_not_called()
     def test_partial_push_fills_slots(self):
         a.admit(imgs(19),1,base(),['new'])
         with self.assertRaises(ValueError):a.admit(imgs(20),1,base(),['new'])
