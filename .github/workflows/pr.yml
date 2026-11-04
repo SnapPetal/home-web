@@ -31,6 +31,8 @@ jobs:
           cache-dependency-path: .infrastructure/pnpm-lock.yaml
       - name: Test deployment safeguards
         run: python3 -m unittest discover -s .infrastructure/deployment -p '*_test.py' -v
+      - name: Test SearXNG credential rotation
+        run: python3 -m unittest discover -s .infrastructure/searxng/rotation -p '*_test.py' -v
       - name: Test SearXNG tunnel deployment
         run: |
           python3 .infrastructure/searxng/tunnel_secret_test.py
@@ -46,6 +48,9 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm cdk synth
+          python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json
+          python3 -m unittest discover -s searxng -p retention_test.py -v
+          node searxng/rollout/source_contract_test.cjs
           python3 deployment/check_coverage.py cdk.out/manifest.json
       - name: Test Mailcow MCP server
         working-directory: mailcow-mcp
@@ -63,4 +68,17 @@ jobs:
         uses: actions/checkout@v7
       - name: Build Mailcow MCP image
         run: docker build --platform linux/amd64 --pull -t mailcow-mcp:pr mailcow-mcp
+
+
+  searxng-private-limiter:
+    name: SearXNG private limiter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test limiter and deployment contracts
+        run: python3 -m unittest discover -s .infrastructure/searxng -p '*_test.py' -v
+      - name: Test scoped rollout safety
+        run: python3 -m unittest discover -s .infrastructure/searxng/rollout -p '*_test.py' -v
+      - name: Test guarded containers under Nano memory budget
+        run: bash .infrastructure/searxng/container_test.sh
 

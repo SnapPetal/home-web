@@ -429,13 +429,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: .infrastructure/homeassistant/create-tunnel.sh
-      # Image push and the Lightsail deployment run after the stack exists.
-      # See .infrastructure/searxng/deploy.sh. The container service is x86_64;
-      # the script builds --platform linux/amd64. A real tunnel token adds
-      # cloudflared. searxng/tunnel-serving must be yes before the public
-      # endpoint is omitted.
-      - name: Deploy SearXNG container
-        run: .infrastructure/searxng/deploy.sh
+      # SearXNG image/runtime rollout has its own reviewed manual-only workflow.
+      # This step reports routing only; it does not build, resolve secrets, or deploy.
+      - name: Report SearXNG manual deployment route
+        run: |
+          echo '::notice::SearXNG was NOT deployed by this run. Use the Deploy private SearXNG limiter workflow with the reviewed SHA, active deployment version, and fresh capacity evidence.'
+          printf '%s\n' '### SearXNG: not deployed by this run' 'SearXNG image/runtime rollout is manual-only. Use **Deploy private SearXNG limiter** with the reviewed source SHA, active deployment version, and fresh capacity evidence. Other service deployment steps are unchanged.' >> "$GITHUB_STEP_SUMMARY"
       # Museum image, Lightsail deployment, and the static photos web publish.
       # See .infrastructure/ente/deploy.sh. Refuses to roll museum while
       # ente/runtime still contains placeholders.
@@ -445,4 +444,5 @@ jobs:
       # does not SSH and does not read the app password or OAuth tokens.
       - name: Publish Mailcow MCP image
         run: .infrastructure/mailcow/mcp-deploy.sh
+
 
