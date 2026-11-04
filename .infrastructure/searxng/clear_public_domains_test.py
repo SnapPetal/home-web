@@ -88,8 +88,10 @@ class BodyTest(unittest.TestCase):
 class CliTest(unittest.TestCase):
     def test_deploy_status_invocation_exits_zero(self) -> None:
         deploy = DEPLOY.read_text(encoding="utf-8")
-        self.assertIn('clear_public_domains.py" status', deploy)
-        self.assertIn('clear_public_domains.py" body', deploy)
+        self.assertNotIn('clear_public_domains.py', deploy)
+        self.assertNotIn('aws ', deploy)
+        stopped = subprocess.run(['bash', str(DEPLOY)], capture_output=True)
+        self.assertNotEqual(stopped.returncode, 0)
         with tempfile.NamedTemporaryFile("w", encoding="utf-8") as handle:
             json.dump(
                 {"publicDomainNames": {}, "publicEndpoint": {"containerPort": 8080}},
@@ -134,3 +136,4 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

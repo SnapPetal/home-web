@@ -463,7 +463,7 @@ const githubOidcStack = new GithubOidcStack(app, "github-oidc-stack", {
 // Owner-approved persistent rotation permission, restricted to these existing
 // secret ARNs. No wildcard secret suffix, new credential or database permission.
 new iam.Policy(githubOidcStack, "SearxngCredentialRotation", {
-  policyName: "SearxngCredentialRotation",
+  policyName: "SearxngCredentialRotationCdk",
   roles: [githubOidcStack.deployRole],
   statements: [new iam.PolicyStatement({
     sid: "RotateOnlyExistingSearxngCredentials",
@@ -472,6 +472,42 @@ new iam.Policy(githubOidcStack, "SearxngCredentialRotation", {
       "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/secret-nNV0jz",
       "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/cloudflare-tunnel-Xc1rZb",
     ],
+    conditions: { StringEquals: { "aws:RequestedRegion": "us-east-1" } },
+  })],
+});
+
+// Owner-approved read-only recovery checks. Deployment history cannot be
+// scoped to a Lightsail service ARN; restrict that read to the existing region.
+// Image reads are limited to this one existing repository. No new writes.
+new iam.Policy(githubOidcStack, "SearxngRecoveryRead", {
+  policyName: "SearxngRecoveryReadCdk",
+  roles: [githubOidcStack.deployRole],
+  statements: [
+    new iam.PolicyStatement({
+      sid: "ReadLightsailContainerDeploymentHistory",
+      actions: ["lightsail:GetContainerServiceDeployments"],
+      resources: ["*"],
+      conditions: { StringEquals: { "aws:RequestedRegion": "us-east-1" } },
+    }),
+    new iam.PolicyStatement({
+      sid: "ReadOnlySearxngImages",
+      actions: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
+      resources: [
+        "arn:aws:ecr:us-east-1:664759038511:repository/searxng",
+      ],
+    }),
+  ],
+});
+
+// Owner-approved regional metric reads for automatic SearXNG capacity checks.
+// This read action has no resource-level scope. No secret or mutation grants.
+new iam.Policy(githubOidcStack, "SearxngCapacityRead", {
+  policyName: "SearxngCapacityReadCdk",
+  roles: [githubOidcStack.deployRole],
+  statements: [new iam.PolicyStatement({
+    sid: "ReadLightsailContainerMetrics",
+    actions: ["lightsail:GetContainerServiceMetricData"],
+    resources: ["*"],
     conditions: { StringEquals: { "aws:RequestedRegion": "us-east-1" } },
   })],
 });
@@ -547,3 +583,4 @@ enteStack.exportValue(enteStack.photosDistribution.distributionId);
 enteStack.exportValue(enteStack.webCertificate.certificateArn);
 enteStack.exportValue(enteStack.webRewrite.functionArn);
 personalSiteStack.exportValue(personalSiteStack.webRewrite.functionArn);
+
