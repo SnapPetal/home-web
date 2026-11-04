@@ -48,6 +48,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm cdk synth
+          python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json
+          python3 -m unittest discover -s searxng -p retention_test.py -v
           python3 deployment/check_coverage.py cdk.out/manifest.json
       - name: Test Mailcow MCP server
         working-directory: mailcow-mcp
