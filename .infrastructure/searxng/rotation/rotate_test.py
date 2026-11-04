@@ -5,11 +5,66 @@ import io
 import json
 import os
 import pathlib
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location('rotate', pathlib.Path(__file__).with_name('rotate.py'))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+
+class AwsInputTests(unittest.TestCase):
+    def test_input_can_be_read_twice_and_is_sealed_and_closed(self):
+        descriptor = []
+        payload = {'SecretString': 'DUMMY-TEST-ONLY'}
+        def invoke(argv, **kwargs):
+            path = argv[argv.index('--cli-input-json') + 1].removeprefix('file://')
+            fd = kwargs['pass_fds'][0]
+            descriptor.append(fd)
+            self.assertEqual(kwargs['stdin'], subprocess.DEVNULL)
+            self.assertNotIn('DUMMY-TEST-ONLY', repr(argv))
+            for _ in range(2):
+                with open(path, 'rb') as stream:
+                    self.assertEqual(json.load(stream), payload)
+            with self.assertRaises(PermissionError):
+                os.write(fd, b'changed')
+            return subprocess.CompletedProcess(argv, 0, b'{"ok":true}', b'')
+        with patch.object(m.subprocess, 'run', side_effect=invoke):
+            self.assertEqual(m.aws('secretsmanager', 'put-secret-value', payload), {'ok': True})
+        with self.assertRaises(OSError):
+            os.fstat(descriptor[0])
+
+    def test_child_process_can_reopen_inherited_input(self):
+        real_run = subprocess.run
+        def invoke(argv, **kwargs):
+            path = argv[argv.index('--cli-input-json') + 1].removeprefix('file://')
+            code = "import json,sys; a=json.load(open(sys.argv[1])); b=json.load(open(sys.argv[1])); assert a==b; print(json.dumps({'ok':True}))"
+            return real_run([sys.executable, '-c', code, path], **kwargs)
+        with patch.object(m.subprocess, 'run', side_effect=invoke):
+            self.assertEqual(m.aws('sts', 'get-caller-identity', {}), {'ok': True})
+
+    def test_timeout_closes_descriptor(self):
+        descriptors = []
+        def invoke(argv, **kwargs):
+            descriptors.extend(kwargs['pass_fds'])
+            raise subprocess.TimeoutExpired(argv, 120)
+        with patch.object(m.subprocess, 'run', side_effect=invoke):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                m.aws('sts', 'get-caller-identity', {})
+        with self.assertRaises(OSError):
+            os.fstat(descriptors[0])
+
+    def test_failure_closes_fd_and_never_exposes_stderr(self):
+        descriptors = []
+        def invoke(argv, **kwargs):
+            descriptors.extend(kwargs['pass_fds'])
+            return subprocess.CompletedProcess(argv, 255, b'', b'DUMMY-SECRET-ERROR')
+        with patch.object(m.subprocess, 'run', side_effect=invoke):
+            with self.assertRaisesRegex(RuntimeError, 'AWS operation failed') as result:
+                m.aws('sts', 'get-caller-identity', {})
+        self.assertNotIn('DUMMY-SECRET-ERROR', str(result.exception))
+        with self.assertRaises(OSError):
+            os.fstat(descriptors[0])
 
 class RotationTests(unittest.TestCase):
     def setUp(self):
@@ -275,4 +330,3 @@ class RotationTests(unittest.TestCase):
         self.assertEqual(p[0]['Condition'],{'StringEquals':{'aws:RequestedRegion':'us-east-1'}})
 
 if __name__=='__main__':unittest.main()
-

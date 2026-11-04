@@ -6,6 +6,7 @@ The old image/config baseline is retained; exposed credentials are never rollbac
 """
 import base64
 import copy
+import fcntl
 import datetime
 import json
 import os
@@ -34,13 +35,23 @@ def receipt(stage, **fields):
 
 
 def aws(service, operation, params):
-    # stdin keeps secret payloads out of argv and shell history. Suppress all
-    # command stderr, which may include payload fragments in an error response.
-    p = subprocess.run(['aws', service, operation, '--region', REGION,
-                        '--cli-input-json', 'file:///dev/stdin', '--output', 'json'],
-                       input=json.dumps(params).encode(), stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, check=False, timeout=120,
-                       env={**os.environ, 'AWS_MAX_ATTEMPTS':'1','AWS_PAGER':''})
+    # AWS CLI can load cli-input-json more than once. A pipe is exhausted
+    # after its first read; a private, sealed memory file can be reopened safely.
+    # Only a descriptor path reaches argv. No payload is written to disk/logs.
+    fd = os.memfd_create('searxng-aws-input', os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    try:
+        with os.fdopen(os.dup(fd), 'wb') as stream:
+            stream.write(json.dumps(params).encode())
+        # Linux UAPI constants; some Python builds omit their fcntl names.
+        fcntl.fcntl(fd, getattr(fcntl, 'F_ADD_SEALS', 1033), 0x000F)
+        p = subprocess.run(
+            ['aws', service, operation, '--region', REGION,
+             '--cli-input-json', f'file:///proc/self/fd/{fd}', '--output', 'json'],
+            pass_fds=(fd,), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, check=False, timeout=120,
+            env={**os.environ, 'AWS_MAX_ATTEMPTS': '1', 'AWS_PAGER': ''})
+    finally:
+        os.close(fd)
     if p.returncode:
         raise RuntimeError('AWS operation failed; inspect non-secret metadata before retry')
     return json.loads(p.stdout)
