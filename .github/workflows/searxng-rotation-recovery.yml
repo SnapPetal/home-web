@@ -1,0 +1,68 @@
+name: Recover existing SearXNG rotation
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [preflight, execute]
+        default: preflight
+        required: true
+      expected_source_sha:
+        description: Exact reviewed main commit SHA
+        type: string
+        required: true
+      confirmation:
+        description: For execute enter resume-existing-searxng-rotation-73
+        type: string
+        default: ''
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: homeweb-production-deploy
+  cancel-in-progress: false
+jobs:
+  recovery:
+    if: github.repository == 'SnapPetal/home-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
+      MODE: ${{ inputs.mode }}
+      RECOVERY_APPROVED: ${{ inputs.confirmation }}
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_MAX_ATTEMPTS: '1'
+      AWS_PAGER: ''
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate exact reviewed source and offline tests
+        run: |
+          test "$GITHUB_SHA" = "$EXPECTED_SOURCE_SHA"
+          if test "$MODE" = execute; then test "$RECOVERY_APPROVED" = resume-existing-searxng-rotation-73; fi
+          python3 -m unittest discover -s .infrastructure/searxng/recovery -p '*_test.py' -v
+          python3 .infrastructure/searxng/recovery/image_contract.py .infrastructure/searxng/cloudflared/Dockerfile
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          role-session-name: searxng-existing-rotation-recovery
+          aws-region: us-east-1
+      - name: Check exact service, failed deployment and secret version metadata only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 .infrastructure/searxng/recovery/launch.py
+      - name: Check resolver protocol without requesting secret values
+        run: python3 .infrastructure/searxng/recovery/resolver_preflight.py
+      - name: Restore only reviewed pinned connector source and derive verification evidence
+        if: inputs.mode == 'execute'
+        env:
+          RESTORE_APPROVED: restore-pinned-cloudflared-2026.10.3
+        run: bash .infrastructure/searxng/recovery/restore_image.sh
+      - name: Resolve existing replacements and attempt one guarded recovery
+        if: inputs.mode == 'execute'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 .infrastructure/searxng/recovery/launch.py --execute
