@@ -58,15 +58,13 @@ def admit(images, reserve, baseline, tags):
 def main():
     if os.environ.get('GITHUB_REF')!='refs/heads/main' or os.environ.get('GITHUB_EVENT_NAME')!='workflow_dispatch' or os.environ.get('GITHUB_REPOSITORY')!='SnapPetal/home-web' or os.environ.get('GITHUB_SHA')!=os.environ.get('EXPECTED_SOURCE_SHA') or os.environ.get('ROLLOUT_CONFIRMATION')!=rollout.CONFIRM:
         raise ValueError('Reviewed main workflow required')
-    expected = int(os.environ['EXPECTED_DEPLOYMENT_VERSION'])
-    current = rollout.service_now()
-    baseline = rollout.validate_service(current,expected)
-    if rollout.baseline_fingerprint(current) != Path(os.environ['RUNNER_TEMP'],'searxng-baseline.sha256').read_text():
-        raise ValueError('Baseline changed before registry write')
-    evidence = json.loads(os.environ['CAPACITY_EVIDENCE'])
-    rollout.validate_evidence(evidence,expected)
-    rollout.bind_evidence(evidence,current)
+    import capacity
+    snapshot=capacity.load()
+    current,baseline,evidence,peak=capacity.check(snapshot)
     images = inventory(rollout.aws)
+    if capacity.same(rollout.service_now(),snapshot)!=baseline:
+        raise ValueError('Baseline changed during registry inventory')
+    rollout.validate_evidence(evidence,snapshot['version'])
     reserve = int(sys.argv[1])
     admit(images,reserve,baseline,sys.argv[2:])
     print(json.dumps({'stage':'registry_admission','digest_count':len(images),'reserved_max_new':reserve,'cap':CAP,'deletions':0}))

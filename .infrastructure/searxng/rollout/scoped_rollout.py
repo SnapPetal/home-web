@@ -196,24 +196,19 @@ def main():
         os.environ.get('ROLLOUT_CONFIRMATION') != CONFIRM or
         os.environ.get('GITHUB_SHA') != os.environ.get('EXPECTED_SOURCE_SHA')):
         raise RuntimeError('Only the reviewed manual main rollout is permitted')
-    expected = int(os.environ['EXPECTED_DEPLOYMENT_VERSION'])
-    evidence = json.loads(os.environ['CAPACITY_EVIDENCE'])
-    peak = validate_evidence(evidence, expected)
-    identity = aws('sts', 'get-caller-identity', {})
-    if identity.get('Account') != ACCOUNT or ':assumed-role/GitHubActionsHomeWebProdDeploy/' not in identity.get('Arn', ''):
-        raise RuntimeError('Unexpected deployment principal')
-    current = service_now()
-    baseline = validate_service(current, expected)
-    bind_evidence(evidence, current)
+    import capacity
     if sys.argv[1:] == ['preflight']:
-        Path(os.environ['RUNNER_TEMP'], 'searxng-baseline.sha256').write_text(baseline_fingerprint(current))
-        print(json.dumps({'stage':'preflight_passed', 'version':expected, 'memory_peak_percent':peak}))
-        return
-    if sys.argv[1:] not in (['submit'], ['resolve-preflight']):
+        snapshot=capacity.capture(service_now())
+    elif sys.argv[1:] in (['submit'], ['resolve-preflight']):
+        snapshot=capacity.load()
+    else:
         raise RuntimeError('Unknown operation')
-    fingerprint = Path(os.environ['RUNNER_TEMP'], 'searxng-baseline.sha256').read_text()
-    if baseline_fingerprint(current) != fingerprint:
-        raise RuntimeError('Baseline changed while building images')
+    expected=snapshot['version']
+    fingerprint=snapshot['fingerprint']
+    current,baseline,evidence,peak=capacity.check(snapshot)
+    if sys.argv[1:] == ['preflight']:
+        print(json.dumps({'stage':'preflight_passed','version':expected,'memory_peak_percent':peak}))
+        return
     if sys.argv[1:] == ['resolve-preflight']:
         return
     desired = plan(baseline, os.environ['SEARXNG_IMAGE'], os.environ['VALKEY_IMAGE'],
@@ -221,6 +216,7 @@ def main():
     fresh = service_now()
     if validate_service(fresh, expected) != baseline or baseline_fingerprint(fresh) != fingerprint:
         raise RuntimeError('Baseline changed immediately before submission')
+    bind_evidence(evidence, current)
     validate_evidence(evidence, expected)
     # One submission, never a retry. Even on timeout, discover state instead.
     version = None

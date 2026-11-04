@@ -42,32 +42,35 @@ writers are not retroactively constrained. A failed/partial push remains counted
 on the next inventory. Future cleanup needs separately reviewed exact candidates,
 recovery evidence and authorization; this patch grants none.
 
-## Capacity evidence
+## Automatic capacity evidence
 
-Use an already-authorized read-only metric source. This is a trusted operator
-attestation of the actual response, not cryptographic authentication of arbitrary
-JSON. Do not route around a denied principal or invent measurements. No IAM
-expansion or capacity bypass is implemented. Supply account, region, service,
-post-rotation ACTIVE deployment version, collector principal, and UTC times:
+The operator supplies only the exact reviewed main SHA and explicit deployment
+confirmation. The workflow captures the current ACTIVE version, original
+configuration fingerprint and creation time once in an exclusive runner-local
+file bound to the source SHA, run ID and attempt. It never updates that baseline
+when a later phase observes a changed deployment. No credential values are saved.
 
-    {
-      "account": "664759038511", "region": "us-east-1", "service": "searxng",
-      "deployment_version": "ACTUAL_ACTIVE_INTEGER",
-      "source_principal": "arn:aws:iam::664759038511:user/ALREADY_AUTHORIZED_READER",
-      "metric": "MemoryUtilization", "statistic": "Maximum", "period": 300,
-      "window_start": "ACTUAL_UTC_START", "window_end": "ACTUAL_UTC_END",
-      "collected_at": "ACTUAL_UTC_COLLECTION", "peak_percent": 0,
-      "points": [{"timestamp": "ACTUAL_UTC_SAMPLE", "maximum": 0}]
-    }
+The existing deploy role must first have the separately approved read permission
+`lightsail:GetContainerServiceMetricData` in `us-east-1`. The exact approved policy is included in CDK source;
+its live application requires the separate isolated IAM change set. No alternate role, CloudWatch route or manual evidence bypass exists.
+A denied metric read stops the workflow with a fixed sanitized phase label.
 
-Values above are placeholders, not deployment evidence. At least six unique
-five-minute Maximum samples must span 25 minutes inside a 30–65 minute window.
-The whole window must begin after the actual current deployment creation time.
-No gap may exceed ten minutes. All samples must be finite, nonnegative and
-below 70%; declared peak must match. The evidence expires 15 minutes after its
-window end/collection and is rechecked immediately before submission. If builds
-outlast that window, collect new evidence and rerun after inspecting current
-state. There is no skip switch. Read-only preflight does not write AWS resources.
+Using STS-verified deploy-role identity, read actual `MemoryUtilization` values
+with `Maximum` and period300. Select the last complete UTC-aligned30-minute
+window, excluding the incomplete boundary bucket. Require all six distinct
+five-minute buckets, unitPercent, finite nonnegative maxima strictly below70%,
+and a complete window after the captured deployment creation time. The original
+30–65-minute validator,15-minute freshness limit and no-gap checks remain in use.
+No supplied JSON, fabricated measurements, automatic waiting or unhealthy-sample
+retry is accepted. Insufficient, malformed, stale or high memory stops the run.
+
+Collect before image builds, after builds through admission, immediately before
+each registry push, and again before credential resolution and submission. Every
+collection rechecks the original service/version/configuration both before and
+after the read; source or service drift cannot silently rebase the run. Slow
+responses are checked for expiry again. Existing40-minute workflow,120-second
+CLI-call timeout and one AWS attempt remain. Final postdeployment application,
+Access, tunnel and memory checks still remain necessary.
 
 ## Exact mutation scope
 

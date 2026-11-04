@@ -499,6 +499,19 @@ new iam.Policy(githubOidcStack, "SearxngRecoveryRead", {
   ],
 });
 
+// Owner-approved regional metric reads for automatic SearXNG capacity checks.
+// This read action has no resource-level scope. No secret or mutation grants.
+new iam.Policy(githubOidcStack, "SearxngCapacityRead", {
+  policyName: "SearxngCapacityReadCdk",
+  roles: [githubOidcStack.deployRole],
+  statements: [new iam.PolicyStatement({
+    sid: "ReadLightsailContainerMetrics",
+    actions: ["lightsail:GetContainerServiceMetricData"],
+    resources: ["*"],
+    conditions: { StringEquals: { "aws:RequestedRegion": "us-east-1" } },
+  })],
+});
+
 const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
   env,
   terminationProtection: true,

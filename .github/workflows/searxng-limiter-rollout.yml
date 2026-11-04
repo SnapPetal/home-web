@@ -6,14 +6,6 @@ on:
         description: 'Exact reviewed main commit (40 hex characters)'
         required: true
         type: string
-      expected_deployment_version:
-        description: 'Verified ACTIVE post-rotation deployment version'
-        required: true
-        type: string
-      capacity_evidence:
-        description: 'Fresh service/version-bound JSON from an already-authorized metric reader; see SCOPED_ROLLOUT.md'
-        required: true
-        type: string
       confirmation:
         description: 'Enter deploy-private-searxng-limiter'
         required: true
@@ -32,8 +24,6 @@ jobs:
     timeout-minutes: 40
     env:
       EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
-      EXPECTED_DEPLOYMENT_VERSION: ${{ inputs.expected_deployment_version }}
-      CAPACITY_EVIDENCE: ${{ inputs.capacity_evidence }}
       ROLLOUT_CONFIRMATION: ${{ inputs.confirmation }}
       AWS_REGION: us-east-1
       AWS_DEFAULT_REGION: us-east-1
@@ -54,7 +44,7 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           role-session-name: searxng-private-limiter-rollout
           aws-region: us-east-1
-      - name: Validate private baseline and supplied capacity evidence
+      - name: Capture private baseline and collect actual memory evidence
         run: python3 .infrastructure/searxng/rollout/scoped_rollout.py preflight
       - name: Verify secure resolver protocol without requesting secrets
         run: python3 .infrastructure/searxng/rollout/resolver_preflight.py
