@@ -114,7 +114,10 @@ export class SearxngStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
       lifecycleRules: [
         {
-          description: "Keep the last 10 SearXNG images",
+          // Preserve tagged runtime and rollback images across unrelated builds.
+          // Build tags must never be reused or removed from referenced digests.
+          description: "Keep tagged runtime images; retain 10 untagged images",
+          tagStatus: ecr.TagStatus.UNTAGGED,
           maxImageCount: 10,
         },
       ],
