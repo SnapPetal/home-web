@@ -15,6 +15,10 @@ def main():
     recover.evidence(os.environ['CAUSE_RESOLUTION_EVIDENCE'], os.environ['REVIEWED_EVIDENCE_SHA256'])
     if os.environ.get('RECOVERY_APPROVED') != 'resume-existing-searxng-rotation-73':
         raise ValueError('Recovery authorization required')
+    # The pinned upstream wrapper now resolves environment references too.
+    # This workflow authorizes only the two explicit references below.
+    if any('{{resolve:' in value for value in os.environ.values()):
+        raise ValueError('Unexpected inherited dynamic reference')
     here = Path(__file__).resolve().parent
     command = [sys.executable, str(here / 'asm-exec'), '--', 'env',
                'RECOVERY_APP_SECRET={{resolve:secretsmanager:searxng/secret:SecretString::AWSCURRENT}}',
