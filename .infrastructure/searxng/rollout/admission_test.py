@@ -6,11 +6,10 @@ def d(i):return 'sha256:'+format(i,'064x')
 def imgs(n):return {d(i):{'tag'+str(i)} for i in range(n)}
 def base():return {'searxng':{'image':a.rollout.REPOSITORY+':tag0'},'cloudflared':{'image':a.rollout.REPOSITORY+'@'+d(1)}}
 class AdmissionTests(unittest.TestCase):
-    def test_boundary(self):
-        a.admit(imgs(18),2,base(),['new'])
-        with self.assertRaises(ValueError):a.admit(imgs(19),2,base(),['new'])
-        a.admit(imgs(20),0,base(),[])
-        with self.assertRaises(ValueError):a.admit(imgs(21),0,base(),[])
+    def test_no_image_count_limit(self):
+        for count in [18,19,20,21,1000]:
+            a.admit(imgs(count),2,base(),['new'])
+            a.admit(imgs(count),0,base(),[])
     def test_preserves_all_images(self):
         before=imgs(10);snapshot={d:set(t) for d,t in before.items()};a.admit(before,2,base(),['new']);self.assertEqual(before,snapshot)
     def test_missing_or_untagged_current(self):
@@ -53,9 +52,12 @@ class AdmissionTests(unittest.TestCase):
             with patch.dict(os.environ,env,clear=True),patch('capacity.load',return_value={'version':74}),patch('capacity.check',return_value=({},base(),{},40)),patch.object(a,'inventory',return_value=imgs(2)),patch.object(a.rollout,'service_now',return_value={}),patch('capacity.same',return_value={} if drift else base()),patch.object(a.rollout,'validate_evidence',side_effect=ValueError('expired') if not drift else None),patch.object(a,'admit') as admit:
                 with self.assertRaises(ValueError):a.main()
                 admit.assert_not_called()
-    def test_partial_push_fills_slots(self):
-        a.admit(imgs(19),1,base(),['new'])
-        with self.assertRaises(ValueError):a.admit(imgs(20),1,base(),['new'])
+    def test_partial_push_over_twenty_keeps_safety_checks(self):
+        a.admit(imgs(20),1,base(),['new'])
+        a.admit(imgs(21),1,base(),['new'])
+        with self.assertRaises(ValueError):a.admit(imgs(21),1,base(),['tag20'])
+        without_current=imgs(21);del without_current[d(1)]
+        with self.assertRaises(ValueError):a.admit(without_current,1,base(),['new'])
     def test_no_delete_source_and_before_each_push(self):
         from pathlib import Path
         source=Path(__file__).with_name('build_images.sh').read_text()

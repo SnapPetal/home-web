@@ -1,4 +1,4 @@
-"""No-delete workflow admission: at most twenty published image digests.
+"""No-delete registry safety checks without an image-count admission limit.
 
 This is not an AWS quota or cleanup executor. Uncontrolled writers can race it.
 No image is removed, so existing rollback images are retained unchanged.
@@ -10,7 +10,6 @@ import re
 import sys
 import scoped_rollout as rollout
 
-CAP = 20
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 
 
@@ -40,7 +39,6 @@ def inventory(call):
 
 def admit(images, reserve, baseline, tags):
     if type(reserve) is not int or not 0 <= reserve <= 2: raise ValueError('Invalid reservation')
-    if len(images)+reserve > CAP: raise ValueError('Registry capacity unavailable; no deletion authorized')
     # Verify all current runtime images still exist, including restored connector.
     for container in baseline.values():
         image = container['image']
@@ -67,7 +65,7 @@ def main():
     rollout.validate_evidence(evidence,snapshot['version'])
     reserve = int(sys.argv[1])
     admit(images,reserve,baseline,sys.argv[2:])
-    print(json.dumps({'stage':'registry_admission','digest_count':len(images),'reserved_max_new':reserve,'cap':CAP,'deletions':0}))
+    print(json.dumps({'stage':'registry_admission','digest_count':len(images),'reserved_max_new':reserve,'image_count_limit':None,'deletions':0}))
 
 
 if __name__=='__main__':
