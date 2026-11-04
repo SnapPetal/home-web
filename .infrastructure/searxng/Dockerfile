@@ -10,16 +10,21 @@ FROM searxng/searxng:latest@sha256:c642712fcedcdaa78fac44f71eada86aff510745826ba
 # The upstream image declares VOLUME on /etc/searxng. A child image's COPY
 # into that path is discarded when the container starts, so settings live
 # outside it. SEARXNG_SETTINGS_PATH points SearXNG at this file.
-COPY settings.yml /opt/searxng/settings.yml
+COPY settings.yml limiter.toml /opt/searxng/
+COPY limiter_guard.py wsgi.py /usr/local/searxng/
+# Preserve upstream setup, privileges and Granian options; fail build if its
+# entrypoint changes instead of silently losing the guard on an image update.
+RUN /usr/local/searxng/.venv/bin/python -c 'from pathlib import Path; p=Path("/usr/local/searxng/entrypoint.sh"); s=p.read_text(); assert s.count("granian searx.webapp:app") == 1; p.write_text(s.replace("granian searx.webapp:app", "granian wsgi:app"))'
 # Source mode 0755 is preserved, including on builders without BuildKit --chmod.
 COPY entrypoint.sh /opt/searxng/entrypoint.sh
 
-# Limiter and Valkey stay off. Cloudflare Access already restricts the site.
+# Limiter uses the loopback-only Valkey sidecar.
 # SEARXNG_SECRET is not baked in; the deploy script injects it.
 ENTRYPOINT ["/opt/searxng/entrypoint.sh"]
 ENV SEARXNG_SETTINGS_PATH=/opt/searxng/settings.yml \
     SEARXNG_BASE_URL=https://search.thonbecker.biz/ \
-    SEARXNG_LIMITER=false \
+    SEARXNG_LIMITER=true \
     SEARXNG_IMAGE_PROXY=true
 
 EXPOSE 8080
+

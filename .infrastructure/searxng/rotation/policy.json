@@ -1,0 +1,13 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "RotateOnlyExistingSearxngCredentials",
+    "Effect": "Allow",
+    "Action": ["secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret"],
+    "Resource": [
+      "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/secret-nNV0jz",
+      "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/cloudflare-tunnel-Xc1rZb"
+    ],
+    "Condition": {"StringEquals": {"aws:RequestedRegion": "us-east-1"}}
+  }]
+}
