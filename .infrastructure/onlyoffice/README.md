@@ -17,3 +17,57 @@ nginx terminates a Cloudflare Origin CA certificate and proxies to `127.0.0.1:80
 7. `https://office.thonbecker.biz/hosting/discovery` should return the WOPI discovery XML.
 
 OpenCloud on the existing `opencloud` host does not pick this up from user data. User data does not re-run, and this stack does not replace that instance. See `.infrastructure/opencloud/README.md`.
+
+## Safe single-server image releases
+
+`onlyoffice-image-apply` pre-pulls and validates the candidate before changing the
+running container. Runtime and image apply share one lock. A release requires a
+healthy current container and real WOPI discovery XML, not just an HTTP 200.
+Stopped/unhealthy hosts are left unchanged for investigation.
+
+Before switching, the updater saves the current compose file, environment and
+exact image ID under root-only `/var/lib/onlyoffice-release/`. The previous image
+is retained locally as `onlyoffice-rollback:previous`. No registry access is
+needed to roll it back. The candidate gets up to five minutes to pass discovery;
+a failure restores the saved settings and verifies the previous image for up to
+five minutes. The command reports failure even if rollback succeeds.
+
+A failed image is blocked until the image pin changes. Changing JSON whitespace
+or unrelated keys does not retry it. Failed downloads do not disturb the live
+container and may be retried. A durable transaction journal recovers interrupted
+releases before applying another pin. If rollback itself fails, automatic image
+and runtime changes stop for investigation rather than repeatedly recreating the
+container. Do not remove the journal or failed-pin marker to hide that failure.
+
+The ordinary Deploy workflow never deletes OnlyOffice's instance, secrets, IAM
+reader, or failed stack. A stack in `ROLLBACK_COMPLETE` now stops deployment.
+Keep the retained runtime secret, shared JWT, reader credentials, static IP and
+instance; any exceptional CloudFormation repair is a separately reviewed task.
+
+### Install on the existing host
+
+User data only runs on first boot. A repository/CDK update alone does not install
+this updater on an existing server. Render the credential-free installer:
+
+```sh
+python3 .infrastructure/onlyoffice/render_install.py > /tmp/onlyoffice-install.sh
+```
+
+Run that rendered script as root on the existing `onlyoffice` host through its
+existing authorized SSM Run Command or Lightsail console access. Do not replace
+the instance or create new credentials. The script pauses the two apply timers,
+waits for running apply jobs to finish without killing them, atomically installs
+the scripts, gives the image service a 40-minute total timeout for download and
+recovery, runs it once, checks discovery, and restores previously active timers.
+A matching healthy image is not restarted. The installer emits script checksums,
+not secret values. Existing credentials and runtime configuration stay on-host.
+
+This release rollback does not back up or rewind document data or database
+migrations. Do not use it to assume compatibility across an upstream breaking
+storage migration. It does not modify snapshots, databases, DNS or firewall rules.
+
+Run the deterministic failure-path tests with:
+
+```sh
+python3 -m unittest discover -s .infrastructure/onlyoffice -p '*_test.py' -v
+```

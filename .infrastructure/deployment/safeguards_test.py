@@ -31,10 +31,18 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             wait_stack.wait_stack('test-stack', read=lambda _: next(states), sleep=lambda _: None)
 
-    def test_onlyoffice_existing_recovery_exception_is_narrow(self):
-        wait_stack.wait_stack('onlyoffice-stack', read=lambda _: 'ROLLBACK_COMPLETE')
-        with self.assertRaises(RuntimeError):
-            wait_stack.wait_stack('onlyoffice-stack', read=lambda _: 'UPDATE_ROLLBACK_FAILED')
+    def test_onlyoffice_failed_create_requires_manual_investigation(self):
+        for state in ['ROLLBACK_COMPLETE', 'UPDATE_ROLLBACK_FAILED']:
+            with self.subTest(state=state), self.assertRaisesRegex(
+                    RuntimeError, f'onlyoffice-stack is {state}; investigate stack events'):
+                wait_stack.wait_stack('onlyoffice-stack', read=lambda _: state)
+
+    def test_onlyoffice_rollback_wait_still_fails_closed(self):
+        states = iter(['ROLLBACK_IN_PROGRESS', 'ROLLBACK_COMPLETE'])
+        sleeps = []
+        with self.assertRaisesRegex(RuntimeError, 'onlyoffice-stack is ROLLBACK_COMPLETE'):
+            wait_stack.wait_stack('onlyoffice-stack', read=lambda _: next(states), sleep=sleeps.append)
+        self.assertEqual(sleeps, [15])
 
     def test_timeout(self):
         ticks = iter([0, 31])
@@ -61,6 +69,38 @@ class PreflightTests(unittest.TestCase):
     def test_cli_timeout_propagates(self, _):
         with self.assertRaises(subprocess.TimeoutExpired):
             wait_stack.status('test-stack')
+
+class RecoverySafetyTests(unittest.TestCase):
+    def test_ordinary_workflow_cannot_destroy_onlyoffice_recovery_resources(self):
+        workflow = (check_coverage.ROOT / '.github/workflows/deploy.yml').read_text()
+        for operation in ['aws lightsail delete-instance', 'aws iam delete-access-key',
+                          'aws iam delete-user-policy', 'aws iam detach-user-policy',
+                          'aws iam delete-user', 'aws secretsmanager delete-secret',
+                          '--force-delete-without-recovery', '--no-enable-termination-protection',
+                          'aws cloudformation delete-stack --stack-name onlyoffice-stack',
+                          'onlyoffice_status=']:
+            with self.subTest(operation=operation):
+                self.assertNotIn(operation, workflow)
+        self.assertLess(workflow.index('python3 deployment/wait_stack.py'),
+                        workflow.index('pnpm cdk deploy'))
+
+    def test_recovery_only_iam_grants_are_removed(self):
+        source = (check_coverage.ROOT / '.infrastructure/bin/homeweb.ts').read_text()
+        for sid in ['RecoverOnlyofficeRollback', 'DeleteRetainedOnlyofficeInstance',
+                    'ReadRetainedOnlyofficeInstance', 'DeleteRetainedOnlyofficeUser',
+                    'DetachRetainedOnlyofficeUserPolicies', 'DeleteRetainedOnlyofficeSecrets']:
+            with self.subTest(sid=sid):
+                self.assertNotIn(sid, source)
+        for action in ['"lightsail:DeleteInstance"', '"iam:DeleteAccessKey"',
+                       '"iam:DeleteUserPolicy"', '"iam:DetachUserPolicy"',
+                       '"iam:DeleteUser"', '"secretsmanager:DeleteSecret"']:
+            with self.subTest(action=action):
+                self.assertNotIn(action, source)
+        # Keep unrelated protection and retirement policy scope intact.
+        self.assertIn('sid: "ProtectLightsailInstanceStacks"', source)
+        self.assertIn('sid: "ProtectPersonalDatabaseStack"', source)
+        self.assertIn('sid: "DeleteRetiredMonitoringStack"', source)
+
 
 class CoverageTests(unittest.TestCase):
     def setUp(self):

@@ -40,10 +40,6 @@ def wait_stack(stack, timeout=1800, poll=15, read=status, sleep=time.sleep, cloc
         print(f"{stack}: {value}", flush=True)
         if value == "ABSENT" or value in READY:
             return
-        # Preserve the existing, separately reviewed OnlyOffice recovery path.
-        # This helper never deletes a stack or changes termination protection.
-        if stack == "onlyoffice-stack" and value == "ROLLBACK_COMPLETE":
-            return
         if value not in WAITING:
             raise RuntimeError(f"Refusing deployment: {stack} is {value}; investigate stack events")
         if clock() >= deadline:
