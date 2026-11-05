@@ -105,6 +105,24 @@ export class OnlyofficeStack extends Stack {
     );
     const launchScript = [
       ["__ONLYOFFICE_IMAGE_APPLY_SCRIPT__", imageApply.replace(/\s+$/, "")],
+      [
+        "__ONLYOFFICE_IMAGE_APPLY_PYTHON__",
+        fs
+          .readFileSync(
+            path.join(__dirname, "../onlyoffice/image_apply.py"),
+            "utf8",
+          )
+          .trimEnd(),
+      ],
+      [
+        "__ONLYOFFICE_RUNTIME_APPLY_SCRIPT__",
+        fs
+          .readFileSync(
+            path.join(__dirname, "../onlyoffice/runtime-apply.sh"),
+            "utf8",
+          )
+          .trimEnd(),
+      ],
       ["__DOMAIN__", CONFIG.onlyoffice.domainName],
       ["__ONLYOFFICE_IMAGE__", CONFIG.onlyoffice.image],
       ["__RUNTIME_SECRET_ID__", CONFIG.onlyoffice.runtimeSecretName],
