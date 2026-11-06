@@ -1,67 +1,59 @@
-"""Assert explicit workflow deploy/preflight lists cover every synthesized CDK stack."""
+"""Fail closed on actual assembly dependency closure; not an IAM boundary."""
 import argparse
 import json
 from pathlib import Path
-import re
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def workflow_stacks(workflow):
-    # Match the full multi-line service deploy, not exclusive bootstrap deploys.
-    match = re.search(r"pnpm cdk deploy --require-approval never \\\n((?:.*\\\n)*[^\n]*)", workflow)
-    if not match:
-        raise ValueError("Cannot locate the full CDK deployment list")
-    deployed = re.findall(r"^\s+([a-z0-9-]+-stack)\s*\\?\s*$", match[1], re.MULTILINE)
-    preflight = re.search(r"for stack in ([a-z0-9 -]+); do\s*\n\s*python3 deployment/wait_stack.py", workflow)
-    if not preflight:
-        raise ValueError("Cannot locate the stack preflight list")
-    return deployed, preflight[1].split()
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+ROUTINE = json.loads((HERE / 'routine-stacks.json').read_text())
+MANUAL = json.loads((HERE / 'manual-stacks.json').read_text())
 
 
-def check(assembly, workflow, manual=None):
-    if manual is None:
-        manual = json.loads((Path(__file__).with_name("manual-stacks.json")).read_text())
-    if not isinstance(manual, dict) or any(not isinstance(reason, str) or not reason.strip() for reason in manual.values()):
-        raise ValueError("Manual stacks must have explicit review reasons")
-    stacks = {name for name, artifact in assembly["artifacts"].items()
-              if artifact["type"] == "aws:cloudformation:stack"}
-    if not stacks:
-        raise ValueError("Assembly contains no stacks")
-    deployed, preflight = workflow_stacks(workflow)
-    if len(deployed) != len(set(deployed)) or len(preflight) != len(set(preflight)):
-        raise ValueError("Duplicate stack in deployment or preflight list")
-    if set(manual) & set(deployed):
-        raise ValueError("A manual stack must not be automatically deployed")
-    # CDK also deploys transitive dependencies unless --exclusively is set.
-    # An explicit exclusion must not sneak back in through another stack.
-    pending = list(deployed)
-    visited = set()
+def check(assembly, selected):
+    artifacts = assembly['artifacts']
+    if not selected or len(selected) != len(set(selected)):
+        raise ValueError('Select distinct explicit routine stack IDs')
+    if set(selected) - set(ROUTINE):
+        raise ValueError('Selection contains a non-routine stack')
+    stacks = {key for key, value in artifacts.items() if value['type'] == 'aws:cloudformation:stack'}
+    if stacks != set(ROUTINE) | set(MANUAL):
+        raise ValueError('Assembly stack inventory changed; review ownership first')
+    for key in stacks:
+        value = artifacts[key]
+        if value.get('environment') != 'aws://664759038511/us-east-1':
+            raise ValueError(f'Unexpected stack environment: {key}')
+        # CDK CloudFormationStackArtifact defaults an omitted stackName to
+        # artifactId. Only omission is accepted; explicit invalid names fail.
+        if value.get('properties', {}).get('stackName', key) != key:
+            raise ValueError(f'Unexpected physical stack name: {key}')
+    pending, visited = list(selected), set()
     while pending:
-        artifact_id = pending.pop()
-        if artifact_id in visited:
+        key = pending.pop()
+        if key in visited:
             continue
-        visited.add(artifact_id)
-        if artifact_id in manual:
-            raise ValueError(f"Manual stack is an automatic deployment dependency: {artifact_id}")
-        pending.extend(assembly["artifacts"].get(artifact_id, {}).get("dependencies", []))
-    if not set(manual) <= stacks:
-        raise ValueError("Manual stack exclusions contain unknown stacks")
-    covered = set(deployed) | set(manual)
-    if covered != stacks:
-        raise ValueError(f"Deploy coverage mismatch: missing={sorted(stacks - covered)}, "
-                         f"unexpected={sorted(covered - stacks)}")
-    if set(preflight) != stacks | {"nextcloud-monitoring-stack"}:
-        raise ValueError("Preflight must cover all CDK stacks plus retired nextcloud-monitoring-stack")
-    return len(stacks)
+        visited.add(key)
+        if key not in artifacts:
+            raise ValueError(f'Unknown dependency: {key}')
+        value = artifacts[key]
+        kind = value['type']
+        if kind == 'aws:cloudformation:stack':
+            if key not in ROUTINE:
+                raise ValueError(f'Non-routine transitive stack dependency: {key}')
+        elif kind != 'cdk:asset-manifest':
+            raise ValueError(f'Unsupported dependency type: {key}: {kind}')
+        dependencies = value.get('dependencies', [])
+        if not isinstance(dependencies, list) or any(not isinstance(x, str) for x in dependencies):
+            raise ValueError(f'Malformed dependency list: {key}')
+        pending.extend(dependencies)
+    return sorted(visited & stacks)
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("assembly", type=Path)
+    parser.add_argument('assembly', type=Path)
+    parser.add_argument('stacks', nargs='+')
     args = parser.parse_args()
     try:
-        count = check(json.loads(args.assembly.read_text()), (ROOT / ".github/workflows/deploy.yml").read_text())
-        print(f"All {count} synthesized stacks accounted for by deploy/manual inventory and preflight")
-    except (ValueError, KeyError, OSError) as error:
-        parser.exit(1, f"{error}\n")
+        closure = check(json.loads(args.assembly.read_text()), args.stacks)
+        print('Allowed deployment closure: ' + ', '.join(closure))
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        parser.exit(1, f'{error}\n')

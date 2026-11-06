@@ -59,20 +59,10 @@ jobs:
           pnpm install --frozen-lockfile
           # Read-only checks: wait for all in-progress states; fail on errors,
           # failed/rolled-back stacks, unknown states, and timeouts.
-          for stack in cdn-page-stack iam-stack ente-stack s3-vectors-stack searxng-stack ssm-stack vaultwarden-stack onlyoffice-stack opencloud-stack opencloud-mcp-stack mailcow-stack homeassistant-stack personal-database-stack personal-site-stack github-oidc-stack personal-web-github-oidc-stack budget-stack nextcloud-monitoring-stack; do
+          mapfile -t routine_stacks < <(python3 -c 'import json; print("\n".join(json.load(open("deployment/routine-stacks.json"))))')
+          for stack in "${routine_stacks[@]}"; do
             python3 deployment/wait_stack.py "$stack"
           done
-          pnpm cdk synth
-          python3 deployment/check_coverage.py cdk.out/manifest.json
-          # budgets:ViewBudget plus budgets:ModifyBudget on this account's
-          # budgets, and GetSecretValue plus PutSecretValue on
-          # personal-web/runtime, are added to GitHubActionsHomeWebProdDeploy
-          # below. This exclusive deploy runs before the retire step and
-          # before the runtime-key step, so a re-run has those actions first.
-          # CDK itself uses the bootstrap roles, which this role can already
-          # assume. SendCommand for Homeweb-PersonalWebApply is on this role
-          # too. The document is created by the personal-site deploy below.
-          pnpm cdk deploy github-oidc-stack --exclusively --require-approval never
 
           # personal-web-ip stays until personal-web/tunnel-serving
           # says serving=yes. That field is set by hand after app and booking
@@ -159,8 +149,9 @@ jobs:
                 ;;
               CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE)
                 echo "personal-web StaticIp is ${personal_web_ip_status}. Will set DeletionPolicy to Delete before removing it."
-                pnpm cdk deploy personal-site-stack --exclusively --require-approval never \
-                  -c preparePersonalWebStaticIpRelease=true
+                pnpm cdk synth -c preparePersonalWebStaticIpRelease=true
+                python3 deployment/check_coverage.py cdk.out/manifest.json personal-site-stack
+                pnpm cdk deploy --app cdk.out personal-site-stack --exclusively --require-approval never
                 ;;
               *)
                 echo "Refusing to continue while personal-web StaticIp is ${personal_web_ip_status}."
@@ -177,37 +168,10 @@ jobs:
           if [ "$tunnel_serving" = "yes" ]; then
             deploy_context+=(-c personalWebTunnelServing=true)
           fi
-          pnpm cdk deploy --require-approval never \
-            "${deploy_context[@]}" \
-            cdn-page-stack \
-            iam-stack \
-            ente-stack \
-            s3-vectors-stack \
-            searxng-stack \
-            ssm-stack \
-            vaultwarden-stack \
-            onlyoffice-stack \
-            opencloud-stack \
-            mailcow-stack \
-            homeassistant-stack \
-            personal-database-stack \
-            personal-site-stack \
-            github-oidc-stack \
-            personal-web-github-oidc-stack \
-            budget-stack
-      # SecretStringTemplate is unchanged, so this deploy does not republish
-      # personal-web/runtime. The script deletes only nextcloudUsername and
-      # nextcloudAppPassword from the live JSON.
-      - name: Drop unused personal-web runtime keys
-        run: python3 .infrastructure/personal-site/drop_runtime_nextcloud_keys.py
-      # organization-stack no longer imports the monitoring topic. Switch
-      # Budgets other than Personal Budget to a direct email, then delete
-      # nextcloud-monitoring-stack. Personal Budget is budget-stack.
-      # The monitoring stack is not in the CDK app, so this is the AWS CLI,
-      # not cdk destroy. A remaining import fails the job and leaves the stack
-      # in place.
-      - name: Retire operations alert topic
-        run: python3 .infrastructure/budgets/retire_monitoring_stack.py
+          # Synthesize this context once; inspect actual closure, then deploy that assembly.
+          pnpm cdk synth "${deploy_context[@]}"
+          python3 deployment/check_coverage.py cdk.out/manifest.json "${routine_stacks[@]}"
+          pnpm cdk deploy --app cdk.out --require-approval never "${routine_stacks[@]}"
       # User data does not re-run. This sends Homeweb-PersonalWebApply to the
       # online personal-web hybrid node and replaces /usr/local/sbin/personal-web-apply.
       # It does not open Session Manager. A missing registration fails this step.

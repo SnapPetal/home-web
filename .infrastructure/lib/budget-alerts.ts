@@ -7,6 +7,7 @@ import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
 import { CONFIG } from "./config";
+import { assertBudgetDeploymentWorkflow } from "./budget-deployment-guard";
 
 const scriptPath = path.join(
   __dirname,
@@ -107,7 +108,8 @@ export class BudgetStack extends Stack {
 let checked = false;
 
 /**
- * Synth fails if the deploy job stops deleting the retired monitoring stack,
+ * Full deployments must retire monitoring; isolated routine deployments must
+ * exclude budget/admin stacks and retirement cleanup. Synth also fails if it
  * stops sending other budgets' mail straight to the configured address, or
  * stops deploying Personal Budget from this stack.
  */
@@ -141,43 +143,11 @@ export function assertRetiredMonitoringScript(): void {
       "retire_monitoring_stack.py must not write Personal Budget; budget-stack does",
     );
   }
-  if (!deploy.includes("budgets/retire_monitoring_stack.py")) {
-    throw new Error(
-      "deploy.yml must run budgets/retire_monitoring_stack.py after the stack deploy",
-    );
-  }
-  const fullDeploy = "pnpm cdk deploy --require-approval never";
-  const deployAt = deploy.indexOf(fullDeploy);
-  const budgetAt = deploy.indexOf(
-    `\n            ${BUDGET_STACK_NAME}`,
-    deployAt,
-  );
-  const retireAt = deploy.indexOf("budgets/retire_monitoring_stack.py");
-  const waitLoop = deploy.indexOf("for stack in ");
-  const waitLine = deploy.slice(waitLoop, deploy.indexOf("\n", waitLoop));
-  const oidcDeploy =
-    "pnpm cdk deploy github-oidc-stack --exclusively --require-approval never";
-  const oidcAt = deploy.indexOf(oidcDeploy);
-  if (
-    deployAt < 0 ||
-    budgetAt < 0 ||
-    retireAt < budgetAt ||
-    oidcAt < 0 ||
-    oidcAt > retireAt ||
-    !waitLine.includes("nextcloud-monitoring-stack") ||
-    !waitLine.includes(BUDGET_STACK_NAME) ||
-    waitLoop > deployAt
-  ) {
-    throw new Error(
-      "the monitoring retirement check must run after the service and budget deployment",
-    );
-  }
-  const deployList = deploy.slice(deployAt, retireAt);
-  if (!deployList.includes(BUDGET_STACK_NAME)) {
-    throw new Error(
-      "deploy.yml must deploy budget-stack with the other stacks",
-    );
-  }
+  const routinePath = path.join(__dirname, "../deployment/routine-stacks.json");
+  const routine: unknown = fs.existsSync(routinePath)
+    ? JSON.parse(fs.readFileSync(routinePath, "utf8"))
+    : undefined;
+  assertBudgetDeploymentWorkflow(deploy, routine);
   for (const needle of [
     "budgets:ViewBudget",
     "budgets:ModifyBudget",
