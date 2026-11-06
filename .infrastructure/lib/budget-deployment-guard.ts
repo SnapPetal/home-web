@@ -71,3 +71,29 @@ export function assertBudgetDeploymentWorkflow(
     );
   }
 }
+
+/** Runtime-key cleanup belongs to the administrative/full deployment only. */
+export function assertPersonalWebCleanupWorkflow(
+  deploy: string,
+  routine: unknown,
+): void {
+  if (deploy.includes('pnpm cdk deploy --app cdk.out --require-approval never "${routine_stacks[@]}"')) {
+    // Reuse the strict routine membership, coverage, and command checks.
+    assertBudgetDeploymentWorkflow(deploy, routine);
+    if (deploy.includes("personal-site/drop_runtime_nextcloud_keys.py")) {
+      throw new Error("routine deployment must not perform administrative runtime-key cleanup");
+    }
+    return;
+  }
+  // Keep the existing legacy/full cleanup ordering requirement unchanged.
+  const scriptName = "personal-site/drop_runtime_nextcloud_keys.py";
+  const scriptAt = deploy.indexOf(scriptName);
+  const oidcAt = deploy.indexOf(
+    "pnpm cdk deploy github-oidc-stack --exclusively --require-approval never",
+  );
+  if (scriptAt < 0 || oidcAt < 0 || scriptAt < oidcAt) {
+    throw new Error(
+      "deploy.yml must drop the live Nextcloud keys after github-oidc-stack deploys",
+    );
+  }
+}

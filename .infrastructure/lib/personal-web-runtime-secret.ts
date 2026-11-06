@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { CONFIG } from "./config";
+import { assertPersonalWebCleanupWorkflow } from "./budget-deployment-guard";
 
 const stackPath = path.join(__dirname, "personal-site-stack.ts");
 const scriptPath = path.join(
@@ -83,16 +84,11 @@ export function assertPersonalWebRuntimeSecretStays(): void {
       );
     }
   }
-  const scriptName = "personal-site/drop_runtime_nextcloud_keys.py";
-  const scriptAt = deploy.indexOf(scriptName);
-  const oidcAt = deploy.indexOf(
-    "pnpm cdk deploy github-oidc-stack --exclusively --require-approval never",
-  );
-  if (scriptAt < 0 || oidcAt < 0 || scriptAt < oidcAt) {
-    throw new Error(
-      "deploy.yml must drop the live Nextcloud keys after github-oidc-stack deploys",
-    );
-  }
+  const routinePath = path.join(__dirname, "../deployment/routine-stacks.json");
+  const routine: unknown = fs.existsSync(routinePath)
+    ? JSON.parse(fs.readFileSync(routinePath, "utf8"))
+    : undefined;
+  assertPersonalWebCleanupWorkflow(deploy, routine);
   const start = role.indexOf('sid: "DropPersonalWebNextcloudKeys"');
   const nextSid = role.indexOf("sid:", start + 10);
   const block = role.slice(start, nextSid);

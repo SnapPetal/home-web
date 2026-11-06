@@ -15,14 +15,14 @@ python3 budgets/retire_monitoring_stack.py
 '''
 RUNNER = r'''
 import fs from 'node:fs';
-import { assertBudgetDeploymentWorkflow } from './lib/budget-deployment-guard.ts';
-const [deploy, routine] = JSON.parse(fs.readFileSync(0, 'utf8'));
-assertBudgetDeploymentWorkflow(deploy, routine);
+import { assertBudgetDeploymentWorkflow, assertPersonalWebCleanupWorkflow } from './lib/budget-deployment-guard.ts';
+const [deploy, routine, personal] = JSON.parse(fs.readFileSync(0, 'utf8'));
+(personal ? assertPersonalWebCleanupWorkflow : assertBudgetDeploymentWorkflow)(deploy, routine);
 '''
 
 class BudgetWorkflowGuardTests(unittest.TestCase):
-    def check(self, deploy=DEPLOY, routine=ROUTINE, valid=True):
-        result = subprocess.run(['node', '--experimental-strip-types', '--input-type=module', '-e', RUNNER], input=json.dumps([deploy, routine]),
+    def check(self, deploy=DEPLOY, routine=ROUTINE, valid=True, personal=False):
+        result = subprocess.run(['node', '--experimental-strip-types', '--input-type=module', '-e', RUNNER], input=json.dumps([deploy, routine, personal]),
                                 text=True, capture_output=True, cwd=ROOT / '.infrastructure')
         self.assertEqual(result.returncode == 0, valid, result.stderr)
 
@@ -61,6 +61,25 @@ class BudgetWorkflowGuardTests(unittest.TestCase):
         ):
             with self.subTest(source=source):
                 self.check(source, None, valid=False)
+
+class PersonalWebCleanupGuardTests(BudgetWorkflowGuardTests):
+    # Run every existing routine-membership negative case against this guard too.
+    def check(self, deploy=DEPLOY, routine=ROUTINE, valid=True, personal=True):
+        super().check(deploy, routine, valid, personal)
+
+    def test_legacy_full_deployment_still_supported(self):
+        self.check(LEGACY + 'python3 personal-site/drop_runtime_nextcloud_keys.py\n', None)
+
+    def test_legacy_missing_safety_steps(self):
+        cleanup = 'python3 personal-site/drop_runtime_nextcloud_keys.py\n'
+        oidc = 'pnpm cdk deploy github-oidc-stack --exclusively --require-approval never\n'
+        for source in ('', cleanup, oidc, cleanup + oidc):
+            with self.subTest(source=source):
+                self.check(source, None, valid=False)
+        self.check(oidc + cleanup, None)
+
+    def test_routine_cannot_add_runtime_cleanup(self):
+        self.check(DEPLOY + '\npython3 personal-site/drop_runtime_nextcloud_keys.py\n', valid=False)
 
 if __name__ == '__main__':
     unittest.main()

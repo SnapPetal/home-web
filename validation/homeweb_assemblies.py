@@ -9,6 +9,7 @@ from pathlib import Path
 
 CONTEXTS = ('default', 'prepare', 'tunnel')
 ALLOWED = {
+    '.infrastructure/lib/personal-web-runtime-secret.ts',
     '.infrastructure/lib/budget-alerts.ts',
     '.infrastructure/lib/budget-deployment-guard.ts',
     '.infrastructure/deployment/budget_guard_test.py',
