@@ -1,0 +1,15 @@
+[
+  "cdn-page-stack",
+  "iam-stack",
+  "ente-stack",
+  "s3-vectors-stack",
+  "searxng-stack",
+  "ssm-stack",
+  "vaultwarden-stack",
+  "onlyoffice-stack",
+  "opencloud-stack",
+  "mailcow-stack",
+  "homeassistant-stack",
+  "personal-database-stack",
+  "personal-site-stack"
+]

@@ -1,3 +1,6 @@
 {
-  "opencloud-mcp-stack": "Not enrolled in automatic CDK deploy. Review cdk diff and explicitly approve IAM/credential resource changes before deployment; the separate image publisher does not provision this stack."
+  "github-oidc-stack": "Administrative trust and deploy permissions; separate reviewed deployment only.",
+  "personal-web-github-oidc-stack": "Separate application publisher trust and permissions; never routine infrastructure.",
+  "budget-stack": "Account budget maintenance; separate reviewed deployment only.",
+  "opencloud-mcp-stack": "Existing manual-only stack; preserve exclusion."
 }

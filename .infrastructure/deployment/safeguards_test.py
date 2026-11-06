@@ -104,60 +104,74 @@ class RecoverySafetyTests(unittest.TestCase):
 
 class CoverageTests(unittest.TestCase):
     def setUp(self):
-        self.workflow = (check_coverage.ROOT / '.github/workflows/deploy.yml').read_text()
-        names = ['cdn-page', 'iam', 'ente', 's3-vectors', 'searxng', 'ssm', 'vaultwarden',
-                 'onlyoffice', 'opencloud', 'opencloud-mcp', 'mailcow', 'homeassistant',
-                 'personal-database', 'personal-site', 'github-oidc', 'personal-web-github-oidc', 'budget']
-        self.assembly = {'artifacts': {name + '-stack': {'type': 'aws:cloudformation:stack'} for name in names}}
+        self.assembly = {'artifacts': {name: {
+            'type': 'aws:cloudformation:stack',
+            'environment': 'aws://664759038511/us-east-1',
+            'properties': {'stackName': name},
+        } for name in check_coverage.ROUTINE + list(check_coverage.MANUAL)}}
         self.assembly['artifacts']['asset'] = {'type': 'cdk:asset-manifest'}
 
     def test_complete(self):
-        self.assertEqual(check_coverage.check(self.assembly, self.workflow), 17)
+        self.assertEqual(len(check_coverage.check(self.assembly, check_coverage.ROUTINE)), 13)
 
-    def test_omitted_stack(self):
-        workflow = self.workflow.replace('            mailcow-stack \\\n', '')
-        with self.assertRaisesRegex(ValueError, 'missing=.*mailcow-stack'):
-            check_coverage.check(self.assembly, workflow)
+    def test_allowed_transitive_dependencies(self):
+        self.assembly['artifacts']['personal-site-stack']['dependencies'] = ['iam-stack', 'asset']
+        self.assembly['artifacts']['iam-stack']['dependencies'] = ['cdn-page-stack']
+        self.assertEqual(check_coverage.check(self.assembly, ['personal-site-stack']),
+                         ['cdn-page-stack', 'iam-stack', 'personal-site-stack'])
 
-    def test_manual_stack_cannot_silently_join_deployment(self):
-        workflow = self.workflow.replace('            budget-stack', '            opencloud-mcp-stack \\\n            budget-stack')
-        with self.assertRaisesRegex(ValueError, 'manual stack'):
-            check_coverage.check(self.assembly, workflow)
+    def test_all_excluded_direct_and_transitive_dependencies(self):
+        for excluded in check_coverage.MANUAL:
+            with self.subTest(excluded=excluded):
+                with self.assertRaises(ValueError):
+                    check_coverage.check(self.assembly, [excluded])
+                self.assembly['artifacts']['mailcow-stack']['dependencies'] = ['asset']
+                self.assembly['artifacts']['asset']['dependencies'] = [excluded]
+                with self.assertRaisesRegex(ValueError, 'Non-routine transitive'):
+                    check_coverage.check(self.assembly, check_coverage.ROUTINE)
 
-    def test_manual_dependency_cannot_silently_join_deployment(self):
-        self.assembly['artifacts']['mailcow-stack']['dependencies'] = ['asset']
-        self.assembly['artifacts']['asset']['dependencies'] = ['opencloud-mcp-stack']
-        with self.assertRaisesRegex(ValueError, 'deployment dependency'):
-            check_coverage.check(self.assembly, self.workflow)
+    def test_unknown_and_nested_dependencies(self):
+        for dependency in ['missing', 'nested']:
+            self.assembly['artifacts']['nested'] = {'type': 'cdk:cloud-assembly'}
+            self.assembly['artifacts']['mailcow-stack']['dependencies'] = [dependency]
+            with self.assertRaises(ValueError):
+                check_coverage.check(self.assembly, check_coverage.ROUTINE)
 
-    def test_manual_exclusion_requires_reason(self):
+    def test_unknown_inventory(self):
+        self.assembly['artifacts']['daily-health-stack'] = {'type': 'aws:cloudformation:stack'}
         with self.assertRaises(ValueError):
-            check_coverage.check(self.assembly, self.workflow, {'opencloud-mcp-stack': ''})
+            check_coverage.check(self.assembly, check_coverage.ROUTINE)
 
-    def test_stale_manual_exclusion_fails(self):
+    def test_environment_and_physical_name_fail_closed(self):
+        entry = self.assembly['artifacts']['mailcow-stack']
+        entry['environment'] = 'aws://another-account/us-east-1'
         with self.assertRaises(ValueError):
-            check_coverage.check(self.assembly, self.workflow, {'unknown-stack': 'Review required'})
+            check_coverage.check(self.assembly, check_coverage.ROUTINE)
+        entry['environment'] = 'aws://664759038511/us-east-1'
+        entry['properties']['stackName'] = 'FaithHomeRestorationStack'
+        with self.assertRaises(ValueError):
+            check_coverage.check(self.assembly, check_coverage.ROUTINE)
 
-    def test_new_stack_requires_coverage(self):
-        self.assembly['artifacts']['new-stack'] = {'type': 'aws:cloudformation:stack'}
-        with self.assertRaises(ValueError):
-            check_coverage.check(self.assembly, self.workflow)
+    def test_invalid_selection(self):
+        for selection in [[], ['iam-stack', 'iam-stack'], ['*'], ['--all']]:
+            with self.subTest(selection=selection), self.assertRaises(ValueError):
+                check_coverage.check(self.assembly, selection)
 
-    def test_missing_preflight(self):
-        with self.assertRaises(ValueError):
-            check_coverage.check(self.assembly, self.workflow.replace(' budget-stack nextcloud', ' nextcloud'))
-
-    def test_duplicate_deploy(self):
-        with self.assertRaises(ValueError):
-            check_coverage.check(self.assembly, self.workflow.replace('            budget-stack', '            iam-stack \\\n            budget-stack'))
-
-    def test_empty_assembly(self):
-        with self.assertRaises(ValueError):
-            check_coverage.check({'artifacts': {}}, self.workflow)
-
-    def test_unrecognized_workflow_fails(self):
-        with self.assertRaises(ValueError):
-            check_coverage.check(self.assembly, '')
+    def test_workflow_consumes_guarded_assembly(self):
+        workflow = (check_coverage.ROOT / '.github/workflows/deploy.yml').read_text()
+        lines = [line.strip() for line in workflow.splitlines()]
+        deploys = [i for i, line in enumerate(lines) if line.startswith('pnpm cdk deploy')]
+        self.assertEqual(len(deploys), 2)
+        for i in deploys:
+            self.assertIn('--app cdk.out', lines[i])
+            self.assertTrue(lines[i-1].startswith('python3 deployment/check_coverage.py cdk.out/manifest.json'))
+            self.assertTrue(lines[i-2].startswith('pnpm cdk synth'))
+        for forbidden in ['retire_monitoring_stack.py', 'drop_runtime_nextcloud_keys.py',
+                          'github-oidc-stack', 'budget-stack', 'nextcloud-monitoring-stack']:
+            self.assertNotIn(forbidden, workflow)
+        self.assertIn('for stack in "${routine_stacks[@]}"', workflow)
+        self.assertIn('pnpm cdk synth "${deploy_context[@]}"', workflow)
+        self.assertIn('pnpm cdk synth -c preparePersonalWebStaticIpRelease=true', workflow)
 
 if __name__ == '__main__':
     unittest.main()
