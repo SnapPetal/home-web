@@ -114,6 +114,34 @@ class CoverageTests(unittest.TestCase):
     def test_complete(self):
         self.assertEqual(len(check_coverage.check(self.assembly, check_coverage.ROUTINE)), 13)
 
+    def test_omitted_stack_names_use_exact_artifact_ids(self):
+        # Actual CDK manifests omit this optional property when name == ID.
+        for entry in self.assembly['artifacts'].values():
+            if entry['type'] == 'aws:cloudformation:stack':
+                del entry['properties']['stackName']
+        self.assertEqual(check_coverage.check(self.assembly, check_coverage.ROUTINE),
+                         sorted(check_coverage.ROUTINE))
+        self.assembly['artifacts']['mailcow-stack']['dependencies'] = ['budget-stack']
+        with self.assertRaisesRegex(ValueError, 'Non-routine transitive'):
+            check_coverage.check(self.assembly, check_coverage.ROUTINE)
+
+    def test_omission_does_not_accept_explicit_invalid_names(self):
+        for name in (None, '', 0, False, [], {}, 'different-stack'):
+            with self.subTest(name=name):
+                self.assembly['artifacts']['ssm-stack']['properties']['stackName'] = name
+                with self.assertRaisesRegex(ValueError, 'Unexpected physical stack name'):
+                    check_coverage.check(self.assembly, check_coverage.ROUTINE)
+
+    def test_omission_does_not_relax_environment(self):
+        entry = self.assembly['artifacts']['ssm-stack']
+        del entry['properties']['stackName']
+        for environment in (None, '', 'aws://000000000000/us-east-1',
+                            'aws://664759038511/us-west-2'):
+            with self.subTest(environment=environment):
+                entry['environment'] = environment
+                with self.assertRaisesRegex(ValueError, 'Unexpected stack environment'):
+                    check_coverage.check(self.assembly, check_coverage.ROUTINE)
+
     def test_allowed_transitive_dependencies(self):
         self.assembly['artifacts']['personal-site-stack']['dependencies'] = ['iam-stack', 'asset']
         self.assembly['artifacts']['iam-stack']['dependencies'] = ['cdn-page-stack']

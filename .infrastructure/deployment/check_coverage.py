@@ -21,7 +21,9 @@ def check(assembly, selected):
         value = artifacts[key]
         if value.get('environment') != 'aws://664759038511/us-east-1':
             raise ValueError(f'Unexpected stack environment: {key}')
-        if value.get('properties', {}).get('stackName') != key:
+        # CDK CloudFormationStackArtifact defaults an omitted stackName to
+        # artifactId. Only omission is accepted; explicit invalid names fail.
+        if value.get('properties', {}).get('stackName', key) != key:
             raise ValueError(f'Unexpected physical stack name: {key}')
     pending, visited = list(selected), set()
     while pending:
