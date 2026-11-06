@@ -25,7 +25,7 @@ snapshot settings unchanged when reorganizing code.
 | `personal-web-github-oidc-stack` | PersonalWeb production publishing role |
 | `budget-stack` | Reconcile existing Personal Budget notifications |
 
-## Review-only isolation candidate
+## Routine deployment scope
 
 The routine allowlist is `deployment/routine-stacks.json` (13 stacks). The four
 non-routine app stacks remain defined, unchanged, in `manual-stacks.json`.
@@ -46,6 +46,11 @@ Direct Ente and Mailcow publishing, PersonalWeb publishing, and named SSM apply
 operations remain unchanged. SearXNG runtime deployment remains manual-only.
 
 Local tests use fixtures solely as unit tests, never as synth evidence.
-Real default, preparePersonalWebStaticIpRelease=true and personalWebTunnelServing=true
-assembly synthesis still requires Docker and matching dependencies. No live AWS
-validation, deployment or policy changes were performed for this candidate.
+On November 6, 2026, [Docker-backed validation](https://github.com/SnapPetal/home-web/actions/runs/42313382377)
+at commit `c093acd446f4d4a44926106df3c39f74fd11dbe5` synthesized both pinned baseline
+`43c243be9016918cbab176e3b706c73d2a50137d` and candidate in default,
+`preparePersonalWebStaticIpRelease=true` and `personalWebTunnelServing=true` contexts.
+All three pairs matched exactly for templates, assembly/dependency metadata, asset
+manifests and staged asset hashes. The temporary branch-specific validator was
+removed after this evidence was recorded; reusable deployment checks remain.
+This source-only change does not deploy AWS resources or establish live IAM isolation.
