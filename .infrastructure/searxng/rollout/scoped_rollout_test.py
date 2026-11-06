@@ -194,10 +194,11 @@ class RolloutTest(unittest.TestCase):
         end=source.index('      # Museum image',start)
         block=source[start:end]
         untouched=source[:start]+source[end:]
-        # Reviewed OnlyOffice safety change removed only its destructive
-        # recovery block. SearXNG routing remains exactly as before.
+        # Approved deployment isolation replaces the broad/admin deployment with
+        # the validated routine allowlist and removes routine retirement cleanup.
+        # Pin the exact reviewed non-SearXNG bytes; SearXNG routing is unchanged.
         self.assertEqual(hashlib.sha256(untouched.encode()).hexdigest(),
-                         '9a14541f1981e997f65a4dd0bbe74d9172d8c651dd59ff2ddf887f3f585c81cc')
+                         'a193b4ec1910336ecae018468db1265fc86d0d3cb20d33088dd35ffadf64a3ea')
         self.assertIn('SearXNG was NOT deployed by this run',block)
         self.assertIn('SearXNG: not deployed by this run',block)
         self.assertNotIn('run: .infrastructure/searxng/deploy.sh',source)

@@ -9,6 +9,10 @@ from pathlib import Path
 
 CONTEXTS = ('default', 'prepare', 'tunnel')
 ALLOWED = {
+    '.infrastructure/lib/budget-alerts.ts',
+    '.infrastructure/lib/budget-deployment-guard.ts',
+    '.infrastructure/deployment/budget_guard_test.py',
+    '.infrastructure/searxng/rollout/scoped_rollout_test.py',
     '.github/workflows/deploy.yml', '.github/workflows/pr.yml',
     '.github/workflows/homeweb-isolation-validation.yml',
     '.infrastructure/deployment/check_coverage.py',
