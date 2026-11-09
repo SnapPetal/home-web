@@ -126,7 +126,16 @@ def main():
         print(json.dumps({'stage':'resolver_protocol_ready','secret_access':'not tested'}))
         return 0
     except Exception as error:
-        print(json.dumps(safe_diagnostic(error)),file=sys.stderr)
+        diagnostic = safe_diagnostic(error)
+        if isinstance(error, urllib.error.HTTPError):
+            # HTTPError owns a response stream. Python 3.14 warns on implicit
+            # cleanup, including its potentially sensitive URL/reason repr.
+            try:
+                error.close()
+            except Exception:
+                # Cleanup must not replace the sanitized failure diagnostic.
+                pass
+        print(json.dumps(diagnostic),file=sys.stderr)
         return 1
 
 

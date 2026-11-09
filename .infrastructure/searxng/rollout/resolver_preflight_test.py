@@ -54,6 +54,7 @@ class ResolverTest(unittest.TestCase):
     def test_http_failure_reports_only_fixed_labels_and_status(self):
         marker='PRIVATE-TOKEN-BODY-HEADER-URL'
         error=urllib.error.HTTPError('https://'+marker,403,marker,{'Authorization':marker},io.BytesIO(marker.encode()))
+        self.addCleanup(error.close)
         code,out,err=self.run_main(Mock(side_effect=error))
         self.assertEqual((code,out),(1,''));self.assertNotIn(marker,err)
         self.assertEqual(json.loads(err),{'stage':'mcp_initialize','category':'http_error','http_status':403,'secret_access':'not requested'})
@@ -66,9 +67,31 @@ class ResolverTest(unittest.TestCase):
         self.assertEqual(code,1);self.assertEqual(out,'');self.assertNotIn('PRIVATE',err)
         self.assertEqual(json.loads(err)['category'],'unexpected_error')
 
+    def test_http_error_response_is_closed_before_returning(self):
+        body=io.BytesIO(b'PRIVATE-BODY')
+        error=urllib.error.HTTPError('https://PRIVATE',403,'PRIVATE',{},body)
+        self.addCleanup(error.close)
+        code,out,err=self.run_main(Mock(side_effect=error))
+        self.assertTrue(body.closed)
+        self.assertEqual((code,out),(1,''))
+        self.assertEqual(json.loads(err),{'stage':'mcp_initialize','category':'http_error','http_status':403,'secret_access':'not requested'})
+        self.assertNotIn('PRIVATE',err)
+
+    def test_http_error_close_failure_remains_sanitized(self):
+        body=io.BytesIO(b'PRIVATE-BODY')
+        error=urllib.error.HTTPError('https://PRIVATE',403,'PRIVATE',{},body)
+        self.addCleanup(error.close)
+        with patch.object(error,'close',side_effect=OSError('PRIVATE-CLOSE')) as close:
+            code,out,err=self.run_main(Mock(side_effect=error))
+        close.assert_called_once_with()
+        self.assertEqual((code,out),(1,''))
+        self.assertEqual(json.loads(err),{'stage':'mcp_initialize','category':'http_error','http_status':403,'secret_access':'not requested'})
+        self.assertNotIn('PRIVATE',err)
+
     def test_http_status_must_be_numeric_and_in_range(self):
         for status in ('PRIVATE-TOKEN',True,99,600,None):
             error=urllib.error.HTTPError('https://PRIVATE',status,'PRIVATE',{'X':'PRIVATE'},None)
+            self.addCleanup(error.close)
             code,out,err=self.run_main(Mock(side_effect=error))
             self.assertEqual(code,1);self.assertNotIn('http_status',json.loads(err));self.assertNotIn('PRIVATE',err)
 
@@ -92,8 +115,9 @@ class ResolverTest(unittest.TestCase):
             (json.JSONDecodeError('PRIVATE','PRIVATE',0),'json_decode_error'),(RuntimeError('PRIVATE'),'runtime_error'),
             (KeyError('PRIVATE'),'response_shape_error')]
         for error,category in cases:
-            code,out,err=self.run_main(Mock(side_effect=error))
-            self.assertEqual(code,1);self.assertEqual(json.loads(err)['category'],category);self.assertNotIn('PRIVATE',err)
+            with self.subTest(category=category):
+                code,out,err=self.run_main(Mock(side_effect=error))
+                self.assertEqual(code,1);self.assertEqual(json.loads(err)['category'],category);self.assertNotIn('PRIVATE',err)
 
     def test_protocol_body_never_printed(self):
         code,out,err=self.run_main(Mock(return_value=({'error':{'message':'PRIVATE-TOKEN','data':'PRIVATE-BODY'}},None)))
