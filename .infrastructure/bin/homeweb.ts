@@ -329,6 +329,7 @@ const githubOidcStack = new GithubOidcStack(app, "github-oidc-stack", {
         "ecr:PutImage",
         "ecr:DescribeRepositories",
         "ecr:DescribeImages",
+        "ecr:BatchGetImage",
       ],
       resources: [
         `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/${CONFIG.ente.repositoryName}`,
