@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import ipaddress
 import json
 import pathlib
 import subprocess
@@ -136,8 +137,12 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(stable["server_host"], ["127.0.0.1", "::1"])
         self.assertIn("127.0.0.1/32", stable["trusted_proxies"])
         self.assertIn("::1/128", stable["trusted_proxies"])
-        # ipaddress compresses ::ffff:127.0.0.1 to this canonical form.
-        self.assertIn("::ffff:7f00:1/128", stable["trusted_proxies"])
+        # Python 3.14 renders mapped IPv6 addresses with dotted-decimal IPv4.
+        # Assert the exact network, rather than a version-dependent spelling.
+        self.assertIn(
+            ipaddress.ip_network("::ffff:127.0.0.1/128"),
+            [ipaddress.ip_network(proxy) for proxy in stable["trusted_proxies"]],
+        )
         self.assertIn("172.17.0.0/16", stable["trusted_proxies"])
         self.assertEqual(updated["data"]["pending"]["error"], "not_promoted")
         self.assertTrue(updated["data"]["yaml_migration_done"])
