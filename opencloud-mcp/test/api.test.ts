@@ -129,3 +129,44 @@ test("API bounds responses, uses no redirects, and refuses binary file contents"
   );
   await assert.rejects(large.readFile("/dav/spaces/id/file"), /too large/);
 });
+
+test("DAV parser accepts empty multistatus but still rejects unexpected responses", () => {
+  for (const xml of [
+    "<multistatus/>",
+    '<d:multistatus xmlns:d="DAV:"/>',
+    '<?xml version="1.0" encoding="utf-8"?><multistatus xmlns="DAV:"></multistatus>',
+  ]) assert.deepEqual(responses(xml), []);
+  for (const xml of [
+    "",
+    "<html/>",
+    '<error xmlns="DAV:"/>',
+    "<multistatus><unexpected/></multistatus>",
+  ])
+    assert.throws(() => responses(xml), /Invalid DAV response/);
+  assert.throws(
+    () => responses("<!DOCTYPE x><multistatus/>"),
+    /Unsupported XML declaration/,
+  );
+});
+
+test("calendar search returns an empty list when REPORT has no matches", async () => {
+  const api = new OpenCloudApi(
+    loadConfig({}),
+    () => ({ username: "u", token: "test-only" }),
+    (async (_url: unknown, init: RequestInit) => {
+      assert.equal(init.method, "REPORT");
+      return new Response('<?xml version="1.0"?><multistatus xmlns="DAV:"/>', {
+        status: 207,
+        headers: { "content-type": "application/xml; charset=utf-8" },
+      });
+    }) as typeof fetch,
+  );
+  assert.deepEqual(
+    await api.searchEvents(
+      "/caldav/u/bookings/",
+      "2026-11-13T00:00:00Z",
+      "2027-11-13T00:00:00Z",
+    ),
+    [],
+  );
+});

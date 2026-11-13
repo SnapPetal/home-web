@@ -23,6 +23,17 @@ export function responses(
   if (/<!DOCTYPE|<!ENTITY/i.test(xml))
     throw new Error("Unsupported XML declaration");
   const root = parser.parse(xml).multistatus;
+  // A successful calendar REPORT can contain no matching resources. The XML
+  // parser represents an empty element as "", or as an attributes-only object
+  // when namespace declarations are present.
+  if (
+    root === "" ||
+    (root &&
+      typeof root === "object" &&
+      !Array.isArray(root) &&
+      Object.keys(root).every((key) => key.startsWith("@_")))
+  )
+    return [];
   if (!root || !Array.isArray(root.response))
     throw new Error("Invalid DAV response");
   return root.response.map((row: any) => ({
@@ -371,3 +382,4 @@ export class OpenCloudApi {
     return { deleted: true, path };
   }
 }
+
