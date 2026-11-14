@@ -19,11 +19,23 @@ jobs:
     name: Compare pin to latest release
     runs-on: ubuntu-latest
     steps:
+      - name: Create GitHub App token
+        id: mailcow-bot
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.MAILCOW_BOT_APP_ID }}
+          private-key: ${{ secrets.MAILCOW_BOT_PRIVATE_KEY }}
       - name: Checkout repo
         uses: actions/checkout@v7
+        with:
+          token: ${{ steps.mailcow-bot.outputs.token }}
       - name: Open a pull request when the release moved
         env:
-          GH_TOKEN: ${{ github.token }}
+          # App token for git push and gh pr create, so pr.yml starts.
+          GH_TOKEN: ${{ steps.mailcow-bot.outputs.token }}
+          # Workflow token reads the public Mailcow release. The app token
+          # is limited to this repository.
+          MAILCOW_RELEASE_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           eval "$(python3 - <<'PY'
@@ -44,7 +56,7 @@ jobs:
               "https://api.github.com/repos/mailcow/mailcow-dockerized/releases/latest",
               headers={
                   "Accept": "application/vnd.github+json",
-                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "Authorization": f"Bearer {os.environ['MAILCOW_RELEASE_TOKEN']}",
                   "User-Agent": "homeweb-mailcow-update-check",
                   "X-GitHub-Api-Version": "2022-11-28",
               },
