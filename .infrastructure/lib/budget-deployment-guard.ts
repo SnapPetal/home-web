@@ -4,31 +4,53 @@ export function assertBudgetDeploymentWorkflow(
   routine: unknown,
 ): void {
   const BUDGET_STACK_NAME = "budget-stack";
-  const routineDeploy = 'pnpm cdk deploy --app cdk.out --require-approval never "${routine_stacks[@]}"';
+  const routineDeploy =
+    'pnpm cdk deploy --app cdk.out --require-approval never "${routine_stacks[@]}"';
   if (deploy.includes(routineDeploy)) {
     // Isolation deliberately leaves budget/admin reconciliation out of routine runs.
     // Fail closed on malformed membership, missing coverage, or mixed full deploys.
     const loader = `mapfile -t routine_stacks < <(python3 -c 'import json; print("\\n".join(json.load(open("deployment/routine-stacks.json"))))')`;
-    const coverage = 'python3 deployment/check_coverage.py cdk.out/manifest.json "${routine_stacks[@]}"';
-    const deploymentCommands = deploy.split("\n")
-      .map((line) => line.trim()).filter((line) => line.startsWith("pnpm cdk deploy"));
+    const coverage =
+      'python3 deployment/check_coverage.py cdk.out/manifest.json "${routine_stacks[@]}"';
+    const accessSynth =
+      'pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access';
+    const accessDeploy =
+      "python3 deployment/deploy_github_access.py cdk.out.github-deploy-access";
+    const deploymentCommands = deploy
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("pnpm cdk deploy"));
     const allowedCommands = new Set([
       routineDeploy,
       "pnpm cdk deploy --app cdk.out personal-site-stack --exclusively --require-approval never",
     ]);
     if (
-      !Array.isArray(routine) || routine.length === 0 ||
-      routine.some((name) => typeof name !== "string" || !/^[a-z0-9-]+-stack$/.test(name)) ||
+      !Array.isArray(routine) ||
+      routine.length === 0 ||
+      routine.some(
+        (name) => typeof name !== "string" || !/^[a-z0-9-]+-stack$/.test(name),
+      ) ||
       new Set(routine).size !== routine.length ||
-      [BUDGET_STACK_NAME, "organization-stack", "github-oidc-stack", "nextcloud-monitoring-stack"]
-        .some((name) => routine.includes(name)) ||
-      !deploy.includes(loader) || !deploy.includes(coverage) ||
+      [
+        BUDGET_STACK_NAME,
+        "organization-stack",
+        "github-oidc-stack",
+        "nextcloud-monitoring-stack",
+      ].some((name) => routine.includes(name)) ||
+      !deploy.includes(loader) ||
+      !deploy.includes(coverage) ||
       deploy.indexOf(loader) > deploy.indexOf(coverage) ||
       deploy.indexOf(coverage) > deploy.indexOf(routineDeploy) ||
+      !deploy.includes(accessSynth) ||
+      !deploy.includes(accessDeploy) ||
+      deploy.indexOf(accessSynth) > deploy.indexOf(accessDeploy) ||
+      deploy.indexOf(accessDeploy) > deploy.indexOf("pnpm cdk deploy") ||
       deploymentCommands.some((command) => !allowedCommands.has(command)) ||
       deploy.includes("budgets/retire_monitoring_stack.py")
     ) {
-      throw new Error("routine deployment must validate an explicit allowlist excluding budget/admin stacks and retirement cleanup");
+      throw new Error(
+        "routine deployment must validate an explicit allowlist excluding budget/admin stacks and retirement cleanup",
+      );
     }
     return;
   }
@@ -77,11 +99,17 @@ export function assertPersonalWebCleanupWorkflow(
   deploy: string,
   routine: unknown,
 ): void {
-  if (deploy.includes('pnpm cdk deploy --app cdk.out --require-approval never "${routine_stacks[@]}"')) {
+  if (
+    deploy.includes(
+      'pnpm cdk deploy --app cdk.out --require-approval never "${routine_stacks[@]}"',
+    )
+  ) {
     // Reuse the strict routine membership, coverage, and command checks.
     assertBudgetDeploymentWorkflow(deploy, routine);
     if (deploy.includes("personal-site/drop_runtime_nextcloud_keys.py")) {
-      throw new Error("routine deployment must not perform administrative runtime-key cleanup");
+      throw new Error(
+        "routine deployment must not perform administrative runtime-key cleanup",
+      );
     }
     return;
   }

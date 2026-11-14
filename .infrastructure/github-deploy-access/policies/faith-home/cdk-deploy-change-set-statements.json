@@ -1,0 +1,67 @@
+{
+  "role_name": "FaithHomeCdkDeploy",
+  "policy_name": "FaithHomeCdkDeployPolicy",
+  "note": "Statement replacement only. Do not upload this file as the inline policy. Preserve every other statement in FaithHomeCdkDeployPolicy. DescribeChangeSet does not send cloudformation:ChangeSetName, so it is scoped to the faith-home-app-stack ARN instead of the change-set name.",
+  "replaces_sids": [
+    "DenyWrongOrMissingUseFaithChangeSetsChangeSetName",
+    "UseFaithChangeSets"
+  ],
+  "name_conditioned_actions": [
+    "cloudformation:DeleteChangeSet",
+    "cloudformation:ExecuteChangeSet"
+  ],
+  "describe_action": "cloudformation:DescribeChangeSet",
+  "name_patterns": [
+    "faith-isolated-update-*",
+    "arn:aws:cloudformation:us-east-1:664759038511:changeSet/faith-isolated-update-*/*"
+  ],
+  "stack_arn": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf",
+  "Statement": [
+    {
+      "Sid": "DenyWrongOrMissingUseFaithChangeSetsChangeSetName",
+      "Effect": "Deny",
+      "Action": [
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:ExecuteChangeSet"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringNotLike": {
+          "cloudformation:ChangeSetName": [
+            "faith-isolated-update-*",
+            "arn:aws:cloudformation:us-east-1:664759038511:changeSet/faith-isolated-update-*/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "UseFaithChangeSets",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DeleteChangeSet",
+        "cloudformation:ExecuteChangeSet"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringLike": {
+          "cloudformation:ChangeSetName": [
+            "faith-isolated-update-*",
+            "arn:aws:cloudformation:us-east-1:664759038511:changeSet/faith-isolated-update-*/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "DenyDescribeChangeSetOutsideFaithHomeAppStack",
+      "Effect": "Deny",
+      "Action": "cloudformation:DescribeChangeSet",
+      "NotResource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+    },
+    {
+      "Sid": "DescribeExactFaithHomeAppStackChangeSet",
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeChangeSet",
+      "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+    }
+  ]
+}

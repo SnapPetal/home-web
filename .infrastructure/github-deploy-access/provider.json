@@ -1,0 +1,6 @@
+{
+  "confirmed": false,
+  "url": "https://token.actions.githubusercontent.com",
+  "clientIds": ["sts.amazonaws.com"],
+  "thumbprints": []
+}

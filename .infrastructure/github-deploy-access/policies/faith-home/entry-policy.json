@@ -1,0 +1,52 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AssumeOnlyFaithControlRoles",
+      "Effect": "Allow",
+      "Action": "sts:AssumeRole",
+      "Resource": [
+        "arn:aws:iam::664759038511:role/FaithHomeCdkDeploy",
+        "arn:aws:iam::664759038511:role/FaithHomeCdkFilePublisher"
+      ]
+    },
+    {
+      "Sid": "ReadExactFaithStack",
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeStacks",
+      "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+    },
+    {
+      "Sid": "DenyUnreviewedActions",
+      "Effect": "Deny",
+      "NotAction": ["cloudformation:DescribeStacks", "sts:AssumeRole"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "DenyForeignAssumeOnlyFaithControlRoles",
+      "Effect": "Deny",
+      "Action": "sts:AssumeRole",
+      "NotResource": [
+        "arn:aws:iam::664759038511:role/FaithHomeCdkDeploy",
+        "arn:aws:iam::664759038511:role/FaithHomeCdkFilePublisher"
+      ]
+    },
+    {
+      "Sid": "DenyForeignReadExactFaithStack",
+      "Effect": "Deny",
+      "Action": "cloudformation:DescribeStacks",
+      "NotResource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+    },
+    {
+      "Sid": "DenyWrongOrMissingRegion",
+      "Effect": "Deny",
+      "Action": ["cloudformation:DescribeStacks"],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": {
+          "aws:RequestedRegion": "us-east-1"
+        }
+      }
+    }
+  ]
+}
