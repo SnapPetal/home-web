@@ -56,6 +56,12 @@
           "Condition": {
             "StringEquals": {
               "cloudformation:RoleArn": "arn:aws:iam::664759038511:role/BibleVerseCfnExecution"
+            },
+            "StringLike": {
+              "cloudformation:ChangeSetName": [
+                "bible-isolated-update-java-*",
+                "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*"
+              ]
             }
           },
           "Action": [
@@ -77,7 +83,15 @@
             "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*"
           ],
           "Effect": "Allow",
-          "Sid": "ExecuteAppChangeSets"
+          "Sid": "ExecuteAppChangeSets",
+          "Condition": {
+            "StringLike": {
+              "cloudformation:ChangeSetName": [
+                "bible-isolated-update-java-*",
+                "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*"
+              ]
+            }
+          }
         },
         {
           "Condition": {
@@ -361,6 +375,7 @@
             "cloudformation:CreateChangeSet",
             "cloudformation:DescribeChangeSet",
             "cloudformation:DescribeEvents",
+            "cloudformation:DescribeStackEvents",
             "cloudformation:DescribeStackResource",
             "cloudformation:DescribeStacks",
             "cloudformation:ExecuteChangeSet",
@@ -407,10 +422,36 @@
           "Sid": "DenyOtherOrMissingRegion"
         },
         {
-          "Sid": "ReadCloudFormationValidationEvents",
+          "Sid": "ReadBibleStackEvents",
           "Effect": "Allow",
-          "Action": "cloudformation:DescribeEvents",
-          "Resource": "*"
+          "Action": [
+            "cloudformation:DescribeEvents",
+            "cloudformation:DescribeStackEvents"
+          ],
+          "Resource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b",
+            "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*"
+          ]
+        },
+        {
+          "Sid": "DenyWrongOrMissingBibleChangeSetName",
+          "Effect": "Deny",
+          "Action": [
+            "cloudformation:CreateChangeSet",
+            "cloudformation:ExecuteChangeSet"
+          ],
+          "Resource": "*",
+          "Condition": {
+            "Null": {
+              "cloudformation:ChangeSetName": "false"
+            },
+            "StringNotLike": {
+              "cloudformation:ChangeSetName": [
+                "bible-isolated-update-java-*",
+                "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*"
+              ]
+            }
+          }
         }
       ]
     }
