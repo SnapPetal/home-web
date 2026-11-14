@@ -15,9 +15,6 @@
         "Condition": {
           "StringEquals": {
             "aws:SourceAccount": "664759038511"
-          },
-          "ArnEquals": {
-            "aws:SourceArn": "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b"
           }
         }
       }
@@ -371,15 +368,6 @@
             "arn:aws:iam::664759038511:role/bible-verse-stack-RandomBibleVerseFunctionServiceR-1VU8PTDC78P7Y",
             "arn:aws:iam::664759038511:role/bible-verse-stack-CustomCDKBucketDeployment8693BB6-1NKKCS9ZI9T9R",
             "arn:aws:iam::664759038511:role/bible-verse-stack-CustomS3AutoDeleteObjectsCustomR-8FEPI2S0DK8E"
-          ]
-        },
-        {
-          "Sid": "DenyDescribeIndexPoliciesOutsideBibleFunctions",
-          "Effect": "Deny",
-          "Action": "logs:DescribeIndexPolicies",
-          "NotResource": [
-            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-AboutFunction",
-            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-RandomBibleVerseFunction"
           ]
         }
       ]

@@ -6,7 +6,6 @@ from pathlib import Path
 LIVE = Path(__file__).resolve().parents[1] / "github-deploy-access" / "live"
 ACCOUNT = "664759038511"
 BIBLE = "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b"
-FAITH = "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
 NAMES = [
     "bible-isolated-update-java-*",
     "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*",
@@ -23,15 +22,17 @@ def actions(statement):
 
 
 class TighteningTests(unittest.TestCase):
-    def test_execution_trusts_name_the_account_and_stack(self):
-        for name, stack in (
-            ("FaithHomeCfnExecution.json", FAITH),
-            ("BibleVerseCfnExecution.json", BIBLE),
-        ):
+    def test_execution_trusts_name_the_account_only(self):
+        # SourceAccount stays and SourceArn does not. CloudTrail shows both
+        # cloudformation.amazonaws.com and hooks.cloudformation.amazonaws.com
+        # assume these roles, and the hook call's SourceArn is unknown, so an
+        # exact stack ARN can fail every change set. The committed trusts name
+        # only cloudformation.amazonaws.com, so the hooks principal is not added.
+        for name in ("FaithHomeCfnExecution.json", "BibleVerseCfnExecution.json"):
             statement = load(name)["AssumeRolePolicyDocument"]["Statement"][0]
             self.assertEqual(statement["Principal"], {"Service": "cloudformation.amazonaws.com"})
-            self.assertEqual(statement["Condition"]["StringEquals"]["aws:SourceAccount"], ACCOUNT)
-            self.assertEqual(statement["Condition"]["ArnEquals"]["aws:SourceArn"], stack)
+            self.assertEqual(statement["Condition"], {"StringEquals": {"aws:SourceAccount": ACCOUNT}})
+            self.assertNotIn("hooks.cloudformation.amazonaws.com", json.dumps(statement["Principal"]))
 
     def test_bible_change_set_name_does_not_cover_describe(self):
         statements = load("BibleVerseCdkDeploy.json")["InlinePolicies"]["FoundationStagedPolicy"]["Statement"]
@@ -56,12 +57,23 @@ class TighteningTests(unittest.TestCase):
         self.assertIn(BIBLE, events[0]["Resource"])
 
     def test_executor_has_no_star_not_resource_deny(self):
-        statements = load("BibleVerseCfnExecution.json")["InlinePolicies"]["FoundationStagedPolicy"]["Statement"]
+        # DescribeIndexPolicies has no resource types, so IAM evaluates it only
+        # against *. A NotResource deny always matches and would block Bible
+        # log group updates. The old NotResource "*" deny stays removed.
+        document = load("BibleVerseCfnExecution.json")["InlinePolicies"]["FoundationStagedPolicy"]
+        statements = document["Statement"]
+        self.assertFalse(any(item.get("Sid") == "DenyDescribeIndexPoliciesOutsideBibleFunctions" for item in statements))
         for statement in statements:
             if statement["Effect"] == "Deny":
                 self.assertNotEqual(statement.get("NotResource"), "*")
-        scoped = next(item for item in statements if item.get("Sid") == "DenyDescribeIndexPoliciesOutsideBibleFunctions")
-        self.assertEqual(actions(scoped), ["logs:DescribeIndexPolicies"])
+                self.assertNotIn("logs:DescribeIndexPolicies", actions(statement))
+        allows = [
+            item for item in statements
+            if item["Effect"] == "Allow" and "logs:DescribeIndexPolicies" in actions(item)
+        ]
+        self.assertEqual(len(allows), 1)
+        self.assertEqual(allows[0]["Resource"], "*")
+        self.assertLess(len(json.dumps(document, separators=(",", ":"))), 10240)
 
     def test_legacy_and_atlas_are_not_tightened_here(self):
         legacy = load("GitHubActionsLegacyNurseryDeploy.json")
