@@ -15,9 +15,6 @@
         "Condition": {
           "StringEquals": {
             "aws:SourceAccount": "664759038511"
-          },
-          "ArnEquals": {
-            "aws:SourceArn": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
           }
         }
       }
