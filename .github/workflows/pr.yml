@@ -51,6 +51,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm cdk synth
+          pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
+          python3 deployment/check_github_access_assembly.py cdk.out.github-deploy-access
           python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json
           python3 -m unittest discover -s searxng -p retention_test.py -v
           node searxng/rollout/source_contract_test.cjs

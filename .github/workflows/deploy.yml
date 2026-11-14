@@ -57,6 +57,12 @@ jobs:
         working-directory: .infrastructure
         run: |
           pnpm install --frozen-lockfile
+          # Separate app. Entry roles for other repos are synthesized here and
+          # deployed only after ADOPTION.md import. This does not create roles.
+          # The HomeWeb and PersonalWeb OIDC stacks stay in the main app
+          # because their policies import distribution ARNs.
+          pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
+          python3 deployment/deploy_github_access.py cdk.out.github-deploy-access
           # Read-only checks: wait for all in-progress states; fail on errors,
           # failed/rolled-back stacks, unknown states, and timeouts.
           mapfile -t routine_stacks < <(python3 -c 'import json; print("\n".join(json.load(open("deployment/routine-stacks.json"))))')

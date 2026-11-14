@@ -98,6 +98,10 @@ const s3VectorsStack = new S3VectorsStack(app, "s3-vectors-stack", {
   user: iamStack.user,
 });
 
+// These two roles stay in this app. Their policies import CloudFront
+// distribution ARNs from ente-stack and personal-site-stack. Moving the
+// stacks would drop those exports while the roles still import them.
+// Every other repository's deploy role is bin/github-deploy-access.ts.
 const githubOidcStack = new GithubOidcStack(app, "github-oidc-stack", {
   env,
   terminationProtection: true,
