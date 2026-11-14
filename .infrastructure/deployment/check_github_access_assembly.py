@@ -176,4 +176,4 @@ def check_role(stack, template, snapshot):
 
 if __name__ == "__main__":
     check(Path(sys.argv[1]))
-    print("github-deploy-access assembly matches the live IAM snapshots")
+    print("github-deploy-access assembly matches the committed role snapshots")
