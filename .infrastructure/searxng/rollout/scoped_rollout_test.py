@@ -197,8 +197,9 @@ class RolloutTest(unittest.TestCase):
         # Approved deployment isolation replaces the broad/admin deployment with
         # the validated routine allowlist and removes routine retirement cleanup.
         # Pin the exact reviewed non-SearXNG bytes; SearXNG routing is unchanged.
+        # The pinned prefix now synthesizes the GitHub deploy-access app first.
         self.assertEqual(hashlib.sha256(untouched.encode()).hexdigest(),
-                         'a193b4ec1910336ecae018468db1265fc86d0d3cb20d33088dd35ffadf64a3ea')
+                         '6b1ac538b342a00d8ecd8acc61012576110cb05903cb56d1b18613e80489de03')
         self.assertIn('SearXNG was NOT deployed by this run',block)
         self.assertIn('SearXNG: not deployed by this run',block)
         self.assertNotIn('run: .infrastructure/searxng/deploy.sh',source)
