@@ -1,0 +1,20 @@
+{
+  "GitHubActionsBibleVerseProdDeploy": {
+    "confirmed": true,
+    "stackName": "bible-verse-github-oidc-stack",
+    "logicalRoleId": "GithubDeployRoleB0CF66A5",
+    "logicalPolicyId": "GithubDeployRoleDefaultPolicyE8F540D1",
+    "managedPolicyPhysicalName": "bible-Githu-IssBQ7VDyD1X"
+  },
+  "GitHubActionsLegacyNurseryDeploy": {
+    "confirmed": true,
+    "stackName": "LegacyNurseryGithubOidc",
+    "logicalRoleId": "GithubDeployRoleB0CF66A5",
+    "logicalPolicyId": "GithubDeployRoleDefaultPolicyE8F540D1",
+    "managedPolicyPhysicalName": "Legac-Githu-AiZym0AXxYe7"
+  },
+  "GitHubActionsFaithHomeWebProdDeploy": {
+    "confirmed": false,
+    "note": "Tags include ManagedBy=CDK. The read did not find aws:cloudformation tags, and the role is not in bible-verse-github-oidc-stack or LegacyNurseryGithubOidc. A faith OIDC stack name is unconfirmed."
+  }
+}

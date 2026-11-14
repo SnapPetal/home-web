@@ -1,0 +1,281 @@
+{
+  "RoleName": "FaithHomeCdkDeploy",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "AWS": "arn:aws:iam::664759038511:role/GitHubActionsFaithHomeWebProdDeploy"
+        },
+        "Action": "sts:AssumeRole"
+      }
+    ]
+  },
+  "Tags": [],
+  "InlinePolicies": {
+    "FaithHomeCdkDeployPolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": [
+            "cloudformation:DescribeStacks",
+            "cloudformation:DescribeStackEvents",
+            "cloudformation:DescribeStackResources",
+            "cloudformation:ListStackResources",
+            "cloudformation:GetTemplate",
+            "cloudformation:GetStackPolicy",
+            "cloudformation:ListChangeSets"
+          ],
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf",
+          "Effect": "Allow",
+          "Sid": "ReadExactExistingStack"
+        },
+        {
+          "Condition": {
+            "StringLike": {
+              "cloudformation:ChangeSetName": [
+                "faith-isolated-update-*",
+                "arn:aws:cloudformation:us-east-1:664759038511:changeSet/faith-isolated-update-*/*"
+              ]
+            },
+            "ArnEquals": {
+              "cloudformation:RoleArn": "arn:aws:iam::664759038511:role/FaithHomeCfnExecution"
+            }
+          },
+          "Action": "cloudformation:CreateChangeSet",
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf",
+          "Effect": "Allow",
+          "Sid": "CreateFaithChangeSet"
+        },
+        {
+          "Condition": {
+            "StringLike": {
+              "cloudformation:ChangeSetName": [
+                "faith-isolated-update-*",
+                "arn:aws:cloudformation:us-east-1:664759038511:changeSet/faith-isolated-update-*/*"
+              ]
+            }
+          },
+          "Action": [
+            "cloudformation:ExecuteChangeSet",
+            "cloudformation:DeleteChangeSet"
+          ],
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf",
+          "Effect": "Allow",
+          "Sid": "UseFaithChangeSets"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "iam:PassedToService": "cloudformation.amazonaws.com"
+            }
+          },
+          "Action": "iam:PassRole",
+          "Resource": "arn:aws:iam::664759038511:role/FaithHomeCfnExecution",
+          "Effect": "Allow",
+          "Sid": "PassOnlyFaithExecutor"
+        },
+        {
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Resource": "arn:aws:s3:::faith-home-cdk-assets-664759038511-us-east-1/*",
+          "Effect": "Allow",
+          "Sid": "ReadFaithTemplates"
+        },
+        {
+          "Action": "ssm:GetParameter",
+          "Resource": "arn:aws:ssm:us-east-1:664759038511:parameter/cdk-bootstrap/faithh001/version",
+          "Effect": "Allow",
+          "Sid": "ReadFaithBootstrapMarker"
+        },
+        {
+          "Resource": "*",
+          "Effect": "Deny",
+          "NotAction": [
+            "cloudformation:CreateChangeSet",
+            "cloudformation:DeleteChangeSet",
+            "cloudformation:DescribeChangeSet",
+            "cloudformation:DescribeStackEvents",
+            "cloudformation:DescribeStackResources",
+            "cloudformation:DescribeStacks",
+            "cloudformation:ExecuteChangeSet",
+            "cloudformation:GetStackPolicy",
+            "cloudformation:GetTemplate",
+            "cloudformation:ListChangeSets",
+            "cloudformation:ListStackResources",
+            "iam:PassRole",
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "ssm:GetParameter",
+            "s3:GetBucketPolicy",
+            "s3:GetLifecycleConfiguration"
+          ],
+          "Sid": "DenyUnreviewedActions"
+        },
+        {
+          "Action": [
+            "cloudformation:DescribeStacks",
+            "cloudformation:DescribeStackEvents",
+            "cloudformation:DescribeStackResources",
+            "cloudformation:ListStackResources",
+            "cloudformation:GetTemplate",
+            "cloudformation:GetStackPolicy",
+            "cloudformation:ListChangeSets"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyForeignReadExactExistingStack",
+          "NotResource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+        },
+        {
+          "Action": "cloudformation:CreateChangeSet",
+          "Effect": "Deny",
+          "Sid": "DenyForeignCreateFaithChangeSet",
+          "NotResource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+        },
+        {
+          "Condition": {
+            "StringNotLike": {
+              "cloudformation:ChangeSetName": [
+                "faith-isolated-update-*",
+                "arn:aws:cloudformation:us-east-1:664759038511:changeSet/faith-isolated-update-*/*"
+              ]
+            }
+          },
+          "Action": "cloudformation:CreateChangeSet",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongOrMissingCreateFaithChangeSetChangeSetName"
+        },
+        {
+          "Condition": {
+            "ArnNotEquals": {
+              "cloudformation:RoleArn": "arn:aws:iam::664759038511:role/FaithHomeCfnExecution"
+            }
+          },
+          "Action": "cloudformation:CreateChangeSet",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongOrMissingCreateFaithChangeSetRoleArn"
+        },
+        {
+          "Action": [
+            "cloudformation:DescribeChangeSet",
+            "cloudformation:ExecuteChangeSet",
+            "cloudformation:DeleteChangeSet"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyForeignUseFaithChangeSets",
+          "NotResource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+        },
+        {
+          "Condition": {
+            "StringNotLike": {
+              "cloudformation:ChangeSetName": [
+                "faith-isolated-update-*",
+                "arn:aws:cloudformation:us-east-1:664759038511:changeSet/faith-isolated-update-*/*"
+              ]
+            }
+          },
+          "Action": [
+            "cloudformation:ExecuteChangeSet",
+            "cloudformation:DeleteChangeSet"
+          ],
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongOrMissingUseFaithChangeSetsChangeSetName"
+        },
+        {
+          "Action": "iam:PassRole",
+          "Effect": "Deny",
+          "Sid": "DenyForeignPassOnlyFaithExecutor",
+          "NotResource": "arn:aws:iam::664759038511:role/FaithHomeCfnExecution"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "iam:PassedToService": "cloudformation.amazonaws.com"
+            }
+          },
+          "Action": "iam:PassRole",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongOrMissingPassOnlyFaithExecutorPassedToService"
+        },
+        {
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyForeignReadFaithTemplates",
+          "NotResource": "arn:aws:s3:::faith-home-cdk-assets-664759038511-us-east-1/*"
+        },
+        {
+          "Action": "ssm:GetParameter",
+          "Effect": "Deny",
+          "Sid": "DenyForeignReadFaithBootstrapMarker",
+          "NotResource": "arn:aws:ssm:us-east-1:664759038511:parameter/cdk-bootstrap/faithh001/version"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": [
+            "cloudformation:CreateChangeSet",
+            "cloudformation:DeleteChangeSet",
+            "cloudformation:DescribeChangeSet",
+            "cloudformation:DescribeStackEvents",
+            "cloudformation:DescribeStackResources",
+            "cloudformation:DescribeStacks",
+            "cloudformation:ExecuteChangeSet",
+            "cloudformation:GetStackPolicy",
+            "cloudformation:GetTemplate",
+            "cloudformation:ListChangeSets",
+            "cloudformation:ListStackResources",
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "ssm:GetParameter",
+            "s3:GetBucketPolicy",
+            "s3:GetLifecycleConfiguration"
+          ],
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongOrMissingRegion"
+        },
+        {
+          "Action": [
+            "s3:GetBucketPolicy",
+            "s3:GetLifecycleConfiguration"
+          ],
+          "Resource": "arn:aws:s3:::faith-home-cdk-assets-664759038511-us-east-1",
+          "Effect": "Allow",
+          "Sid": "InspectExactAssetImmutabilityPolicy"
+        },
+        {
+          "Action": [
+            "s3:GetBucketPolicy",
+            "s3:GetLifecycleConfiguration"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyForeignAssetPolicyInspection",
+          "NotResource": "arn:aws:s3:::faith-home-cdk-assets-664759038511-us-east-1"
+        },
+        {
+          "Sid": "DescribeExactFaithHomeAppStackChangeSet",
+          "Effect": "Allow",
+          "Action": "cloudformation:DescribeChangeSet",
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

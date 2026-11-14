@@ -25,8 +25,14 @@ def main(argv: list[str]) -> int:
     if not isinstance(ready, list) or any(not isinstance(name, str) for name in ready):
         print("ready.json deploy list is malformed", file=sys.stderr)
         return 1
+    manifest = json.loads((out / "manifest.json").read_text())
+    stack_names = sorted(
+        key
+        for key, value in manifest["artifacts"].items()
+        if value["type"] == "aws:cloudformation:stack"
+    )
     blocked = []
-    for name in assembly.ENTRY_ROLES:
+    for name in stack_names:
         template = json.loads((out / f"{name}.template.json").read_text())
         gate = template["Outputs"]["AdoptionGate"]["Value"]
         if gate != "open":
@@ -39,7 +45,7 @@ def main(argv: list[str]) -> int:
         print("Blocked until import: " + ", ".join(blocked))
         return 0
     for name in ready:
-        if name not in assembly.ENTRY_ROLES:
+        if name not in stack_names:
             print(f"{name} is not a github-deploy-access stack", file=sys.stderr)
             return 1
         status = subprocess.run(

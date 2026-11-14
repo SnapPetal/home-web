@@ -1,0 +1,419 @@
+{
+  "RoleName": "BibleVerseCdkDeploy",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "Bible isolated foundation. Application deployment activation disabled; see reviewed candidate manifest.",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "AWS": "arn:aws:iam::664759038511:role/GitHubActionsBibleVerseProdDeploy"
+        },
+        "Action": "sts:AssumeRole"
+      }
+    ]
+  },
+  "Tags": [
+    {
+      "Key": "Project",
+      "Value": "BibleVerse"
+    },
+    {
+      "Key": "Phase",
+      "Value": "FoundationOnly"
+    }
+  ],
+  "InlinePolicies": {
+    "FoundationStagedPolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": [
+            "cloudformation:DescribeStacks",
+            "cloudformation:DescribeStackResource"
+          ],
+          "Resource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b"
+          ],
+          "Effect": "Allow",
+          "Sid": "AppStackReads"
+        },
+        {
+          "Action": [
+            "cloudformation:DescribeChangeSet",
+            "cloudformation:GetTemplate"
+          ],
+          "Resource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b",
+            "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*"
+          ],
+          "Effect": "Allow",
+          "Sid": "AppChangeSetReads"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "cloudformation:RoleArn": "arn:aws:iam::664759038511:role/BibleVerseCfnExecution"
+            }
+          },
+          "Action": [
+            "cloudformation:CreateChangeSet"
+          ],
+          "Resource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b",
+            "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*"
+          ],
+          "Effect": "Allow",
+          "Sid": "CreateExactExecutor"
+        },
+        {
+          "Action": [
+            "cloudformation:ExecuteChangeSet"
+          ],
+          "Resource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b",
+            "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*"
+          ],
+          "Effect": "Allow",
+          "Sid": "ExecuteAppChangeSets"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "iam:PassedToService": "cloudformation.amazonaws.com"
+            }
+          },
+          "Action": [
+            "iam:PassRole"
+          ],
+          "Resource": [
+            "arn:aws:iam::664759038511:role/BibleVerseCfnExecution"
+          ],
+          "Effect": "Allow",
+          "Sid": "PassOnlyExecutor"
+        },
+        {
+          "Action": [
+            "lambda:GetFunctionConfiguration",
+            "lambda:GetRuntimeManagementConfig",
+            "lambda:GetFunctionScalingConfig",
+            "lambda:GetProvisionedConcurrencyConfig"
+          ],
+          "Resource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F:*",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB:*"
+          ],
+          "Effect": "Allow",
+          "Sid": "VersionObservations"
+        },
+        {
+          "Action": [
+            "lambda:GetAlias"
+          ],
+          "Resource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+          ],
+          "Effect": "Allow",
+          "Sid": "LiveAliasObservations"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "s3:ResourceAccount": "664759038511"
+            }
+          },
+          "Action": [
+            "s3:GetBucketLocation",
+            "s3:GetBucketVersioning",
+            "s3:GetEncryptionConfiguration",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketOwnershipControls",
+            "s3:GetBucketPolicy",
+            "s3:GetLifecycleConfiguration"
+          ],
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1"
+          ],
+          "Effect": "Allow",
+          "Sid": "PrivateBucketMetadata"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "s3:ResourceAccount": "664759038511"
+            }
+          },
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Allow",
+          "Sid": "PrivateAppReceipts"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "kms:EncryptionContext:aws:lambda:FunctionArn": [
+                "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+                "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+              ],
+              "kms:CallerAccount": "664759038511"
+            }
+          },
+          "Action": [
+            "kms:Decrypt"
+          ],
+          "Resource": [
+            "arn:aws:kms:us-east-1:664759038511:key/cac5a756-a7d8-4236-8c1c-a89329779bbf"
+          ],
+          "Effect": "Allow",
+          "Sid": "PrivateFunctionConfigDecrypt"
+        },
+        {
+          "Action": [
+            "cloudformation:CreateChangeSet",
+            "cloudformation:DescribeChangeSet",
+            "cloudformation:ExecuteChangeSet",
+            "cloudformation:GetTemplate"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*",
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b"
+          ],
+          "Sid": "DenyForeignResource0"
+        },
+        {
+          "Action": [
+            "cloudformation:DescribeStackResource",
+            "cloudformation:DescribeStacks"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b"
+          ],
+          "Sid": "DenyForeignResource1"
+        },
+        {
+          "Action": [
+            "iam:PassRole"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:iam::664759038511:role/BibleVerseCfnExecution"
+          ],
+          "Sid": "DenyForeignResource2"
+        },
+        {
+          "Action": [
+            "kms:Decrypt"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:kms:us-east-1:664759038511:key/cac5a756-a7d8-4236-8c1c-a89329779bbf"
+          ],
+          "Sid": "DenyForeignResource3"
+        },
+        {
+          "Action": [
+            "lambda:GetAlias"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+          ],
+          "Sid": "DenyForeignResource4"
+        },
+        {
+          "Action": [
+            "lambda:GetFunctionConfiguration",
+            "lambda:GetFunctionScalingConfig",
+            "lambda:GetProvisionedConcurrencyConfig",
+            "lambda:GetRuntimeManagementConfig"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F:*",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB:*"
+          ],
+          "Sid": "DenyForeignResource5"
+        },
+        {
+          "Action": [
+            "s3:GetBucketLocation",
+            "s3:GetBucketOwnershipControls",
+            "s3:GetBucketPolicy",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketVersioning",
+            "s3:GetEncryptionConfiguration",
+            "s3:GetLifecycleConfiguration"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1"
+          ],
+          "Sid": "DenyForeignResource6"
+        },
+        {
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Sid": "DenyForeignResource7"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "cloudformation:RoleArn": "arn:aws:iam::664759038511:role/BibleVerseCfnExecution"
+            }
+          },
+          "Action": [
+            "cloudformation:CreateChangeSet"
+          ],
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongExecutor"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "iam:PassedToService": "cloudformation.amazonaws.com"
+            }
+          },
+          "Action": [
+            "iam:PassRole"
+          ],
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongPassService"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "s3:ResourceAccount": "664759038511"
+            }
+          },
+          "Action": [
+            "s3:GetBucketLocation",
+            "s3:GetBucketVersioning",
+            "s3:GetEncryptionConfiguration",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketOwnershipControls",
+            "s3:GetBucketPolicy",
+            "s3:GetLifecycleConfiguration",
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongS3Owner"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "kms:CallerAccount": "664759038511"
+            }
+          },
+          "Action": [
+            "kms:Decrypt"
+          ],
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongKmsAccount"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "kms:EncryptionContext:aws:lambda:FunctionArn": [
+                "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+                "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+              ]
+            }
+          },
+          "Action": [
+            "kms:Decrypt"
+          ],
+          "Resource": "arn:aws:kms:us-east-1:664759038511:key/cac5a756-a7d8-4236-8c1c-a89329779bbf",
+          "Effect": "Deny",
+          "Sid": "DenyWrongFunctionContext"
+        },
+        {
+          "Resource": "*",
+          "Effect": "Deny",
+          "NotAction": [
+            "cloudformation:CreateChangeSet",
+            "cloudformation:DescribeChangeSet",
+            "cloudformation:DescribeEvents",
+            "cloudformation:DescribeStackResource",
+            "cloudformation:DescribeStacks",
+            "cloudformation:ExecuteChangeSet",
+            "cloudformation:GetTemplate",
+            "iam:PassRole",
+            "kms:Decrypt",
+            "lambda:GetAlias",
+            "lambda:GetFunctionConfiguration",
+            "lambda:GetFunctionScalingConfig",
+            "lambda:GetProvisionedConcurrencyConfig",
+            "lambda:GetRuntimeManagementConfig",
+            "s3:GetBucketLocation",
+            "s3:GetBucketOwnershipControls",
+            "s3:GetBucketPolicy",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketVersioning",
+            "s3:GetEncryptionConfiguration",
+            "s3:GetLifecycleConfiguration",
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Sid": "DenyEveryOtherAction"
+        },
+        {
+          "Condition": {
+            "ArnNotEquals": {
+              "aws:PrincipalArn": "arn:aws:iam::664759038511:role/BibleVerseCdkDeploy"
+            }
+          },
+          "Action": "*",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyOtherOrMissingPrincipal"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": "*",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyOtherOrMissingRegion"
+        },
+        {
+          "Sid": "ReadCloudFormationValidationEvents",
+          "Effect": "Allow",
+          "Action": "cloudformation:DescribeEvents",
+          "Resource": "*"
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

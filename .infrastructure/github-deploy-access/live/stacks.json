@@ -1,0 +1,46 @@
+[
+  {
+    "stackName": "faith-home-entry-stack",
+    "snapshot": "GitHubActionsFaithHomeWebProdDeploy.json"
+  },
+  {
+    "stackName": "faith-home-cdk-deploy-stack",
+    "snapshot": "FaithHomeCdkDeploy.json"
+  },
+  {
+    "stackName": "faith-home-file-publisher-stack",
+    "snapshot": "FaithHomeCdkFilePublisher.json"
+  },
+  {
+    "stackName": "faith-home-cfn-execution-stack",
+    "snapshot": "FaithHomeCfnExecution.json"
+  },
+  {
+    "stackName": "bible-verse-entry-stack",
+    "snapshot": "GitHubActionsBibleVerseProdDeploy.json"
+  },
+  {
+    "stackName": "bible-verse-cdk-deploy-stack",
+    "snapshot": "BibleVerseCdkDeploy.json"
+  },
+  {
+    "stackName": "bible-verse-file-publisher-stack",
+    "snapshot": "BibleVerseCdkFilePublisher.json"
+  },
+  {
+    "stackName": "bible-verse-cfn-execution-stack",
+    "snapshot": "BibleVerseCfnExecution.json"
+  },
+  {
+    "stackName": "legacy-nursery-entry-stack",
+    "snapshot": "GitHubActionsLegacyNurseryDeploy.json"
+  },
+  {
+    "stackName": "atlas-bedrock-invoke-stack",
+    "snapshot": "GitHubActionsAtlasBedrockInvoke.json"
+  },
+  {
+    "stackName": "github-oidc-provider-stack",
+    "provider": "oidc-provider.json"
+  }
+]
