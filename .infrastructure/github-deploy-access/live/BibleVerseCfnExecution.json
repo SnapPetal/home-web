@@ -1,0 +1,548 @@
+{
+  "RoleName": "BibleVerseCfnExecution",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "Bible isolated foundation. Application deployment activation disabled; see reviewed candidate manifest.",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "Service": "cloudformation.amazonaws.com"
+        },
+        "Action": "sts:AssumeRole"
+      }
+    ]
+  },
+  "Tags": [
+    {
+      "Key": "Project",
+      "Value": "BibleVerse"
+    },
+    {
+      "Key": "Phase",
+      "Value": "FoundationOnly"
+    }
+  ],
+  "InlinePolicies": {
+    "FoundationStagedPolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": [
+            "lambda:UpdateFunctionCode",
+            "lambda:GetFunction",
+            "lambda:GetFunctionCodeSigningConfig",
+            "lambda:GetFunctionRecursionConfig",
+            "lambda:GetRuntimeManagementConfig",
+            "lambda:GetFunctionScalingConfig",
+            "lambda:ListTags",
+            "lambda:UpdateFunctionConfiguration"
+          ],
+          "Resource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "kms:EncryptionContext:aws:lambda:FunctionArn": [
+                "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+                "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+              ],
+              "kms:CallerAccount": "664759038511"
+            }
+          },
+          "Action": "kms:Decrypt",
+          "Resource": "arn:aws:kms:us-east-1:664759038511:key/cac5a756-a7d8-4236-8c1c-a89329779bbf",
+          "Effect": "Allow"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "iam:PassedToService": "lambda.amazonaws.com"
+            }
+          },
+          "Action": "iam:PassRole",
+          "Resource": [
+            "arn:aws:iam::664759038511:role/bible-verse-stack-AboutFunctionServiceRoleDBE90D37-HSEVI7TOJ0PB",
+            "arn:aws:iam::664759038511:role/bible-verse-stack-RandomBibleVerseFunctionServiceR-1VU8PTDC78P7Y"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Action": "ssm:GetParameters",
+          "Resource": "arn:aws:ssm:us-east-1:664759038511:parameter/cdk-bootstrap/hnb659fds/version",
+          "Effect": "Allow"
+        },
+        {
+          "Action": [
+            "iam:GetRole",
+            "iam:ListRolePolicies",
+            "iam:ListAttachedRolePolicies",
+            "iam:GetRolePolicy"
+          ],
+          "Resource": [
+            "arn:aws:iam::664759038511:role/bible-verse-stack-AboutFunctionServiceRoleDBE90D37-HSEVI7TOJ0PB",
+            "arn:aws:iam::664759038511:role/bible-verse-stack-RandomBibleVerseFunctionServiceR-1VU8PTDC78P7Y",
+            "arn:aws:iam::664759038511:role/bible-verse-stack-CustomCDKBucketDeployment8693BB6-1NKKCS9ZI9T9R",
+            "arn:aws:iam::664759038511:role/bible-verse-stack-CustomS3AutoDeleteObjectsCustomR-8FEPI2S0DK8E"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Action": "logs:ListTagsForResource",
+          "Resource": [
+            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-AboutFunction",
+            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-RandomBibleVerseFunction"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Action": "logs:GetDataProtectionPolicy",
+          "Resource": [
+            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-AboutFunction:*",
+            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-RandomBibleVerseFunction:*"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Action": [
+            "logs:DescribeLogGroups",
+            "logs:DescribeIndexPolicies",
+            "logs:DescribeResourcePolicies"
+          ],
+          "Resource": "*",
+          "Effect": "Allow"
+        },
+        {
+          "Action": "apigateway:GET",
+          "Resource": "arn:aws:apigateway:us-east-1::/domainnames/bibleverse.thonbecker.com",
+          "Effect": "Allow"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "s3:ResourceAccount": "664759038511"
+            }
+          },
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Resource": "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+          "Effect": "Allow"
+        },
+        {
+          "Action": [
+            "lambda:PublishVersion",
+            "lambda:ListVersionsByFunction"
+          ],
+          "Resource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Action": [
+            "lambda:GetFunctionConfiguration",
+            "lambda:GetProvisionedConcurrencyConfig",
+            "lambda:GetRuntimeManagementConfig",
+            "lambda:GetFunctionScalingConfig"
+          ],
+          "Resource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F:*",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB:*"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Action": [
+            "lambda:GetAlias",
+            "lambda:UpdateAlias"
+          ],
+          "Resource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F:*",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB:*"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Action": "lambda:UpdateFunctionCode",
+          "Resource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB:$LATEST"
+          ],
+          "Effect": "Allow"
+        },
+        {
+          "Action": "apigateway:GET",
+          "Effect": "Deny",
+          "NotResource": "arn:aws:apigateway:us-east-1::/domainnames/bibleverse.thonbecker.com"
+        },
+        {
+          "Action": "iam:PassRole",
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:iam::664759038511:role/bible-verse-stack-AboutFunctionServiceRoleDBE90D37-HSEVI7TOJ0PB",
+            "arn:aws:iam::664759038511:role/bible-verse-stack-RandomBibleVerseFunctionServiceR-1VU8PTDC78P7Y"
+          ]
+        },
+        {
+          "Action": "kms:Decrypt",
+          "Effect": "Deny",
+          "NotResource": "arn:aws:kms:us-east-1:664759038511:key/cac5a756-a7d8-4236-8c1c-a89329779bbf"
+        },
+        {
+          "Action": [
+            "lambda:GetAlias",
+            "lambda:UpdateAlias"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F:*",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB:*"
+          ]
+        },
+        {
+          "Action": [
+            "lambda:GetFunction",
+            "lambda:GetFunctionCodeSigningConfig",
+            "lambda:GetFunctionRecursionConfig",
+            "lambda:ListTags",
+            "lambda:ListVersionsByFunction",
+            "lambda:PublishVersion",
+            "lambda:UpdateFunctionConfiguration"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+          ]
+        },
+        {
+          "Action": [
+            "lambda:GetFunctionConfiguration",
+            "lambda:GetFunctionScalingConfig",
+            "lambda:GetProvisionedConcurrencyConfig",
+            "lambda:GetRuntimeManagementConfig"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F:*",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB:*"
+          ]
+        },
+        {
+          "Action": "lambda:UpdateFunctionCode",
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB",
+            "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB:$LATEST"
+          ]
+        },
+        {
+          "Action": [
+            "logs:DescribeIndexPolicies",
+            "logs:DescribeLogGroups",
+            "logs:DescribeResourcePolicies"
+          ],
+          "Effect": "Deny",
+          "NotResource": "*"
+        },
+        {
+          "Action": "logs:GetDataProtectionPolicy",
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-AboutFunction:*",
+            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-RandomBibleVerseFunction:*"
+          ]
+        },
+        {
+          "Action": "logs:ListTagsForResource",
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-AboutFunction",
+            "arn:aws:logs:us-east-1:664759038511:log-group:/aws/lambda/BibleVerseStack-RandomBibleVerseFunction"
+          ]
+        },
+        {
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Effect": "Deny",
+          "NotResource": "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar"
+        },
+        {
+          "Action": "ssm:GetParameters",
+          "Effect": "Deny",
+          "NotResource": "arn:aws:ssm:us-east-1:664759038511:parameter/cdk-bootstrap/hnb659fds/version"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "s3:ResourceAccount": "664759038511"
+            }
+          },
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion"
+          ],
+          "Resource": "*",
+          "Effect": "Deny"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "kms:CallerAccount": "664759038511"
+            }
+          },
+          "Action": "kms:Decrypt",
+          "Resource": "*",
+          "Effect": "Deny"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "kms:EncryptionContext:aws:lambda:FunctionArn": [
+                "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-AboutFunctionAC87887C-wAQ2Yfm0gK8F",
+                "arn:aws:lambda:us-east-1:664759038511:function:bible-verse-stack-RandomBibleVerseFunctionFDC072CB-gnvb3C8pZGqB"
+              ]
+            }
+          },
+          "Action": "kms:Decrypt",
+          "Resource": "arn:aws:kms:us-east-1:664759038511:key/cac5a756-a7d8-4236-8c1c-a89329779bbf",
+          "Effect": "Deny"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "iam:PassedToService": "lambda.amazonaws.com"
+            }
+          },
+          "Action": "iam:PassRole",
+          "Resource": "*",
+          "Effect": "Deny"
+        },
+        {
+          "Condition": {
+            "ArnNotEquals": {
+              "aws:PrincipalArn": "arn:aws:iam::664759038511:role/BibleVerseCfnExecution"
+            }
+          },
+          "Action": "*",
+          "Resource": "*",
+          "Effect": "Deny"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": "*",
+          "Resource": "*",
+          "Effect": "Deny"
+        },
+        {
+          "Action": [
+            "iam:GetRole",
+            "iam:ListAttachedRolePolicies",
+            "iam:ListRolePolicies",
+            "iam:GetRolePolicy"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:iam::664759038511:role/bible-verse-stack-AboutFunctionServiceRoleDBE90D37-HSEVI7TOJ0PB",
+            "arn:aws:iam::664759038511:role/bible-verse-stack-RandomBibleVerseFunctionServiceR-1VU8PTDC78P7Y",
+            "arn:aws:iam::664759038511:role/bible-verse-stack-CustomCDKBucketDeployment8693BB6-1NKKCS9ZI9T9R",
+            "arn:aws:iam::664759038511:role/bible-verse-stack-CustomS3AutoDeleteObjectsCustomR-8FEPI2S0DK8E"
+          ]
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": [
+    {
+      "PolicyName": "BibleVerseProviderReadGuard",
+      "PolicyArn": "arn:aws:iam::664759038511:policy/BibleVerseProviderReadGuard",
+      "PolicyPath": "/",
+      "PolicyDescription": "Bible executor provider reads and exact global guard. Attach only to BibleVerseCfnExecution.",
+      "DefaultVersionId": "v3",
+      "PolicyDocument": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Action": "lambda:GetLayerVersion",
+            "Resource": "arn:aws:lambda:us-east-1:664759038511:layer:DeployBibleVerseAwsCliLayer2ED68A0E:19",
+            "Effect": "Allow"
+          },
+          {
+            "Action": "lambda:GetLayerVersion",
+            "Effect": "Deny",
+            "NotResource": "arn:aws:lambda:us-east-1:664759038511:layer:DeployBibleVerseAwsCliLayer2ED68A0E:19"
+          },
+          {
+            "Action": [
+              "s3:GetAccelerateConfiguration",
+              "s3:GetLifecycleConfiguration",
+              "s3:GetBucketPublicAccessBlock",
+              "s3:GetAnalyticsConfiguration",
+              "s3:GetBucketCORS",
+              "s3:GetEncryptionConfiguration",
+              "s3:GetInventoryConfiguration",
+              "s3:GetBucketLogging",
+              "s3:GetMetricsConfiguration",
+              "s3:GetBucketNotification",
+              "s3:GetBucketVersioning",
+              "s3:GetReplicationConfiguration",
+              "s3:GetBucketWebsite",
+              "s3:GetBucketObjectLockConfiguration",
+              "s3:GetBucketTagging",
+              "s3:ListTagsForResource",
+              "s3:GetBucketAbac",
+              "s3:GetBucketOwnershipControls",
+              "s3:GetIntelligentTieringConfiguration",
+              "s3:GetBucketMetadataTableConfiguration",
+              "s3:ListBucket"
+            ],
+            "Resource": "arn:aws:s3:::bible-verse-data-files",
+            "Effect": "Allow"
+          },
+          {
+            "Action": [
+              "s3:GetAccelerateConfiguration",
+              "s3:GetLifecycleConfiguration",
+              "s3:GetBucketPublicAccessBlock",
+              "s3:GetAnalyticsConfiguration",
+              "s3:GetBucketCORS",
+              "s3:GetEncryptionConfiguration",
+              "s3:GetInventoryConfiguration",
+              "s3:GetBucketLogging",
+              "s3:GetMetricsConfiguration",
+              "s3:GetBucketNotification",
+              "s3:GetBucketVersioning",
+              "s3:GetReplicationConfiguration",
+              "s3:GetBucketWebsite",
+              "s3:GetBucketObjectLockConfiguration",
+              "s3:GetBucketTagging",
+              "s3:ListTagsForResource",
+              "s3:GetBucketAbac",
+              "s3:GetBucketOwnershipControls",
+              "s3:GetIntelligentTieringConfiguration",
+              "s3:GetBucketMetadataTableConfiguration",
+              "s3:ListBucket"
+            ],
+            "Effect": "Deny",
+            "NotResource": "arn:aws:s3:::bible-verse-data-files"
+          },
+          {
+            "Resource": "*",
+            "Effect": "Deny",
+            "NotAction": [
+              "apigateway:GET",
+              "iam:GetRole",
+              "iam:GetRolePolicy",
+              "iam:ListAttachedRolePolicies",
+              "iam:ListRolePolicies",
+              "iam:PassRole",
+              "kms:Decrypt",
+              "lambda:GetAlias",
+              "lambda:GetFunction",
+              "lambda:GetFunctionCodeSigningConfig",
+              "lambda:GetFunctionConfiguration",
+              "lambda:GetFunctionRecursionConfig",
+              "lambda:GetFunctionScalingConfig",
+              "lambda:GetLayerVersion",
+              "lambda:GetProvisionedConcurrencyConfig",
+              "lambda:GetRuntimeManagementConfig",
+              "lambda:ListTags",
+              "lambda:ListVersionsByFunction",
+              "lambda:PublishVersion",
+              "lambda:UpdateAlias",
+              "lambda:UpdateFunctionCode",
+              "lambda:UpdateFunctionConfiguration",
+              "logs:DescribeIndexPolicies",
+              "logs:DescribeLogGroups",
+              "logs:DescribeResourcePolicies",
+              "logs:GetDataProtectionPolicy",
+              "logs:ListTagsForResource",
+              "s3:GetAccelerateConfiguration",
+              "s3:GetAnalyticsConfiguration",
+              "s3:GetBucketAbac",
+              "s3:GetBucketCORS",
+              "s3:GetBucketLogging",
+              "s3:GetBucketMetadataTableConfiguration",
+              "s3:GetBucketNotification",
+              "s3:GetBucketObjectLockConfiguration",
+              "s3:GetBucketOwnershipControls",
+              "s3:GetBucketPublicAccessBlock",
+              "s3:GetBucketTagging",
+              "s3:GetBucketVersioning",
+              "s3:GetBucketWebsite",
+              "s3:GetEncryptionConfiguration",
+              "s3:GetIntelligentTieringConfiguration",
+              "s3:GetInventoryConfiguration",
+              "s3:GetLifecycleConfiguration",
+              "s3:GetMetricsConfiguration",
+              "s3:GetObject",
+              "s3:GetObjectVersion",
+              "s3:GetReplicationConfiguration",
+              "s3:ListBucket",
+              "s3:ListTagsForResource",
+              "ssm:GetParameters",
+              "kms:DescribeKey"
+            ]
+          },
+          {
+            "Condition": {
+              "StringNotEquals": {
+                "aws:RequestedRegion": "us-east-1"
+              }
+            },
+            "Action": "*",
+            "Resource": "*",
+            "Effect": "Deny"
+          },
+          {
+            "Condition": {
+              "ArnNotEquals": {
+                "aws:PrincipalArn": "arn:aws:iam::664759038511:role/BibleVerseCfnExecution"
+              }
+            },
+            "Action": "*",
+            "Resource": "*",
+            "Effect": "Deny"
+          },
+          {
+            "Sid": "DescribeExactLambdaManagedKey",
+            "Effect": "Allow",
+            "Action": "kms:DescribeKey",
+            "Resource": "arn:aws:kms:us-east-1:664759038511:key/cac5a756-a7d8-4236-8c1c-a89329779bbf"
+          },
+          {
+            "Sid": "DenyDescribeOtherKmsKeys",
+            "Effect": "Deny",
+            "Action": "kms:DescribeKey",
+            "NotResource": "arn:aws:kms:us-east-1:664759038511:key/cac5a756-a7d8-4236-8c1c-a89329779bbf"
+          }
+        ]
+      }
+    }
+  ]
+}

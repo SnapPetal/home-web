@@ -1,0 +1,57 @@
+{
+  "RoleName": "GitHubActionsAtlasBedrockInvoke",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "Bedrock model invocation for Atlas feature/agent-foundation only. No deployment or IAM administration.",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "Federated": "arn:aws:iam::664759038511:oidc-provider/token.actions.githubusercontent.com"
+        },
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {
+          "StringEquals": {
+            "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/atlas-agents@1449351807:ref:refs/heads/feature/agent-foundation",
+              "repo:SnapPetal@6395602/atlas-agents@1449351807:ref:refs/heads/main"
+            ],
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  },
+  "Tags": [],
+  "InlinePolicies": {
+    "AtlasSonnet46InvokeOnly": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Sid": "InvokeSelectedUSProfile",
+          "Effect": "Allow",
+          "Action": "bedrock:InvokeModel",
+          "Resource": "arn:aws:bedrock:us-east-1:664759038511:inference-profile/us.anthropic.claude-sonnet-4-6"
+        },
+        {
+          "Sid": "InvokeProfileModelsOnly",
+          "Effect": "Allow",
+          "Action": "bedrock:InvokeModel",
+          "Resource": [
+            "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-6",
+            "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-sonnet-4-6",
+            "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-sonnet-4-6"
+          ],
+          "Condition": {
+            "StringEquals": {
+              "bedrock:InferenceProfileArn": "arn:aws:bedrock:us-east-1:664759038511:inference-profile/us.anthropic.claude-sonnet-4-6"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

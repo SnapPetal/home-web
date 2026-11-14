@@ -1,0 +1,122 @@
+{
+  "RoleName": "GitHubActionsBibleVerseProdDeploy",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "GitHub Actions deploy role for SnapPetal/bible-verse (production)",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "Federated": "arn:aws:iam::664759038511:oidc-provider/token.actions.githubusercontent.com"
+        },
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {
+          "StringEquals": {
+            "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/bible-verse@395871434:environment:production",
+              "repo:SnapPetal/bible-verse:environment:production"
+            ],
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  },
+  "Tags": [
+    {
+      "Key": "Purpose",
+      "Value": "github-actions-cdk-deploy"
+    },
+    {
+      "Key": "Repository",
+      "Value": "SnapPetal/bible-verse"
+    },
+    {
+      "Key": "ManagedBy",
+      "Value": "CDK"
+    }
+  ],
+  "InlinePolicies": {
+    "GithubDeployRoleDefaultPolicyE8F540D1": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": [
+            "sts:AssumeRole"
+          ],
+          "Resource": [
+            "arn:aws:iam::664759038511:role/BibleVerseCdkDeploy",
+            "arn:aws:iam::664759038511:role/BibleVerseCdkFilePublisher"
+          ],
+          "Effect": "Allow",
+          "Sid": "OnlyBibleDedicatedRoles"
+        },
+        {
+          "Action": [
+            "cloudformation:DescribeStacks"
+          ],
+          "Resource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b"
+          ],
+          "Effect": "Allow",
+          "Sid": "ReadOnlyBibleStack"
+        },
+        {
+          "Action": [
+            "cloudformation:DescribeStacks"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/bible-verse-stack/fa26c080-376d-11ed-b814-122748dfbf1b"
+          ],
+          "Sid": "DenyForeignResource0"
+        },
+        {
+          "Action": [
+            "sts:AssumeRole"
+          ],
+          "Effect": "Deny",
+          "NotResource": [
+            "arn:aws:iam::664759038511:role/BibleVerseCdkDeploy",
+            "arn:aws:iam::664759038511:role/BibleVerseCdkFilePublisher"
+          ],
+          "Sid": "DenyForeignResource1"
+        },
+        {
+          "Resource": "*",
+          "Effect": "Deny",
+          "NotAction": [
+            "cloudformation:DescribeStacks",
+            "sts:AssumeRole"
+          ],
+          "Sid": "DenyEveryOtherAction"
+        },
+        {
+          "Condition": {
+            "ArnNotEquals": {
+              "aws:PrincipalArn": "arn:aws:iam::664759038511:role/GitHubActionsBibleVerseProdDeploy"
+            }
+          },
+          "Action": "*",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyOtherOrMissingPrincipal"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": "*",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyOtherOrMissingRegion"
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

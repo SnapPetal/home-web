@@ -1,0 +1,272 @@
+{
+  "RoleName": "BibleVerseCdkFilePublisher",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "Bible isolated foundation. Application deployment activation disabled; see reviewed candidate manifest.",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "AWS": "arn:aws:iam::664759038511:role/GitHubActionsBibleVerseProdDeploy"
+        },
+        "Action": "sts:AssumeRole"
+      }
+    ]
+  },
+  "Tags": [
+    {
+      "Key": "Project",
+      "Value": "BibleVerse"
+    },
+    {
+      "Key": "Phase",
+      "Value": "FoundationOnly"
+    }
+  ],
+  "InlinePolicies": {
+    "FoundationStagedPolicy": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": [
+            "s3:GetBucketLocation",
+            "s3:GetBucketVersioning",
+            "s3:GetEncryptionConfiguration",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketOwnershipControls",
+            "s3:GetBucketPolicy",
+            "s3:GetLifecycleConfiguration",
+            "s3:ListBucket"
+          ],
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1"
+          ],
+          "Effect": "Allow",
+          "Sid": "AllowScope0"
+        },
+        {
+          "Action": [
+            "s3:GetBucketLocation",
+            "s3:GetBucketVersioning",
+            "s3:GetEncryptionConfiguration",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketOwnershipControls",
+            "s3:GetBucketPolicy",
+            "s3:GetLifecycleConfiguration",
+            "s3:ListBucket"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyForeignResource0",
+          "NotResource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1"
+          ]
+        },
+        {
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "s3:PutObject"
+          ],
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Allow",
+          "Sid": "AllowScope1"
+        },
+        {
+          "Action": [
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "s3:PutObject"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyForeignResource1",
+          "NotResource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ]
+        },
+        {
+          "Resource": "*",
+          "Effect": "Deny",
+          "NotAction": [
+            "s3:GetBucketLocation",
+            "s3:GetBucketOwnershipControls",
+            "s3:GetBucketPolicy",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketVersioning",
+            "s3:GetEncryptionConfiguration",
+            "s3:GetLifecycleConfiguration",
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "s3:ListBucket",
+            "s3:PutObject"
+          ],
+          "Sid": "DenyEveryOtherAction"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": "*",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyOtherOrMissingRegion"
+        },
+        {
+          "Condition": {
+            "ArnNotEquals": {
+              "aws:PrincipalArn": "arn:aws:iam::664759038511:role/BibleVerseCdkFilePublisher"
+            }
+          },
+          "Action": "*",
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyOtherOrMissingPrincipal"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "s3:ResourceAccount": "664759038511"
+            }
+          },
+          "Action": [
+            "s3:GetBucketLocation",
+            "s3:GetBucketOwnershipControls",
+            "s3:GetBucketPolicy",
+            "s3:GetBucketPublicAccessBlock",
+            "s3:GetBucketVersioning",
+            "s3:GetEncryptionConfiguration",
+            "s3:GetLifecycleConfiguration",
+            "s3:GetObject",
+            "s3:GetObjectVersion",
+            "s3:ListBucket",
+            "s3:PutObject"
+          ],
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongOrMissingS3Owner"
+        },
+        {
+          "Condition": {
+            "BoolIfExists": {
+              "s3:ObjectCreationOperation": "false"
+            }
+          },
+          "Action": "s3:PutObject",
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyMultipartOrMissingCreationContext"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "s3:if-none-match": "*"
+            }
+          },
+          "Action": "s3:PutObject",
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Deny",
+          "Sid": "RequireIfNoneMatchStar"
+        },
+        {
+          "Condition": {
+            "Null": {
+              "s3:x-amz-server-side-encryption": "false"
+            },
+            "StringNotEquals": {
+              "s3:x-amz-server-side-encryption": "AES256"
+            }
+          },
+          "Action": "s3:PutObject",
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyNonAes256Header"
+        },
+        {
+          "Condition": {
+            "Null": {
+              "s3:x-amz-server-side-encryption-customer-algorithm": "false"
+            }
+          },
+          "Action": "s3:PutObject",
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyCustomerEncryption"
+        },
+        {
+          "Condition": {
+            "Null": {
+              "s3:x-amz-server-side-encryption-aws-kms-key-id": "false"
+            }
+          },
+          "Action": "s3:PutObject",
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyKmsKeyHeader"
+        },
+        {
+          "Condition": {
+            "Null": {
+              "s3:x-amz-copy-source": "false"
+            }
+          },
+          "Action": "s3:PutObject",
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyCopySource"
+        },
+        {
+          "Condition": {
+            "Null": {
+              "s3:x-amz-storage-class": "false"
+            },
+            "StringNotEquals": {
+              "s3:x-amz-storage-class": "STANDARD"
+            }
+          },
+          "Action": "s3:PutObject",
+          "Resource": [
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.jar",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/assets/*.zip",
+            "arn:aws:s3:::bible-verse-cdk-assets-664759038511-us-east-1/reviews/*.json"
+          ],
+          "Effect": "Deny",
+          "Sid": "DenyNonStandardStorage"
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

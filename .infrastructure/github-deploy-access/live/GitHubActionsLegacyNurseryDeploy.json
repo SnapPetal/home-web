@@ -1,0 +1,66 @@
+{
+  "RoleName": "GitHubActionsLegacyNurseryDeploy",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "GitHub Actions deploy role for SnapPetal/legacy-nursery (production)",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "Federated": "arn:aws:iam::664759038511:oidc-provider/token.actions.githubusercontent.com"
+        },
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {
+          "StringEquals": {
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+            "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal/legacy-nursery:environment:production",
+              "repo:SnapPetal@6395602/legacy-nursery@1399010420:environment:production"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "Tags": [
+    {
+      "Key": "Project",
+      "Value": "LegacyNursery"
+    },
+    {
+      "Key": "Environment",
+      "Value": "Production"
+    },
+    {
+      "Key": "Purpose",
+      "Value": "github-actions-cdk-deploy"
+    },
+    {
+      "Key": "Repository",
+      "Value": "SnapPetal/legacy-nursery"
+    },
+    {
+      "Key": "ManagedBy",
+      "Value": "CDK"
+    }
+  ],
+  "InlinePolicies": {
+    "GithubDeployRoleDefaultPolicyE8F540D1": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": [
+            "sts:AssumeRole",
+            "sts:TagSession"
+          ],
+          "Resource": "arn:aws:iam::664759038511:role/cdk-hnb659fds-*",
+          "Effect": "Allow",
+          "Sid": "AssumeCdkBootstrapRoles"
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

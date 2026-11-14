@@ -11,6 +11,11 @@ ACCESS = ROOT / "github-deploy-access"
 DEPLOY = (ROOT.parent / ".github" / "workflows" / "deploy.yml").read_text()
 
 
+def _actions(statement):
+    action = statement.get("Action", [])
+    return [action] if isinstance(action, str) else list(action)
+
+
 class GithubAccessSourceTests(unittest.TestCase):
     def test_workflow_synthesizes_the_app_before_routine_deploys(self):
         synth = 'pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access'
@@ -20,39 +25,35 @@ class GithubAccessSourceTests(unittest.TestCase):
         self.assertLess(DEPLOY.index(script), DEPLOY.index("pnpm cdk deploy"))
         self.assertLess(DEPLOY.index(script), DEPLOY.index(routine))
 
-    def test_ready_list_and_provider_stay_closed(self):
+    def test_ready_list_stays_empty_and_provider_matches_the_live_read(self):
         self.assertEqual(json.loads((ACCESS / "ready.json").read_text())["deploy"], [])
-        provider = json.loads((ACCESS / "provider.json").read_text())
-        self.assertFalse(provider["confirmed"])
-        self.assertEqual(provider["thumbprints"], [])
-        self.assertEqual(provider["clientIds"], ["sts.amazonaws.com"])
+        provider = json.loads((ACCESS / "live" / "oidc-provider.json").read_text())
+        self.assertEqual(provider["ClientIDList"], ["sts.amazonaws.com"])
+        self.assertEqual(provider["ThumbprintList"], ["9514f4ed3c841c96c43def0f0acbf177405ded12"])
+        self.assertEqual(provider["Url"], "token.actions.githubusercontent.com")
 
-    def test_faith_describe_change_set_is_stack_scoped(self):
-        document = json.loads((ACCESS / "policies/faith-home/cdk-deploy-change-set-statements.json").read_text())
-        self.assertNotIn("cloudformation:DescribeChangeSet", document["name_conditioned_actions"])
-        allow = next(item for item in document["Statement"] if item["Sid"] == "DescribeExactFaithHomeAppStackChangeSet")
-        deny = next(item for item in document["Statement"] if item["Sid"] == "DenyDescribeChangeSetOutsideFaithHomeAppStack")
-        self.assertEqual(allow["Resource"], document["stack_arn"])
-        self.assertEqual(deny["NotResource"], document["stack_arn"])
-        self.assertNotIn("Condition", allow)
-        self.assertNotIn("Condition", deny)
-
-    def test_entry_policies_do_not_grant_tag_session_except_legacy(self):
-        faith = json.loads((ACCESS / "policies/faith-home/entry-policy.json").read_text())
-        bible = json.loads((ACCESS / "policies/bible-verse/entry-policy.json").read_text())
-        legacy = json.loads((ACCESS / "policies/legacy-nursery/entry-policy.json").read_text())
-        self.assertNotIn("sts:TagSession", json.dumps(faith))
-        self.assertNotIn("sts:TagSession", json.dumps(bible))
-        self.assertEqual(legacy["Statement"][0]["Action"], ["sts:AssumeRole", "sts:TagSession"])
-        self.assertEqual(legacy["Statement"][0]["Resource"], "arn:aws:iam::664759038511:role/cdk-hnb659fds-*")
+    def test_faith_describe_change_set_is_stack_scoped_in_the_live_policy(self):
+        document = json.loads((ACCESS / "live" / "FaithHomeCdkDeploy.json").read_text())
+        statements = document["InlinePolicies"]["FaithHomeCdkDeployPolicy"]["Statement"]
+        stack = "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+        allows = [
+            item for item in statements
+            if item["Effect"] == "Allow" and "cloudformation:DescribeChangeSet" in _actions(item)
+        ]
+        self.assertEqual([item["Sid"] for item in allows], ["DescribeExactFaithHomeAppStackChangeSet"])
+        self.assertEqual(allows[0]["Resource"], stack)
+        self.assertNotIn("Condition", allows[0])
+        for item in statements:
+            if item["Sid"] in ("UseFaithChangeSets", "DenyWrongOrMissingUseFaithChangeSetsChangeSetName"):
+                self.assertNotIn("cloudformation:DescribeChangeSet", _actions(item))
 
     def test_home_web_roles_stay_in_the_main_app(self):
         source = (ROOT / "bin" / "homeweb.ts").read_text()
         self.assertIn('new GithubOidcStack(app, "github-oidc-stack"', source)
         self.assertIn('new GithubOidcStack(app, "personal-web-github-oidc-stack"', source)
-        catalog = (ROOT / "lib" / "github-deploy-access" / "catalog.ts").read_text()
-        self.assertIn("synthesize: false", catalog)
-        self.assertEqual(catalog.count("synthesize: true"), 3)
+        names = {item["snapshot"] for item in json.loads((ACCESS / "live" / "stacks.json").read_text()) if "snapshot" in item}
+        self.assertNotIn("GitHubActionsHomeWebProdDeploy.json", names)
+        self.assertNotIn("GitHubActionsPersonalWebProdDeploy.json", names)
 
     def test_diff_script_rejects_the_faith_statement_patch(self):
         patch = ACCESS / "policies/faith-home/cdk-deploy-change-set-statements.json"
@@ -64,32 +65,69 @@ class GithubAccessSourceTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
     def test_deploy_script_does_not_create_when_nothing_is_ready(self):
-        import sys
-        sys.path.insert(0, str(HERE))
-        import check_github_access_assembly as assembly
-
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             artifacts = {}
-            for stack, role_name in assembly.ENTRY_ROLES.items():
-                repo_id = stack.split("-github-")[0]
-                policy = json.loads((ACCESS / "policies" / repo_id / "entry-policy.json").read_text())
-                template = {
-                    "Resources": {
-                        "EntryRole": {
+            for record in json.loads((ACCESS / "live" / "stacks.json").read_text()):
+                if record.get("provider"):
+                    provider = json.loads((ACCESS / "live" / record["provider"]).read_text())
+                    template = {
+                        "Resources": {
+                            "GithubOidcProvider": {
+                                "Type": "AWS::IAM::OIDCProvider",
+                                "DeletionPolicy": "Retain",
+                                "UpdateReplacePolicy": "Retain",
+                                "Properties": {
+                                    "Url": "https://" + provider["Url"],
+                                    "ClientIdList": provider["ClientIDList"],
+                                    "ThumbprintList": provider["ThumbprintList"],
+                                },
+                            }
+                        },
+                        "Outputs": {"AdoptionGate": {"Value": "blocked"}},
+                    }
+                else:
+                    snapshot = json.loads((ACCESS / "live" / record["snapshot"]).read_text())
+                    resources = {
+                        "Role": {
                             "Type": "AWS::IAM::Role",
                             "DeletionPolicy": "Retain",
                             "UpdateReplacePolicy": "Retain",
                             "Properties": {
-                                "RoleName": role_name,
-                                "Policies": [{"PolicyName": "entry", "PolicyDocument": policy}],
+                                "RoleName": snapshot["RoleName"],
+                                "Path": snapshot["Path"],
+                                "MaxSessionDuration": snapshot["MaxSessionDuration"],
+                                "AssumeRolePolicyDocument": snapshot["AssumeRolePolicyDocument"],
+                                "Policies": [
+                                    {"PolicyName": name, "PolicyDocument": document}
+                                    for name, document in snapshot["InlinePolicies"].items()
+                                ],
                             },
                         }
-                    },
-                    "Outputs": {"AdoptionGate": {"Value": "blocked"}},
-                }
-                (out / f"{stack}.template.json").write_text(json.dumps(template))
-                artifacts[stack] = {"type": "aws:cloudformation:stack"}
+                    }
+                    if snapshot["Description"]:
+                        resources["Role"]["Properties"]["Description"] = snapshot["Description"]
+                    if snapshot["Tags"]:
+                        resources["Role"]["Properties"]["Tags"] = snapshot["Tags"]
+                    for attached in snapshot["AttachedManagedPolicies"]:
+                        resources[attached["PolicyName"]] = {
+                            "Type": "AWS::IAM::ManagedPolicy",
+                            "DeletionPolicy": "Retain",
+                            "UpdateReplacePolicy": "Retain",
+                            "Properties": {
+                                "ManagedPolicyName": attached["PolicyName"],
+                                "Path": attached["PolicyPath"],
+                                "Description": attached["PolicyDescription"],
+                                "PolicyDocument": attached["PolicyDocument"],
+                                "Roles": [{"Ref": "Role"}],
+                            },
+                        }
+                    template = {
+                        "Resources": resources,
+                        "Outputs": {"AdoptionGate": {"Value": "blocked"}},
+                    }
+                (out / f"{record['stackName']}.template.json").write_text(json.dumps(template))
+                artifacts[record["stackName"]] = {"type": "aws:cloudformation:stack"}
             (out / "manifest.json").write_text(json.dumps({"artifacts": artifacts}))
             result = subprocess.run(
                 ["python3", str(HERE / "deploy_github_access.py"), str(out)],

@@ -1,231 +1,148 @@
 # Adopting GitHub deploy roles
 
-This app is `bin/github-deploy-access.ts`. The deploy workflow synthesizes it
-before the routine HomeWeb stacks. `deployment/deploy_github_access.py` does
-not create roles. A stack deploys only after its `verified` flag synthesizes
-`AdoptionGate=open` and `github-deploy-access/ready.json` lists it, and only
-if that CloudFormation stack already exists. Until then the script prints the
-blocked stacks and exits 0.
+This app is `bin/github-deploy-access.ts`. It synthesizes one stack per live
+role, plus `github-oidc-provider-stack`. Documents are the sanitized read in
+`live/`. Every role and the provider has `DeletionPolicy` and
+`UpdateReplacePolicy` `Retain`. Every stack output `AdoptionGate` is
+`blocked`. `ready.json` is empty, so `deployment/deploy_github_access.py`
+does not call `cdk deploy` and does not create anything.
 
-Do not run `cdk deploy` on this app by hand. A create fails when the role name
-already exists, and a successful create is still the wrong tool for a role
-that already exists. Use an import change set.
+Do not run `cdk deploy` on a stack in this app that does not already exist.
+Import it. Account `664759038511`, region `us-east-1`.
 
-Account `664759038511`, region `us-east-1`. Nothing in this runbook deletes or
-replaces a role. Every synthesized role has `DeletionPolicy` and
-`UpdateReplacePolicy` `Retain`.
+`GitHubActionsHomeWebProdDeploy` and `GitHubActionsPersonalWebProdDeploy`
+stay in `github-oidc-stack` and `personal-web-github-oidc-stack`. Their
+policies import CloudFront distribution ARNs. They are not in this app.
 
-## What is already CloudFormation-managed
+## What the live read showed
 
-| Role | Where it is defined | This app |
+Snapshots drop `RoleId`, `CreateDate`, `PolicyId`, and `UpdateDate`. Policy
+documents, trusts, names, descriptions, paths, session length, and tags stay.
+
+| Role | Ownership | This stack |
 | --- | --- | --- |
-| `GitHubActionsHomeWebProdDeploy` | home-web `github-oidc-stack` | Not synthesized. The policy imports the Ente and personal-site distribution ARNs. Moving the stack in one deploy would delete those exports while the role still imports them. |
-| `GitHubActionsPersonalWebProdDeploy` | home-web `personal-web-github-oidc-stack` | Not synthesized, for the same distribution-ARN export. |
-| `GitHubActionsBibleVerseProdDeploy` | bible-verse `bibleverse.ts` instantiates `bible-verse-github-oidc-stack` | Synthesized here under a new stack name, gate closed. Confirm whether the live role still belongs to the bible-verse stack before import. |
-| `GitHubActionsLegacyNurseryDeploy` | legacy-nursery `LegacyNurseryGithubOidc`, documented as a one-time admin deploy | Synthesized here, gate closed. Confirm the live stack name. |
-| `GitHubActionsFaithHomeWebProdDeploy` | faith-home `GithubOidcStack` exists and is not in `faith-home.ts` | Synthesized here, gate closed. Stack ownership is not in git. |
-| `GitHubActionsAtlasBedrockInvoke` | atlas-agents `docs/bedrock-oidc.md` only. The workflow does not create the role. | Not synthesized. The invoke policy is not in git. |
-| `FaithHomeCdkDeploy`, `FaithHomeCdkFilePublisher`, `FaithHomeCfnExecution` | Faith synthesizer ARNs. `FaithHomeCdkDeployPolicy` is an inline policy and is not a resource in `faith-home-app-stack`. | Not synthesized. Only the reviewed change-set statements are committed. |
-| `BibleVerseCdkDeploy`, `BibleVerseCdkFilePublisher`, `BibleVerseCfnExecution` | bible-verse release policies for the deploy role and the executor. The file-publisher policy and every trust policy are not committed. | Not synthesized. |
+| `GitHubActionsBibleVerseProdDeploy` | `bible-verse-github-oidc-stack`, logical id `GithubDeployRoleB0CF66A5`. Managed policy resource `GithubDeployRoleDefaultPolicyE8F540D1`, physical name `bible-Githu-IssBQ7VDyD1X`. | `bible-verse-entry-stack`. Release the old stack first. |
+| `GitHubActionsLegacyNurseryDeploy` | `LegacyNurseryGithubOidc`, logical id `GithubDeployRoleB0CF66A5`. Managed policy resource `GithubDeployRoleDefaultPolicyE8F540D1`, physical name `Legac-Githu-AiZym0AXxYe7`. | `legacy-nursery-entry-stack`. Release the old stack first. Legacy Nursery is beta. Do not tighten this role in the same change as Faith or Bible. |
+| `GitHubActionsFaithHomeWebProdDeploy` | Unconfirmed. Tags include `ManagedBy=CDK`. The read had no `aws:cloudformation` tags, and the role is not in the two stacks above. A faith OIDC stack was not identified. | `faith-home-entry-stack`. Treat it as hand-made unless a later tag read names a stack. |
+| `FaithHomeCdkDeploy`, `FaithHomeCdkFilePublisher`, `FaithHomeCfnExecution` | Hand-made. No CloudFormation tags. | One stack each. |
+| `BibleVerseCdkDeploy`, `BibleVerseCdkFilePublisher`, `BibleVerseCfnExecution` | Hand-made. `BibleVerseCfnExecution` also has customer managed policy `BibleVerseProviderReadGuard` default version `v3`. | One stack each. The execution stack includes that managed policy. |
+| `GitHubActionsAtlasBedrockInvoke` | Hand-made. | `atlas-bedrock-invoke-stack`. |
+| OIDC provider `token.actions.githubusercontent.com` | Hand-made. Client id `sts.amazonaws.com`. Thumbprint `9514f4ed3c841c96c43def0f0acbf177405ded12`. | `github-oidc-provider-stack`. CloudFormation requires the `https://` URL form. |
 
-`grok-ops-admin` stays in `iam-stack`. It is not a GitHub role. IAM users with
-access keys are out of scope; see the end of this file.
+The Bible and Legacy entry roles also have an inline policy named
+`GithubDeployRoleDefaultPolicyE8F540D1`. `list-attached-role-policies` on
+those entry roles was empty, so the CloudFormation managed policy in the old
+stack is retained and not imported here. Do not delete `bible-Githu-IssBQ7VDyD1X`
+or `Legac-Githu-AiZym0AXxYe7` as part of the release.
 
-The GitHub OIDC provider is not created by home-web today. `provider.json`
-has `confirmed: false` and empty thumbprints, so this app does not synthesize
-it.
-
-## Read the live identity before import
-
-These commands are read-only. Run them for every role below. Replace `ROLE`.
+## Re-read before you import
 
 ```bash
-aws iam get-role --role-name ROLE \
-  --query 'Role.{Arn:Arn,Path:Path,Description:Description,MaxSessionDuration:MaxSessionDuration,PermissionsBoundary:PermissionsBoundary.PermissionsBoundaryArn,AssumeRolePolicyDocument:AssumeRolePolicyDocument}' \
-  --output json
-
+aws iam get-role --role-name ROLE --output json
 aws iam list-role-tags --role-name ROLE --output json
-
 aws iam list-role-policies --role-name ROLE --output json
-
 aws iam list-attached-role-policies --role-name ROLE --output json
-
-aws iam list-role-tags --role-name ROLE \
-  --query 'Tags[?starts_with(Key, `aws:cloudformation:`)]' --output json
+aws iam get-role-policy --role-name ROLE --policy-name POLICY_NAME --output json > /tmp/role-policy.json
+python3 .infrastructure/deployment/diff_iam_document.py /tmp/role-policy.json LIVE_SNAPSHOT.json
 ```
 
-For each inline policy name from `list-role-policies`:
+`diff_iam_document.py` compares one policy document. A snapshot file is the
+whole role, so diff an extracted `InlinePolicies` document, not the snapshot
+itself. `cdk-deploy-change-set-statements.json` is still a statement patch.
+The diff script rejects it.
+
+For `BibleVerseProviderReadGuard`:
 
 ```bash
-aws iam get-role-policy --role-name ROLE --policy-name POLICY_NAME --output json \
-  > /tmp/ROLE-POLICY_NAME.json
-
-python3 .infrastructure/deployment/diff_iam_document.py \
-  /tmp/ROLE-POLICY_NAME.json \
-  .infrastructure/github-deploy-access/policies/REPO/entry-policy.json
+aws iam get-policy-version \
+  --policy-arn arn:aws:iam::664759038511:policy/BibleVerseProviderReadGuard \
+  --version-id v3 --query PolicyVersion.Document --output json
 ```
 
-`diff_iam_document.py` compares the parsed document. It does not call AWS.
-`cdk-deploy-change-set-statements.json` is a statement patch. The diff script
-refuses to treat that file as a whole policy.
+## Release Bible from `bible-verse-github-oidc-stack`
 
-For each attached managed policy:
+Pause Bible deploys. The stack must be `UPDATE_COMPLETE` before you start.
+This removes the role from that stack and leaves the role in the account.
+Logical ids, from the live stack:
+
+- `GithubDeployRoleB0CF66A5`, the role `GitHubActionsBibleVerseProdDeploy`
+- `GithubDeployRoleDefaultPolicyE8F540D1`, the managed policy whose name is `bible-Githu-IssBQ7VDyD1X`
+
+In the bible-verse CDK app, set `DeletionPolicy` and `UpdateReplacePolicy` to
+`Retain` on both resources. Deploy that change and wait for `UPDATE_COMPLETE`.
+
+Then remove both resources from the bible-verse template. Deploy again and
+wait for `UPDATE_COMPLETE`. CloudFormation drops them from the stack. Retain
+keeps the role and the managed policy.
 
 ```bash
-aws iam get-policy --policy-arn POLICY_ARN \
-  --query 'Policy.{Arn:Arn,DefaultVersionId:DefaultVersionId,AttachmentCount:AttachmentCount}' \
-  --output json
-
-aws iam get-policy-version --policy-arn POLICY_ARN --version-id VERSION \
-  --query PolicyVersion.Document --output json
+aws cloudformation describe-stack-resource \
+  --stack-name bible-verse-github-oidc-stack \
+  --logical-resource-id GithubDeployRoleB0CF66A5
+aws iam get-role --role-name GitHubActionsBibleVerseProdDeploy \
+  --query Role.RoleName --output text
 ```
 
-Provider, once:
+The describe call must say the logical id does not exist. The get-role call
+must still return the name. Only then import `bible-verse-entry-stack`.
 
-```bash
-aws iam list-open-id-connect-providers --output json
+## Release Legacy Nursery from `LegacyNurseryGithubOidc`
 
-aws iam get-open-id-connect-provider \
-  --open-id-connect-provider-arn arn:aws:iam::664759038511:oidc-provider/token.actions.githubusercontent.com \
-  --output json
-```
+Same sequence, while Legacy Nursery deploys are idle. Logical ids:
 
-Write `Url`, `ClientIDList`, and `ThumbprintList` into `provider.json` and set
-`confirmed` to true only when those three fields match the template you are
-about to import. Do not invent thumbprints.
+- `GithubDeployRoleB0CF66A5`, the role `GitHubActionsLegacyNurseryDeploy`
+- `GithubDeployRoleDefaultPolicyE8F540D1`, the managed policy whose name is `Legac-Githu-AiZym0AXxYe7`
 
-Roles to read:
+Retain both, deploy, remove both, deploy, then confirm the role still exists
+and the logical id is gone. Import `legacy-nursery-entry-stack` after that.
+Do not change the Legacy Nursery policy in that import. It is beta, and any
+tightening waits until Faith and Bible are done.
 
-- `GitHubActionsHomeWebProdDeploy`
-- `GitHubActionsPersonalWebProdDeploy`
-- `GitHubActionsFaithHomeWebProdDeploy`
-- `GitHubActionsBibleVerseProdDeploy`
-- `GitHubActionsLegacyNurseryDeploy`
-- `GitHubActionsAtlasBedrockInvoke`
-- `FaithHomeCdkDeploy`
-- `FaithHomeCdkFilePublisher`
-- `FaithHomeCfnExecution`
-- `BibleVerseCdkDeploy`
-- `BibleVerseCdkFilePublisher`
-- `BibleVerseCfnExecution`
+## Import
 
-HomeWeb and PersonalWeb are checks only. Do not import them into this app.
-
-## Faith DescribeChangeSet
-
-`FaithHomeCdkDeployPolicy` allows `cloudformation:DescribeChangeSet` only on:
-
-`arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf`
-
-`ExecuteChangeSet` and `DeleteChangeSet` stay on `cloudformation:ChangeSetName`
-for `faith-isolated-update-*`. DescribeChangeSet does not send that key, so it
-is not in those two statements. The reviewed statements are
-`policies/faith-home/cdk-deploy-change-set-statements.json`. Do not upload that
-file as the inline policy. After `get-role-policy`, the live document must
-contain those four statements unchanged and must still contain every other
-statement. This app does not synthesize `FaithHomeCdkDeploy` until that whole
-document, and its trust policy, are committed and `complete` is set true.
-
-## Import a handmade role
-
-Stop if `list-role-tags` shows `aws:cloudformation:stack-name`. That role
-belongs to a stack. Follow the foreign-stack section instead.
-
-1. Pause deploys of that repository.
-2. Diff the trust policy, description, max session (3600), path (`/`),
-   permissions boundary (none in this template), inline policy name, and
-   inline document against the synthesized template.
-3. The entry inline policy names in this app (`faith-entry-policy`,
-   `bible-entry-policy`, `legacy-entry-policy`) are not verified. Change
-   `entryPolicyName` to the live name before import. A mismatch fails the
-   import; it does not rewrite the live policy.
-4. From `.infrastructure`, with admin credentials:
+From `.infrastructure`:
 
 ```bash
 pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" \
   --output cdk.out.github-deploy-access
-
 pnpm cdk import --app cdk.out.github-deploy-access STACK \
   --record-resource-mapping /tmp/STACK-mapping.json
 ```
 
-Fill the generated mapping. `AWS::IAM::Role` imports by role name. Do not add
-resources that are not in the mapping.
+Fill the mapping. `Role` imports by role name. `BibleVerseProviderReadGuard`
+imports by policy ARN
+`arn:aws:iam::664759038511:policy/BibleVerseProviderReadGuard`.
+`GithubOidcProvider` imports by provider ARN
+`arn:aws:iam::664759038511:oidc-provider/token.actions.githubusercontent.com`.
 
 ```bash
 pnpm cdk import --app cdk.out.github-deploy-access STACK \
   --resource-mapping /tmp/STACK-mapping.json
-```
-
-5. Read the import change set before execute. It must be type `IMPORT`. It
-   must not create, replace, or delete the role.
-
-```bash
 aws cloudformation describe-change-set --change-set-name CHANGE_SET \
   --stack-name STACK \
-  --query 'Changes[].{Action:ResourceChange.Action,Logical:ResourceChange.LogicalResourceId,Replacement:ResourceChange.Replacement}' \
-  --output json
+  --query 'Changes[].{Action:ResourceChange.Action,Logical:ResourceChange.LogicalResourceId,Replacement:ResourceChange.Replacement}'
 ```
 
-6. After the import is `IMPORT_COMPLETE`, set that repo's `verified` to true
-   only if a second `get-role` and `get-role-policy` still match the template.
-   Add the stack name to `ready.json`. The next HomeWeb deploy updates that
-   one stack. Leave it out of `ready.json` and the workflow keeps skipping it.
+The change set type must be `IMPORT`. It must not create, replace, or delete
+the role. After `IMPORT_COMPLETE`, leave `AdoptionGate` blocked and leave the
+stack out of `ready.json` until a second read matches `live/`. Opening the
+gate is a separate reviewed change.
 
-Stacks this app can import today:
+Hand-made stacks, importable without a release:
 
-- `faith-home-github-deploy-access-stack`
-- `bible-verse-github-deploy-access-stack`
-- `legacy-nursery-github-deploy-access-stack`
-
-## A role that already belongs to a stack
-
-Importing a role that CloudFormation already manages fails, and it must fail.
-Release it first:
-
-1. In the owning repository, set `DeletionPolicy` and `UpdateReplacePolicy` to
-   `Retain` on that role and its policy resources.
-2. Deploy that retain change and wait until the stack is `UPDATE_COMPLETE`.
-3. Remove the role from that template and deploy again. CloudFormation drops
-   it from the stack and leaves the role in the account.
-4. Import it with the commands above.
-
-Do this only while that repository's deploy is idle. bible-verse's candidate
-stack name is `bible-verse-github-oidc-stack`. legacy-nursery's candidate is
-`LegacyNurseryGithubOidc`. Faith has no stack name in the routine app; the
-tags from `list-role-tags` are the source of truth.
-
-HomeWeb's two stacks stay where they are. Do not retain-and-release them as
-part of this adoption.
-
-## OIDC provider
-
-After `get-open-id-connect-provider` matches `provider.json` and `confirmed`
-is true, synth again. The provider stack is `github-oidc-provider-stack`.
-Import `AWS::IAM::OIDCProvider` by its ARN. Do not create a second provider
-for `token.actions.githubusercontent.com`. An account holds one provider per
-URL.
-
-## What this environment could not read
-
-There is no AWS credential in this workspace, and `aws` is not installed
-here. These live values are not verified:
-
-- Thumbprints and client IDs on the provider.
-- Which stack, if any, currently owns each role (`aws:cloudformation` tags).
-- Inline policy names versus managed policy ARNs.
-- Trust policies, descriptions, paths, boundaries, and tags.
-- The rest of `FaithHomeCdkDeployPolicy` beyond the four reviewed statements.
-- `FaithHomeCdkFilePublisher` and `FaithHomeCfnExecution` documents and trusts.
-- `BibleVerseCdkFilePublisher` and the trust policies for `BibleVerseCdkDeploy`
-  and `BibleVerseCfnExecution`.
-- The Atlas invoke policy. The committed subject is only the one branch ref in
-  `docs/bedrock-oidc.md`. Do not add an environment subject.
+- `faith-home-entry-stack` only if a tag read still shows no owning stack
+- `faith-home-cdk-deploy-stack`
+- `faith-home-file-publisher-stack`
+- `faith-home-cfn-execution-stack`
+- `bible-verse-cdk-deploy-stack`
+- `bible-verse-file-publisher-stack`
+- `bible-verse-cfn-execution-stack`
+- `atlas-bedrock-invoke-stack`
+- `github-oidc-provider-stack`
 
 ## Follow-up: IAM users
 
-Do not migrate these in this change. Each was described as a hand-made user
-with one access key. `tbecker` is the human user and stays out.
+Do not migrate these here. `tbecker` stays out.
 
 `cloudflare-s3v-explorer`, `ente-s3-user`, `ente-ses-smtp`, `grok-mcp-readonly`,
 `homeassistant-instance`, `homeweb-services-user`, `mailcow-instance`,

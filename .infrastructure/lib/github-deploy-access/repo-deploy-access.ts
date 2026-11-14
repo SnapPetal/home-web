@@ -1,90 +1,60 @@
 import * as cdk from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
-import { Construct } from "constructs";
-import {
-  ACCOUNT,
-  OIDC_HOST,
-  PROVIDER_ARN,
-  type RepoRecord,
-  entryPolicyDocument,
-} from "./catalog";
+import { roleSnapshot, type RoleSnapshot } from "./catalog";
 
-export interface RepoDeployAccessStackProps extends cdk.StackProps {
-  readonly repo: RepoRecord;
+export interface LiveRoleStackProps extends cdk.StackProps {
+  readonly snapshotFile: string;
 }
 
 /**
- * One stack for one repository's GitHub entry role. Chained roles are
- * included only when their committed document is the full live policy.
+ * One existing role, imported later. The template copies the live trust,
+ * inline policies, attached customer managed policies, and tags. The
+ * adoption gate stays blocked, so the deploy workflow does not create it.
  */
-export class RepoDeployAccessStack extends cdk.Stack {
-  public readonly entryRole: iam.CfnRole;
+export class LiveRoleStack extends cdk.Stack {
+  public readonly role: iam.CfnRole;
 
-  constructor(scope: Construct, id: string, props: RepoDeployAccessStackProps) {
+  constructor(scope: cdk.App, id: string, props: LiveRoleStackProps) {
     super(scope, id, props);
-    const repo = props.repo;
-    if (!repo.synthesize || !repo.entryPolicyName || !repo.entryPolicyFile) {
-      throw new Error(`${repo.id} is not a synthesized entry role`);
-    }
-    if (repo.subjects.length === 0) {
-      throw new Error(`${repo.id} has no OIDC subjects`);
-    }
-
-    this.entryRole = new iam.CfnRole(this, "EntryRole", {
-      roleName: repo.entryRoleName,
-      description: `GitHub Actions deploy role for ${repo.repository} (${repo.environment ?? "ref"})`,
-      maxSessionDuration: 3600,
-      assumeRolePolicyDocument: trustPolicy(repo.subjects),
-      policies: [
-        {
-          policyName: repo.entryPolicyName,
-          policyDocument: entryPolicyDocument(repo),
-        },
-      ],
+    const snapshot = roleSnapshot(props.snapshotFile);
+    this.role = new iam.CfnRole(this, "Role", {
+      roleName: snapshot.RoleName,
+      path: snapshot.Path,
+      maxSessionDuration: snapshot.MaxSessionDuration,
+      description: snapshot.Description || undefined,
+      assumeRolePolicyDocument: snapshot.AssumeRolePolicyDocument,
+      policies: Object.entries(snapshot.InlinePolicies).map(
+        ([policyName, policyDocument]) => ({ policyName, policyDocument }),
+      ),
+      tags:
+        snapshot.Tags.length === 0
+          ? undefined
+          : snapshot.Tags.map((tag) => ({ key: tag.Key, value: tag.Value })),
     });
-    retain(this.entryRole);
-
-    for (const chained of repo.chained) {
-      if (chained.complete) {
-        throw new Error(
-          `${chained.roleName} is marked complete but this app has no trust document for it`,
-        );
-      }
+    retain(this.role);
+    for (const attached of snapshot.AttachedManagedPolicies) {
+      addManagedPolicy(this, this.role, attached);
     }
-
-    new cdk.CfnOutput(this, "AdoptionGate", {
-      value: repo.verified ? "open" : "blocked",
-    });
-    new cdk.CfnOutput(this, "EntryRoleArn", {
-      value: this.entryRole.attrArn,
-    });
+    new cdk.CfnOutput(this, "AdoptionGate", { value: "blocked" });
   }
 }
 
-function trustPolicy(subjects: readonly string[]): Record<string, unknown> {
-  return {
-    Version: "2012-10-17",
-    Statement: [
-      {
-        Effect: "Allow",
-        Principal: { Federated: PROVIDER_ARN },
-        Action: "sts:AssumeRoleWithWebIdentity",
-        Condition: {
-          StringEquals: {
-            [`${OIDC_HOST}:aud`]: "sts.amazonaws.com",
-            [`${OIDC_HOST}:sub`]:
-              subjects.length === 1 ? subjects[0] : [...subjects],
-          },
-        },
-      },
-    ],
-  };
+function addManagedPolicy(
+  stack: cdk.Stack,
+  role: iam.CfnRole,
+  policy: RoleSnapshot["AttachedManagedPolicies"][number],
+): void {
+  const managed = new iam.CfnManagedPolicy(stack, policy.PolicyName, {
+    managedPolicyName: policy.PolicyName,
+    path: policy.PolicyPath,
+    description: policy.PolicyDescription || undefined,
+    policyDocument: policy.PolicyDocument,
+    roles: [role.ref],
+  });
+  retain(managed);
 }
 
 function retain(resource: cdk.CfnResource): void {
   resource.cfnOptions.deletionPolicy = cdk.CfnDeletionPolicy.RETAIN;
   resource.cfnOptions.updateReplacePolicy = cdk.CfnDeletionPolicy.RETAIN;
 }
-
-/** Used by the provider stack. Kept here so the account id has one definition. */
-export const PROVIDER_ACCOUNT = ACCOUNT;

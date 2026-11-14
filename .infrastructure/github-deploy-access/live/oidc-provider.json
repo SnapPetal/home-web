@@ -1,0 +1,9 @@
+{
+  "Url": "token.actions.githubusercontent.com",
+  "ClientIDList": [
+    "sts.amazonaws.com"
+  ],
+  "ThumbprintList": [
+    "9514f4ed3c841c96c43def0f0acbf177405ded12"
+  ]
+}

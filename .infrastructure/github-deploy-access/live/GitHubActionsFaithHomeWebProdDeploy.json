@@ -1,0 +1,101 @@
+{
+  "RoleName": "GitHubActionsFaithHomeWebProdDeploy",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "GitHub Actions deploy role for SnapPetal/faith-home-restoration-web (production)",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "Federated": "arn:aws:iam::664759038511:oidc-provider/token.actions.githubusercontent.com"
+        },
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {
+          "StringEquals": {
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+            "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/faith-home-restoration-web@511735399:environment:production",
+              "repo:SnapPetal/faith-home-restoration-web:environment:production"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "Tags": [
+    {
+      "Key": "Purpose",
+      "Value": "github-actions-cdk-deploy"
+    },
+    {
+      "Key": "Repository",
+      "Value": "SnapPetal/faith-home-restoration-web"
+    },
+    {
+      "Key": "ManagedBy",
+      "Value": "CDK"
+    }
+  ],
+  "InlinePolicies": {
+    "GithubDeployRoleDefaultPolicyE8F540D1": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": "sts:AssumeRole",
+          "Resource": [
+            "arn:aws:iam::664759038511:role/FaithHomeCdkDeploy",
+            "arn:aws:iam::664759038511:role/FaithHomeCdkFilePublisher"
+          ],
+          "Effect": "Allow",
+          "Sid": "AssumeOnlyFaithControlRoles"
+        },
+        {
+          "Action": "cloudformation:DescribeStacks",
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf",
+          "Effect": "Allow",
+          "Sid": "ReadExactFaithStack"
+        },
+        {
+          "Resource": "*",
+          "Effect": "Deny",
+          "NotAction": [
+            "cloudformation:DescribeStacks",
+            "sts:AssumeRole"
+          ],
+          "Sid": "DenyUnreviewedActions"
+        },
+        {
+          "Action": "sts:AssumeRole",
+          "Effect": "Deny",
+          "Sid": "DenyForeignAssumeOnlyFaithControlRoles",
+          "NotResource": [
+            "arn:aws:iam::664759038511:role/FaithHomeCdkDeploy",
+            "arn:aws:iam::664759038511:role/FaithHomeCdkFilePublisher"
+          ]
+        },
+        {
+          "Action": "cloudformation:DescribeStacks",
+          "Effect": "Deny",
+          "Sid": "DenyForeignReadExactFaithStack",
+          "NotResource": "arn:aws:cloudformation:us-east-1:664759038511:stack/faith-home-app-stack/eaf99790-c276-11ef-89db-0affd5b25ccf"
+        },
+        {
+          "Condition": {
+            "StringNotEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": [
+            "cloudformation:DescribeStacks"
+          ],
+          "Resource": "*",
+          "Effect": "Deny",
+          "Sid": "DenyWrongOrMissingRegion"
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

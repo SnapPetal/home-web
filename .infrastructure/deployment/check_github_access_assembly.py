@@ -1,98 +1,179 @@
-"""Check the github-deploy-access assembly. No AWS calls."""
+"""Diff the github-deploy-access assembly against the live IAM snapshots.
+
+No AWS calls. Policy comparison is semantic: key order and a string versus a
+one-element list do not count as a difference. A missing statement does.
+"""
 import json
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-ACCESS = ROOT / "github-deploy-access"
-ENTRY_ROLES = {
-    "faith-home-github-deploy-access-stack": "GitHubActionsFaithHomeWebProdDeploy",
-    "bible-verse-github-deploy-access-stack": "GitHubActionsBibleVerseProdDeploy",
-    "legacy-nursery-github-deploy-access-stack": "GitHubActionsLegacyNurseryDeploy",
-}
-WITHHELD_ROLES = [
-    "GitHubActionsHomeWebProdDeploy",
-    "GitHubActionsPersonalWebProdDeploy",
-    "GitHubActionsAtlasBedrockInvoke",
-    "FaithHomeCdkDeploy",
-    "FaithHomeCdkFilePublisher",
-    "FaithHomeCfnExecution",
-    "BibleVerseCdkDeploy",
-    "BibleVerseCdkFilePublisher",
-    "BibleVerseCfnExecution",
-]
-FAITH_DESCRIBE = "DescribeExactFaithHomeAppStackChangeSet"
+LIVE = ROOT / "github-deploy-access" / "live"
 
 
 def load(path):
-    return json.loads(path.read_text())
+    return json.loads(Path(path).read_text())
+
+
+def as_list(value):
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return value
+    return [value]
+
+
+def normalize_statement(statement):
+    result = {}
+    for key, value in statement.items():
+        if key in ("Action", "NotAction", "Resource", "NotResource"):
+            result[key] = sorted(as_list(value))
+        elif key == "Principal" and isinstance(value, dict):
+            result[key] = {
+                principal: sorted(as_list(member))
+                for principal, member in value.items()
+            }
+        elif key == "Condition":
+            result[key] = normalize_condition(value)
+        else:
+            result[key] = value
+    return result
+
+
+def normalize_condition(condition):
+    normalized = {}
+    for operator, tests in condition.items():
+        normalized[operator] = {}
+        for key, value in tests.items():
+            normalized[operator][key] = (
+                sorted(value) if isinstance(value, list) and all(isinstance(item, str) for item in value) else value
+            )
+    return normalized
+
+
+def policy_key(document):
+    statements = document.get("Statement", [])
+    if isinstance(statements, dict):
+        statements = [statements]
+    canonical = [normalize_statement(statement) for statement in statements]
+    canonical.sort(key=lambda statement: json.dumps(statement, sort_keys=True))
+    return json.dumps({"Version": document.get("Version", "2012-10-17"), "Statement": canonical}, sort_keys=True)
+
+
+def tags_key(tags):
+    pairs = []
+    for tag in tags or []:
+        key = tag.get("Key", tag.get("key"))
+        value = tag.get("Value", tag.get("value"))
+        pairs.append((key, value))
+    return sorted(pairs)
 
 
 def check(assembly_dir: Path) -> None:
+    assembly_dir = Path(assembly_dir)
     manifest = load(assembly_dir / "manifest.json")
     stacks = {
         key
         for key, value in manifest["artifacts"].items()
         if value["type"] == "aws:cloudformation:stack"
     }
-    if stacks != set(ENTRY_ROLES):
-        raise SystemExit(f"Unexpected github-deploy-access stacks: {sorted(stacks)}")
-    provider = load(ACCESS / "provider.json")
-    if provider.get("confirmed") is not False or provider.get("thumbprints") != []:
-        raise SystemExit("provider.json must stay unconfirmed until thumbprints are read")
-    ready = load(ACCESS / "ready.json")
+    expected = {record["stackName"] for record in load(LIVE / "stacks.json")}
+    if stacks != expected:
+        raise SystemExit(
+            "github-deploy-access stacks drifted: "
+            + json.dumps({"missing": sorted(expected - stacks), "extra": sorted(stacks - expected)})
+        )
+    ready = load(ROOT / "github-deploy-access" / "ready.json")
     if ready.get("deploy") != []:
         raise SystemExit("ready.json must stay empty until an import is reviewed")
-    statements = load(ACCESS / "policies/faith-home/cdk-deploy-change-set-statements.json")
-    sids = [item["Sid"] for item in statements["Statement"]]
-    if sids != [
-        "DenyWrongOrMissingUseFaithChangeSetsChangeSetName",
-        "UseFaithChangeSets",
-        "DenyDescribeChangeSetOutsideFaithHomeAppStack",
-        FAITH_DESCRIBE,
-    ]:
-        raise SystemExit(f"Faith change-set statements drifted: {sids}")
-    if "cloudformation:DescribeChangeSet" in statements["name_conditioned_actions"]:
-        raise SystemExit("DescribeChangeSet must not use cloudformation:ChangeSetName")
-    describe = next(item for item in statements["Statement"] if item["Sid"] == FAITH_DESCRIBE)
-    if describe["Action"] != "cloudformation:DescribeChangeSet" or describe["Resource"] != statements["stack_arn"]:
-        raise SystemExit("DescribeChangeSet allow is not the exact faith-home-app-stack ARN")
-    for stack, role_name in ENTRY_ROLES.items():
-        template = load(assembly_dir / f"{stack}.template.json")
-        roles = [
-            resource
-            for resource in template["Resources"].values()
-            if resource["Type"] == "AWS::IAM::Role"
-        ]
-        if len(roles) != 1:
-            raise SystemExit(f"{stack} must contain exactly one role")
-        props = roles[0]["Properties"]
-        if props["RoleName"] != role_name:
-            raise SystemExit(f"{stack} role name is {props['RoleName']}")
-        if roles[0].get("DeletionPolicy") != "Retain" or roles[0].get("UpdateReplacePolicy") != "Retain":
-            raise SystemExit(f"{stack} role must retain on delete and replace")
-        policies = props["Policies"]
-        if len(policies) != 1:
-            raise SystemExit(f"{stack} must have one inline policy")
-        repo_id = stack.split("-github-")[0]
-        committed = load(ACCESS / "policies" / repo_id / "entry-policy.json")
-        if policies[0]["PolicyDocument"] != committed:
-            raise SystemExit(f"{stack} inline policy does not match the committed document")
-        if template["Outputs"]["AdoptionGate"]["Value"] != "blocked":
-            raise SystemExit(f"{stack} adoption gate must stay blocked")
-        role_names = [
-            resource["Properties"].get("RoleName")
-            for resource in template["Resources"].values()
-            if resource["Type"] == "AWS::IAM::Role"
-        ]
-        for withheld in WITHHELD_ROLES:
-            if withheld in role_names:
-                raise SystemExit(f"{stack} synthesizes withheld role {withheld}")
-    if "github-oidc-provider-stack" in stacks:
-        raise SystemExit("OIDC provider was synthesized before thumbprints were confirmed")
+    for record in load(LIVE / "stacks.json"):
+        template = load(assembly_dir / f"{record['stackName']}.template.json")
+        gate = template.get("Outputs", {}).get("AdoptionGate", {}).get("Value")
+        if gate != "blocked":
+            raise SystemExit(f"{record['stackName']} adoption gate must stay blocked")
+        if record.get("provider"):
+            check_provider(template, load(LIVE / record["provider"]))
+        else:
+            check_role(record["stackName"], template, load(LIVE / record["snapshot"]))
+
+
+def check_provider(template, snapshot):
+    providers = [
+        resource
+        for resource in template["Resources"].values()
+        if resource["Type"] == "AWS::IAM::OIDCProvider"
+    ]
+    if len(providers) != 1:
+        raise SystemExit("OIDC provider stack must contain one provider")
+    resource = providers[0]
+    if resource.get("DeletionPolicy") != "Retain" or resource.get("UpdateReplacePolicy") != "Retain":
+        raise SystemExit("OIDC provider must retain on delete and replace")
+    props = resource["Properties"]
+    url = props["Url"]
+    host = url[len("https://"):] if url.startswith("https://") else url
+    if host != snapshot["Url"] and url != snapshot["Url"]:
+        raise SystemExit(f"OIDC URL {url} does not match {snapshot['Url']}")
+    if sorted(props["ClientIdList"]) != sorted(snapshot["ClientIDList"]):
+        raise SystemExit("OIDC client ids do not match the live provider")
+    if sorted(props["ThumbprintList"]) != sorted(snapshot["ThumbprintList"]):
+        raise SystemExit("OIDC thumbprints do not match the live provider")
+
+
+def check_role(stack, template, snapshot):
+    roles = [
+        resource
+        for resource in template["Resources"].values()
+        if resource["Type"] == "AWS::IAM::Role"
+    ]
+    managed = [
+        resource
+        for resource in template["Resources"].values()
+        if resource["Type"] == "AWS::IAM::ManagedPolicy"
+    ]
+    if len(roles) != 1:
+        raise SystemExit(f"{stack} must contain exactly one role")
+    resource = roles[0]
+    if resource.get("DeletionPolicy") != "Retain" or resource.get("UpdateReplacePolicy") != "Retain":
+        raise SystemExit(f"{stack} role must retain on delete and replace")
+    props = resource["Properties"]
+    if props["RoleName"] != snapshot["RoleName"]:
+        raise SystemExit(f"{stack} role name is {props.get('RoleName')}")
+    if props.get("Path", "/") != snapshot["Path"]:
+        raise SystemExit(f"{stack} path does not match")
+    if props.get("MaxSessionDuration", 3600) != snapshot["MaxSessionDuration"]:
+        raise SystemExit(f"{stack} max session does not match")
+    description = props.get("Description", "")
+    if description != snapshot["Description"]:
+        raise SystemExit(f"{stack} description does not match the live role")
+    if policy_key(props["AssumeRolePolicyDocument"]) != policy_key(snapshot["AssumeRolePolicyDocument"]):
+        raise SystemExit(f"{stack} trust policy does not match the live role")
+    if tags_key(props.get("Tags")) != tags_key(snapshot["Tags"]):
+        raise SystemExit(f"{stack} tags do not match the live role")
+    inline = {item["PolicyName"]: item["PolicyDocument"] for item in props.get("Policies", [])}
+    if set(inline) != set(snapshot["InlinePolicies"]):
+        raise SystemExit(f"{stack} inline policy names do not match: {sorted(inline)} vs {sorted(snapshot['InlinePolicies'])}")
+    for name, document in snapshot["InlinePolicies"].items():
+        if policy_key(inline[name]) != policy_key(document):
+            raise SystemExit(f"{stack} inline policy {name} does not match the live document")
+    if len(managed) != len(snapshot["AttachedManagedPolicies"]):
+        raise SystemExit(f"{stack} managed policy count does not match")
+    by_name = {item["Properties"]["ManagedPolicyName"]: item for item in managed}
+    for attached in snapshot["AttachedManagedPolicies"]:
+        item = by_name.get(attached["PolicyName"])
+        if item is None:
+            raise SystemExit(f"{stack} is missing managed policy {attached['PolicyName']}")
+        if item.get("DeletionPolicy") != "Retain" or item.get("UpdateReplacePolicy") != "Retain":
+            raise SystemExit(f"{stack} managed policy {attached['PolicyName']} must retain")
+        item_props = item["Properties"]
+        if item_props.get("Path", "/") != attached["PolicyPath"]:
+            raise SystemExit(f"{stack} managed policy path does not match")
+        if item_props.get("Description", "") != attached["PolicyDescription"]:
+            raise SystemExit(f"{stack} managed policy description does not match")
+        if policy_key(item_props["PolicyDocument"]) != policy_key(attached["PolicyDocument"]):
+            raise SystemExit(f"{stack} managed policy {attached['PolicyName']} document does not match v{attached['DefaultVersionId']}")
 
 
 if __name__ == "__main__":
     check(Path(sys.argv[1]))
-    print("github-deploy-access assembly matches the committed policies")
+    print("github-deploy-access assembly matches the live IAM snapshots")
