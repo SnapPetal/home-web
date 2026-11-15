@@ -42,7 +42,13 @@
             "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-CustomS3AutoDeleteObjectsCust-rXSTCaWIl8bL",
             "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-FormSubmitFunctionF95FB5A4-8d0BHzClO6xt",
             "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-NewsletterSubscribeFunction9A-McB2scNLdXYH",
-            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-RedirectRedirectCertificateCe-0jj0NqWDirzT"
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-RedirectRedirectCertificateCe-0jj0NqWDirzT",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-AplosToKlaviyoFunction86B1F94-2x8neNVkK4iQ:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-CustomCDKBucketDeployment8693-YnwLH9lcfehb:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-CustomS3AutoDeleteObjectsCust-rXSTCaWIl8bL:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-FormSubmitFunctionF95FB5A4-8d0BHzClO6xt:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-NewsletterSubscribeFunction9A-McB2scNLdXYH:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-RedirectRedirectCertificateCe-0jj0NqWDirzT:$LATEST"
           ],
           "Effect": "Allow",
           "Sid": "MaintainSixExistingFunctions"
@@ -135,7 +141,13 @@
             "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-CustomS3AutoDeleteObjectsCust-rXSTCaWIl8bL",
             "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-FormSubmitFunctionF95FB5A4-8d0BHzClO6xt",
             "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-NewsletterSubscribeFunction9A-McB2scNLdXYH",
-            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-RedirectRedirectCertificateCe-0jj0NqWDirzT"
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-RedirectRedirectCertificateCe-0jj0NqWDirzT",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-AplosToKlaviyoFunction86B1F94-2x8neNVkK4iQ:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-CustomCDKBucketDeployment8693-YnwLH9lcfehb:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-CustomS3AutoDeleteObjectsCust-rXSTCaWIl8bL:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-FormSubmitFunctionF95FB5A4-8d0BHzClO6xt:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-NewsletterSubscribeFunction9A-McB2scNLdXYH:$LATEST",
+            "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-RedirectRedirectCertificateCe-0jj0NqWDirzT:$LATEST"
           ]
         },
         {
