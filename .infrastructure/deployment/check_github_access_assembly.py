@@ -172,6 +172,25 @@ def check_role(stack, template, snapshot):
             raise SystemExit(f"{stack} managed policy description does not match")
         if policy_key(item_props["PolicyDocument"]) != policy_key(attached["PolicyDocument"]):
             raise SystemExit(f"{stack} managed policy {attached['PolicyName']} document does not match v{attached['DefaultVersionId']}")
+    if stack == "faith-home-cfn-execution-stack":
+        check_faith_latest(inline["FaithHomeCfnExecutionPolicy"])
+
+
+def check_faith_latest(document):
+    statements = document.get("Statement", [])
+    expected = {
+        "MaintainSixExistingFunctions": "Resource",
+        "DenyForeignMaintainSixExistingFunctions": "NotResource",
+    }
+    for sid, field in expected.items():
+        statement = next(item for item in statements if item.get("Sid") == sid)
+        values = statement[field]
+        bare = [item for item in values if isinstance(item, str) and not item.endswith(":$LATEST")]
+        latest = [item for item in values if isinstance(item, str) and item.endswith(":$LATEST")]
+        if values != bare + [item + ":$LATEST" for item in bare] or len(latest) != 6:
+            raise SystemExit(
+                f"FaithHomeCfnExecutionPolicy {sid} {field} must list six bare function ARNs then the same six with :$LATEST"
+            )
 
 
 if __name__ == "__main__":

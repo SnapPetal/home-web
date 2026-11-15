@@ -10,6 +10,14 @@ NAMES = [
     "bible-isolated-update-java-*",
     "arn:aws:cloudformation:us-east-1:664759038511:changeSet/bible-isolated-update-java-*/*",
 ]
+FAITH_FUNCTIONS = [
+    "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-AplosToKlaviyoFunction86B1F94-2x8neNVkK4iQ",
+    "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-CustomCDKBucketDeployment8693-YnwLH9lcfehb",
+    "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-CustomS3AutoDeleteObjectsCust-rXSTCaWIl8bL",
+    "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-FormSubmitFunctionF95FB5A4-8d0BHzClO6xt",
+    "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-NewsletterSubscribeFunction9A-McB2scNLdXYH",
+    "arn:aws:lambda:us-east-1:664759038511:function:faith-home-app-stack-RedirectRedirectCertificateCe-0jj0NqWDirzT",
+]
 
 
 def load(name):
@@ -73,6 +81,20 @@ class TighteningTests(unittest.TestCase):
         ]
         self.assertEqual(len(allows), 1)
         self.assertEqual(allows[0]["Resource"], "*")
+        self.assertLess(len(json.dumps(document, separators=(",", ":"))), 10240)
+
+    def test_faith_maintain_functions_include_latest_qualifier(self):
+        # CloudFormation calls lambda:UpdateFunctionCode on the :$LATEST ARN.
+        # The bare function ARN does not cover that qualifier.
+        document = load("FaithHomeCfnExecution.json")["InlinePolicies"]["FaithHomeCfnExecutionPolicy"]
+        statements = document["Statement"]
+        expected = FAITH_FUNCTIONS + [arn + ":$LATEST" for arn in FAITH_FUNCTIONS]
+        maintain = next(item for item in statements if item["Sid"] == "MaintainSixExistingFunctions")
+        deny = next(item for item in statements if item["Sid"] == "DenyForeignMaintainSixExistingFunctions")
+        self.assertEqual(maintain["Resource"], expected)
+        self.assertEqual(deny["NotResource"], expected)
+        self.assertEqual(len(expected), 12)
+        self.assertTrue(all(arn.endswith(":$LATEST") for arn in expected[6:]))
         self.assertLess(len(json.dumps(document, separators=(",", ":"))), 10240)
 
     def test_legacy_and_atlas_are_not_tightened_here(self):

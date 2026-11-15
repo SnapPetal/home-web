@@ -1,20 +1,113 @@
 {
+  "importedOn": "2026-11-14",
+  "adoptionGate": "blocked",
+  "stackStatus": "IMPORT_COMPLETE",
+  "drift": "IN_SYNC",
+  "terminationProtection": true,
+  "rolesKeptRoleId": true,
+  "GitHubActionsFaithHomeWebProdDeploy": {
+    "confirmed": true,
+    "priorStackName": "faith-home-github-oidc-stack",
+    "priorStackDisposition": "Retain was set, then the role was released. The stack was not deleted and now holds only CDKMetadata.",
+    "logicalRoleId": "GithubDeployRoleB0CF66A5",
+    "inlinePolicy": {
+      "type": "AWS::IAM::Policy",
+      "logicalId": "GithubDeployRoleDefaultPolicyE8F540D1",
+      "note": "Inline policy on the role, not a managed policy."
+    },
+    "adoptedStack": "faith-home-entry-stack",
+    "adoptedLogicalId": "Role"
+  },
   "GitHubActionsBibleVerseProdDeploy": {
     "confirmed": true,
-    "stackName": "bible-verse-github-oidc-stack",
+    "priorStackName": "bible-verse-github-oidc-stack",
+    "priorStackDisposition": "Retain was set, then the role was released. The stack was not deleted and now holds only CDKMetadata.",
     "logicalRoleId": "GithubDeployRoleB0CF66A5",
-    "logicalPolicyId": "GithubDeployRoleDefaultPolicyE8F540D1",
-    "managedPolicyPhysicalName": "bible-Githu-IssBQ7VDyD1X"
+    "inlinePolicy": {
+      "type": "AWS::IAM::Policy",
+      "logicalId": "GithubDeployRoleDefaultPolicyE8F540D1",
+      "physicalName": "bible-Githu-IssBQ7VDyD1X",
+      "note": "Inline policy on the role, not a managed policy."
+    },
+    "adoptedStack": "bible-verse-entry-stack",
+    "adoptedLogicalId": "Role"
   },
   "GitHubActionsLegacyNurseryDeploy": {
     "confirmed": true,
-    "stackName": "LegacyNurseryGithubOidc",
+    "priorStackName": "LegacyNurseryGithubOidc",
+    "priorStackDisposition": "Retain was set, then the role was released. The stack was not deleted and now holds only CDKMetadata.",
     "logicalRoleId": "GithubDeployRoleB0CF66A5",
-    "logicalPolicyId": "GithubDeployRoleDefaultPolicyE8F540D1",
-    "managedPolicyPhysicalName": "Legac-Githu-AiZym0AXxYe7"
+    "inlinePolicy": {
+      "type": "AWS::IAM::Policy",
+      "logicalId": "GithubDeployRoleDefaultPolicyE8F540D1",
+      "physicalName": "Legac-Githu-AiZym0AXxYe7",
+      "note": "Inline policy on the role, not a managed policy."
+    },
+    "adoptedStack": "legacy-nursery-entry-stack",
+    "adoptedLogicalId": "Role"
   },
-  "GitHubActionsFaithHomeWebProdDeploy": {
-    "confirmed": false,
-    "note": "Tags include ManagedBy=CDK. The read did not find aws:cloudformation tags, and the role is not in bible-verse-github-oidc-stack or LegacyNurseryGithubOidc. A faith OIDC stack name is unconfirmed."
+  "FaithHomeCdkDeploy": {
+    "confirmed": true,
+    "priorStackName": "faith-home-isolation-foundation",
+    "priorStackDisposition": "Retain was set. The role was removed. The stack still holds its buckets and boundary policies.",
+    "adoptedStack": "faith-home-cdk-deploy-stack",
+    "adoptedLogicalId": "Role"
+  },
+  "FaithHomeCdkFilePublisher": {
+    "confirmed": true,
+    "priorStackName": "faith-home-isolation-foundation",
+    "priorStackDisposition": "Retain was set. The role was removed. The stack still holds its buckets and boundary policies.",
+    "adoptedStack": "faith-home-file-publisher-stack",
+    "adoptedLogicalId": "Role"
+  },
+  "FaithHomeCfnExecution": {
+    "confirmed": true,
+    "priorStackName": "faith-home-isolation-foundation",
+    "priorStackDisposition": "Retain was set. The role was removed. The stack still holds its buckets and boundary policies.",
+    "adoptedStack": "faith-home-cfn-execution-stack",
+    "adoptedLogicalId": "Role"
+  },
+  "BibleVerseCdkDeploy": {
+    "confirmed": true,
+    "priorStackName": "bible-verse-isolation-foundation",
+    "priorStackDisposition": "Retain was set. The role was removed. The stack still holds its buckets and boundary policies.",
+    "adoptedStack": "bible-verse-cdk-deploy-stack",
+    "adoptedLogicalId": "Role"
+  },
+  "BibleVerseCdkFilePublisher": {
+    "confirmed": true,
+    "priorStackName": "bible-verse-isolation-foundation",
+    "priorStackDisposition": "Retain was set. The role was removed. The stack still holds its buckets and boundary policies.",
+    "adoptedStack": "bible-verse-file-publisher-stack",
+    "adoptedLogicalId": "Role"
+  },
+  "BibleVerseCfnExecution": {
+    "confirmed": true,
+    "priorStackName": "bible-verse-isolation-foundation",
+    "priorStackDisposition": "Retain was set. The role was removed. The stack still holds its buckets and boundary policies.",
+    "adoptedStack": "bible-verse-cfn-execution-stack",
+    "adoptedLogicalId": "Role"
+  },
+  "BibleVerseProviderReadGuard": {
+    "confirmed": true,
+    "priorStackName": "bible-verse-isolation-foundation",
+    "priorStackDisposition": "Retain was set. The managed policy was removed. The stack still holds its buckets and boundary policies.",
+    "defaultVersionId": "v3",
+    "adoptedStack": "bible-verse-cfn-execution-stack",
+    "adoptedLogicalId": "BibleVerseProviderReadGuard"
+  },
+  "GitHubActionsAtlasBedrockInvoke": {
+    "confirmed": true,
+    "priorStackName": null,
+    "note": "Hand-made. No prior CloudFormation stack.",
+    "adoptedStack": "atlas-bedrock-invoke-stack",
+    "adoptedLogicalId": "Role"
+  },
+  "token.actions.githubusercontent.com": {
+    "confirmed": true,
+    "priorStackName": null,
+    "note": "Hand-made OIDC provider. Client id sts.amazonaws.com. Thumbprint 9514f4ed3c841c96c43def0f0acbf177405ded12.",
+    "adoptedStack": "github-oidc-provider-stack",
+    "adoptedLogicalId": "GithubOidcProvider"
   }
 }
