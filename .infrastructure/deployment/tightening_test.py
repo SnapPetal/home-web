@@ -20,6 +20,11 @@ FAITH_FUNCTIONS = [
 ]
 
 
+DESCRIBE_EVENTS = "cloudformation:DescribeEvents"
+BIBLE_ROLE = "arn:aws:iam::664759038511:role/BibleVerseCdkDeploy"
+FAITH_ROLE = "arn:aws:iam::664759038511:role/FaithHomeCdkDeploy"
+
+
 def load(name):
     return json.loads((LIVE / name).read_text())
 
@@ -27,6 +32,73 @@ def load(name):
 def actions(statement):
     value = statement.get("Action", [])
     return [value] if isinstance(value, str) else list(value)
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
+def _action_covers(statement, action):
+    if "NotAction" in statement:
+        listed = _as_list(statement["NotAction"])
+        return action not in listed and "*" not in listed
+    listed = actions(statement)
+    return action in listed or "*" in listed or action.split(":", 1)[0] + ":*" in listed
+
+
+def _resource_covers_star(statement):
+    # NotResource denies every resource except the listed ones, including *.
+    if "NotResource" in statement:
+        return "*" not in _as_list(statement["NotResource"])
+    return "*" in _as_list(statement.get("Resource"))
+
+
+def _operator_matches(operator, actual, expected):
+    values = expected if isinstance(expected, list) else [expected]
+    if operator in ("StringEquals", "ArnEquals"):
+        return actual in values
+    if operator in ("StringNotEquals", "ArnNotEquals"):
+        return actual not in values
+    # An operator this check does not model is treated as a match so a new
+    # deny fails the test instead of slipping through.
+    return True
+
+
+def _condition_matches_resourceless_caller(condition, role_arn):
+    """A DescribeEvents call with no request parameters, in us-east-1, by role_arn."""
+    if not condition:
+        return True
+    present = {
+        "aws:PrincipalArn": role_arn,
+        "aws:RequestedRegion": "us-east-1",
+    }
+    for operator, tests in condition.items():
+        bare = operator[:-8] if operator.endswith("IfExists") else operator
+        for key, expected in tests.items():
+            if operator == "Null":
+                missing = key not in present
+                if missing != (str(expected).lower() == "true"):
+                    return False
+                continue
+            if key not in present:
+                if operator.endswith("IfExists"):
+                    continue
+                return False
+            if not _operator_matches(bare, present[key], expected):
+                return False
+    return True
+
+
+def denies_describe_events_on_star(statement, role_arn):
+    if statement.get("Effect") != "Deny":
+        return False
+    if not _action_covers(statement, DESCRIBE_EVENTS):
+        return False
+    if not _resource_covers_star(statement):
+        return False
+    return _condition_matches_resourceless_caller(statement.get("Condition"), role_arn)
 
 
 class TighteningTests(unittest.TestCase):
@@ -54,15 +126,53 @@ class TighteningTests(unittest.TestCase):
             self.assertEqual(statement["Condition"]["StringLike"]["cloudformation:ChangeSetName"], NAMES)
             self.assertNotIn("cloudformation:DescribeChangeSet", actions(statement))
 
-    def test_bible_events_are_not_account_wide(self):
+    def test_bible_stack_events_stay_scoped(self):
         statements = load("BibleVerseCdkDeploy.json")["InlinePolicies"]["FoundationStagedPolicy"]["Statement"]
         events = [
             item for item in statements
-            if "cloudformation:DescribeEvents" in actions(item) or "cloudformation:DescribeStackEvents" in actions(item)
+            if item["Effect"] == "Allow" and "cloudformation:DescribeStackEvents" in actions(item)
         ]
         self.assertEqual([item["Sid"] for item in events], ["ReadBibleStackEvents"])
+        self.assertEqual(actions(events[0]), ["cloudformation:DescribeStackEvents"])
         self.assertNotIn("*", events[0]["Resource"])
         self.assertIn(BIBLE, events[0]["Resource"])
+        deny_all = next(item for item in statements if item["Sid"] == "DenyEveryOtherAction")
+        self.assertIn("cloudformation:DescribeStackEvents", deny_all["NotAction"])
+
+    def test_describe_events_is_allowed_on_star_and_not_denied(self):
+        # DescribeEvents is called with no resource. IAM evaluates it only
+        # against *, so a stack or change-set ARN can never match.
+        document = load("BibleVerseCdkDeploy.json")["InlinePolicies"]["FoundationStagedPolicy"]
+        statements = document["Statement"]
+        allows = [
+            item for item in statements
+            if item["Effect"] == "Allow" and DESCRIBE_EVENTS in actions(item)
+        ]
+        self.assertEqual([item["Sid"] for item in allows], ["ReadCloudFormationValidationEvents"])
+        self.assertEqual(allows[0]["Action"], DESCRIBE_EVENTS)
+        self.assertEqual(allows[0]["Resource"], "*")
+        self.assertNotIn("Condition", allows[0])
+        deny_all = next(item for item in statements if item["Sid"] == "DenyEveryOtherAction")
+        self.assertIn(DESCRIBE_EVENTS, deny_all["NotAction"])
+        for item in statements:
+            self.assertFalse(denies_describe_events_on_star(item, BIBLE_ROLE), item.get("Sid"))
+        self.assertLess(len(json.dumps(document, separators=(",", ":"))), 10240)
+
+        # Faith has no DescribeEvents statement. A stack-scoped allow would be
+        # the same miss; if one is added it has to be Resource * and not denied.
+        faith = load("FaithHomeCdkDeploy.json")["InlinePolicies"]["FaithHomeCdkDeployPolicy"]["Statement"]
+        faith_allows = [
+            item for item in faith
+            if item["Effect"] == "Allow" and DESCRIBE_EVENTS in actions(item)
+        ]
+        for item in faith_allows:
+            self.assertEqual(item["Resource"], "*")
+        if faith_allows:
+            for item in faith:
+                self.assertFalse(denies_describe_events_on_star(item, FAITH_ROLE), item.get("Sid"))
+        else:
+            for item in faith:
+                self.assertNotIn(DESCRIBE_EVENTS, actions(item))
 
     def test_executor_has_no_star_not_resource_deny(self):
         # DescribeIndexPolicies has no resource types, so IAM evaluates it only
