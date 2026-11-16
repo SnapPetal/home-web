@@ -14,7 +14,7 @@
     "start": "node dist/index.js"
   },
   "dependencies": {
-    "@aws-sdk/client-secrets-manager": "3.1166.0",
+    "@aws-sdk/client-secrets-manager": "3.1168.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "express": "5.3.0",
     "imapflow": "2.11.0",
