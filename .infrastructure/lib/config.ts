@@ -244,7 +244,7 @@ export const CONFIG = {
      * .github/workflows/mailcow-update-check.yml opens a PR when this is not
      * the latest release. That PR does not run update.sh.
      */
-    gitRef: "2026-10",
+    gitRef: "2026-11b",
     mailboxes: ["thon@thonbecker.biz", "wendy@thonbecker.biz"],
     /**
      * MCP server on the same instance. mcp-mail is proxied. mail stays
