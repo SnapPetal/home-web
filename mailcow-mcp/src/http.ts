@@ -26,6 +26,13 @@ function hostAllowed(header: string | undefined, allowed: string[]): boolean {
   return allowed.some((item) => item.toLowerCase() === host);
 }
 
+function bearerToken(req: Request): string | undefined {
+  const header = req.header("authorization");
+  if (!header) return undefined;
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match?.[1]?.trim() || undefined;
+}
+
 function isLoopback(req: Request): boolean {
   const ip = req.socket.remoteAddress ?? "";
   return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
@@ -121,7 +128,14 @@ export function createApp(
       res.status(503).json({ error: "unavailable" });
       return;
     }
-    if (!(await verify(req.header("cf-access-jwt-assertion")))) {
+    // Accept the Access JWT as either the assertion header Cloudflare
+    // injects, or an Authorization Bearer token (the form OAuth clients
+    // such as Muse and ChatGPT send). A forged email header alone is
+    // never accepted — verify() only trusts a signed JWT or a token
+    // Access itself validates.
+    const assertion = req.header("cf-access-jwt-assertion");
+    const bearer = bearerToken(req);
+    if (!(await verify(assertion)) && !(await verify(bearer))) {
       logInfo({
         msg: "unauthorized",
         method: req.method,

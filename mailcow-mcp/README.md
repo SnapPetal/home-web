@@ -44,7 +44,7 @@ Requests are limited to `MAX_BODY_BYTES` (default 512 KiB). Each client key allo
 | `IMAP_PASSWORD` | unset | Local override. Leave unset when `APP_PASSWORD_SECRET_ID` is set. |
 | `APP_PASSWORD_SECRET_ID` | unset | Secrets Manager secret. JSON `{"username","password"}`. `REPLACE_ME` is treated as unset. |
 | `CF_ACCESS_ISSUER` | unset | HTTPS team origin, such as `https://your-team.cloudflareaccess.com`. |
-| `CF_ACCESS_AUDIENCE` | unset | The MCP Access application's 64-character AUD tag. |
+| `CF_ACCESS_AUDIENCE` | unset | Comma-separated 64-character AUD tags of the Access applications in front of this hostname — the MCP app and the self-hosted app protecting the hostname. An assertion for either one is accepted. |
 | `CF_ACCESS_ALLOWED_EMAILS` | unset | Comma-separated explicit email addresses allowed to use this mailbox. |
 | `AWS_REGION` | SDK default | Region for Secrets Manager. |
 | `SECRET_REFRESH_SECONDS` | `300` | How often to re-read secrets. |

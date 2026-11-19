@@ -8,14 +8,14 @@ Updates and deletes require a strong ETag from a recent read. Creation uses `If-
 
 Use a dedicated OpenCloud app token belonging to `thonbecker`. Create a new AWS Secrets Manager secret `opencloud/mcp-app-token` with JSON fields `username` and `token`. Never paste the token into chat or commit it. Do not reuse the revoked Grokbot token or the booking application's token. The runtime reads this secret using the AWS default credential chain and refreshes it every five minutes. Give the service identity only `secretsmanager:GetSecretValue` on this secret.
 
-ChatGPT authenticates separately through a Cloudflare Access MCP application on `mcp-files.thonbecker.biz`, configured for OAuth dynamic client registration and only the owner's email. Forward `Cf-Access-Jwt-Assertion` from Cloudflare to this service. The server validates the signature, issuer, audience, expiry and owner email. Missing configuration fails closed. Never expose port 8080 publicly.
+OAuth clients (ChatGPT, Muse) authenticate through a Cloudflare Access MCP application on `mcp-files.thonbecker.biz`, configured for OAuth dynamic client registration and only the owner's email. Forward `Cf-Access-Jwt-Assertion` from Cloudflare to this service, and also forward the client's `Authorization: Bearer` token — the server accepts a signed Access JWT as either the assertion or a Bearer token, and validates an opaque Managed OAuth token (`oauth:…`, the form Muse sends) live against the Access userinfo endpoint. The server validates the signature, issuer, audience, expiry and owner email. Missing configuration fails closed. Never expose port 8080 publicly.
 
 Required runtime variables:
 
 - `CREDENTIAL_SECRET_ID=opencloud/mcp-app-token`
 - `AWS_REGION=us-east-1`
 - `CF_ACCESS_ISSUER=https://<team>.cloudflareaccess.com`
-- `CF_ACCESS_AUDIENCE=<new OpenCloud Access app AUD>` (do not reuse Mailcow's audience)
+- `CF_ACCESS_AUDIENCE=<OpenCloud MCP app AUD>,<self-hosted app AUD for mcp-files.thonbecker.biz>` — comma-separated; an assertion for either app is accepted (do not reuse Mailcow's audience)
 - `CF_ACCESS_ALLOWED_EMAILS=thon.becker@gmail.com`
 - `ALLOWED_HOSTS=mcp-files.thonbecker.biz,127.0.0.1,localhost`
 - `HOST=0.0.0.0` inside a private Docker network, otherwise default loopback
