@@ -54,7 +54,7 @@ async function fixture(configured = true) {
 }
 
 describe("MCP HTTP authentication boundary", () => {
-  it("rejects an old bearer token and forged identity headers, while accepting a signed assertion", async () => {
+  it("rejects an old bearer token and forged identity headers, while accepting a signed assertion or a Bearer JWT", async () => {
     const f = await fixture();
     try {
       const rejectedHeaders: Record<string, string>[] = [
@@ -74,6 +74,13 @@ describe("MCP HTTP authentication boundary", () => {
       });
       assert.equal(response.status, 405);
       await response.body?.cancel();
+      // The same signed JWT as an Authorization Bearer token (the form
+      // OAuth clients send) must also reach the MCP method check.
+      const bearer = await fetch(f.url + "/mcp", {
+        headers: { Authorization: `Bearer ${f.token}` },
+      });
+      assert.equal(bearer.status, 405);
+      await bearer.body?.cancel();
       const tools = await fetch(f.url + "/mcp", {
         method: "POST",
         headers: {

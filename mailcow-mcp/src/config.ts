@@ -1,7 +1,29 @@
 export interface AccessConfig {
   issuer: string;
-  audience: string;
+  /**
+   * One or more Access application AUDs. A deployment usually has two
+   * apps in front of the same hostname — the MCP app and the self-hosted
+   * app protecting the hostname — and Cloudflare may issue the assertion
+   * for either one. Both must be accepted, or the token is rejected
+   * depending on which app minted it.
+   */
+  audiences: string[];
   allowedEmails: string[];
+}
+
+/** Parse CF_ACCESS_AUDIENCE as one or more comma-separated 64-hex AUDs. */
+export function parseAccessAudiences(raw: string | undefined): string[] {
+  const audiences = (raw ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  for (const audience of audiences) {
+    if (!/^[a-f0-9]{64}$/i.test(audience))
+      throw new Error("Invalid Cloudflare Access audience");
+    seen.add(audience.toLowerCase());
+  }
+  return [...seen];
 }
 
 export interface ServerConfig {
@@ -94,14 +116,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
 
 function loadAccessConfig(env: NodeJS.ProcessEnv): AccessConfig | undefined {
   const issuer = optional(env, "CF_ACCESS_ISSUER");
-  const audience = optional(env, "CF_ACCESS_AUDIENCE");
+  const audiences = parseAccessAudiences(env.CF_ACCESS_AUDIENCE);
   const allowedEmails = (env.CF_ACCESS_ALLOWED_EMAILS ?? "")
     .split(",")
     .map((email) => email.trim().toLowerCase())
     .filter(Boolean);
   // No shared-token fallback: an unconfigured deployment denies MCP requests.
-  if (!issuer && !audience && allowedEmails.length === 0) return undefined;
-  if (!issuer || !audience || allowedEmails.length === 0) {
+  if (!issuer && !audiences.length && allowedEmails.length === 0)
+    return undefined;
+  if (!issuer || !audiences.length || allowedEmails.length === 0) {
     throw new Error("All CF_ACCESS authentication settings are required");
   }
   const url = new URL(issuer);
@@ -119,11 +142,6 @@ function loadAccessConfig(env: NodeJS.ProcessEnv): AccessConfig | undefined {
       "CF_ACCESS_ISSUER must be your HTTPS Cloudflare Access team origin",
     );
   }
-  if (!/^[a-f0-9]{64}$/i.test(audience)) {
-    throw new Error(
-      "CF_ACCESS_AUDIENCE must be the Access application AUD tag",
-    );
-  }
   if (
     allowedEmails.some((email) => !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email))
   ) {
@@ -131,5 +149,5 @@ function loadAccessConfig(env: NodeJS.ProcessEnv): AccessConfig | undefined {
       "CF_ACCESS_ALLOWED_EMAILS must contain explicit email addresses",
     );
   }
-  return { issuer: url.origin, audience, allowedEmails };
+  return { issuer: url.origin, audiences, allowedEmails };
 }

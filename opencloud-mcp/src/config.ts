@@ -1,7 +1,29 @@
 export interface AccessConfig {
   issuer: string;
-  audience: string;
+  /**
+   * One or more Access application AUDs. A deployment usually has two
+   * apps in front of the same hostname — the MCP app and the self-hosted
+   * app protecting the hostname — and Cloudflare may issue the assertion
+   * for either one. Both must be accepted, or the token is rejected
+   * depending on which app minted it.
+   */
+  audiences: string[];
   allowedEmails: string[];
+}
+
+/** Parse CF_ACCESS_AUDIENCE as one or more comma-separated 64-hex AUDs. */
+export function parseAccessAudiences(raw: string | undefined): string[] {
+  const audiences = (raw ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  for (const audience of audiences) {
+    if (!/^[a-f\d]{64}$/i.test(audience))
+      throw new Error("Invalid Cloudflare Access audience");
+    seen.add(audience.toLowerCase());
+  }
+  return [...seen];
 }
 export interface ServerConfig {
   host: string;
@@ -37,23 +59,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   )
     throw new Error("OPENCLOUD_ORIGIN must be an HTTPS origin");
   const issuer = env.CF_ACCESS_ISSUER?.replace(/\/$/, "");
-  const audience = env.CF_ACCESS_AUDIENCE;
+  const audiences = parseAccessAudiences(env.CF_ACCESS_AUDIENCE);
   const allowedEmails = (env.CF_ACCESS_ALLOWED_EMAILS || "")
     .split(",")
     .map((x) => x.trim().toLowerCase())
     .filter(Boolean);
   let access: AccessConfig | undefined;
-  if (issuer || audience || allowedEmails.length) {
+  if (issuer || audiences.length || allowedEmails.length) {
     if (
       !issuer ||
-      !audience ||
+      !audiences.length ||
       !allowedEmails.length ||
       !/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer) ||
-      !/^[a-f\d]{64}$/i.test(audience) ||
       allowedEmails.some((x) => !/^\S+@[^\s@]+\.[^\s@]+$/.test(x))
     )
       throw new Error("Invalid Cloudflare Access configuration");
-    access = { issuer, audience, allowedEmails };
+    access = { issuer, audiences, allowedEmails };
   }
   return {
     host: env.HOST || "127.0.0.1",
