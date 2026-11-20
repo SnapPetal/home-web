@@ -5,18 +5,17 @@
     "defaultPrompt": "Find recent unread messages in my inbox.",
     "developerName": "Thon Becker",
     "displayName": "Mailcow Mail",
-    "longDescription": "Connect to the existing Mailcow IMAP MCP server for thon@thonbecker.biz. List folders, search messages, read messages, and create unsent drafts. The server has no sending, deleting, moving, or flagging tools. Sign in through Cloudflare Access OAuth; access is restricted to the mailbox owner and does not require copying AWS secrets.",
+    "longDescription": "Search and read the configured Mailcow mailbox and create unsent drafts. This plugin is retained for reference only; its MCP server has been removed.",
     "shortDescription": "Read mail and create drafts",
     "logo": "./assets/mailcow.png",
     "composerIcon": "./assets/mailcow.png"
   },
   "name": "mailcow-mail",
   "version": "0.2.1",
-  "description": "Search and read the configured Mailcow mailbox and create unsent drafts through the existing IMAP MCP server.",
+  "description": "Search and read the configured Mailcow mailbox and create unsent drafts.",
   "author": {
     "name": "Thon Becker",
     "email": "thon.becker@gmail.com"
   },
-  "keywords": [],
-  "mcpServers": "./.mcp.json"
+  "keywords": []
 }
