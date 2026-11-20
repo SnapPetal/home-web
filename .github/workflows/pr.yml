@@ -1,0 +1,87 @@
+name: Pull Request
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - name: Test Mailcow SES apply
+        run: python3 -m unittest discover -s .infrastructure/mailcow -p '*_test.py' -v
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: .infrastructure/pnpm-lock.yaml
+      - name: Test OnlyOffice release recovery
+        run: python3 -m unittest discover -s .infrastructure/onlyoffice -p '*_test.py' -v
+      - name: Test deployment safeguards
+        run: python3 -m unittest discover -s .infrastructure/deployment -p '*_test.py' -v
+      - name: Test SearXNG credential rotation
+        run: python3 -m unittest discover -s .infrastructure/searxng/rotation -p '*_test.py' -v
+      - name: Test SearXNG tunnel deployment
+        run: |
+          python3 .infrastructure/searxng/tunnel_secret_test.py
+          python3 .infrastructure/searxng/render_deployment_test.py
+          python3 .infrastructure/homeassistant/create_tunnel_test.py
+          python3 .infrastructure/homeassistant/http_proxy_test.py
+          python3 .infrastructure/budgets/retire_monitoring_stack_test.py
+          node --experimental-strip-types --test .infrastructure/functions/personal-budget/plan.test.ts
+          node --experimental-strip-types --test .infrastructure/functions/ses-smtp-runtime/settings.test.ts
+          python3 .infrastructure/personal-site/drop_runtime_nextcloud_keys_test.py
+      - name: Install and test infrastructure
+        working-directory: .infrastructure
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm cdk synth
+          pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
+          python3 deployment/check_github_access_assembly.py cdk.out.github-deploy-access
+          python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json
+          python3 -m unittest discover -s searxng -p retention_test.py -v
+          node searxng/rollout/source_contract_test.cjs
+          mapfile -t routine_stacks < <(python3 -c 'import json; print("\n".join(json.load(open("deployment/routine-stacks.json"))))')
+          python3 deployment/check_coverage.py cdk.out/manifest.json "${routine_stacks[@]}"
+  searxng-private-limiter:
+    name: SearXNG private limiter
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test limiter and deployment contracts
+        run: python3 -m unittest discover -s .infrastructure/searxng -p '*_test.py' -v
+      - name: Test scoped rollout safety
+        run: python3 -m unittest discover -s .infrastructure/searxng/rollout -p '*_test.py' -v
+      - name: Test guarded containers under Nano memory budget
+        run: bash .infrastructure/searxng/container_test.sh
+
+  searxng-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Exercise recovery refusal and reconciliation paths
+        run: python3 -m unittest discover -s .infrastructure/searxng/recovery -p '*_test.py' -v
+      - name: Build and verify unchanged pinned connector without AWS credentials
+        run: |
+          python3 .infrastructure/searxng/recovery/image_contract.py .infrastructure/searxng/cloudflared/Dockerfile
+          docker build --platform linux/amd64 --pull -f .infrastructure/searxng/cloudflared/Dockerfile -t searxng-recovery-ci .infrastructure/searxng/cloudflared
+          python3 .infrastructure/searxng/recovery/image_contract.py .infrastructure/searxng/cloudflared/Dockerfile searxng-recovery-ci

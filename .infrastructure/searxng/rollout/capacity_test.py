@@ -94,8 +94,9 @@ class CapacityTests(unittest.TestCase):
         with patch.object(c.r,'aws',return_value=self.identity),patch.object(c.r,'service_now',return_value=self.service),patch.object(c,'collect',return_value=({},40)),patch.object(c.r,'validate_evidence',side_effect=ValueError('expired')):
             with self.assertRaises(RuntimeError):c.check(self.snapshot)
     def test_inputs_are_only_sha_and_confirmation(self):
-        source=Path(__file__).resolve().parents[3]/'.github/workflows/searxng-limiter-rollout.yml'
+        source=Path(__file__).resolve().parents[3]/'.github/workflows/deploy.yml'
         text=source.read_text();self.assertIn('expected_source_sha:',text);self.assertIn('confirmation:',text)
-        self.assertNotIn('capacity_evidence:',text);self.assertNotIn('expected_deployment_version:',text)
-        self.assertIn('timeout-minutes: 40',text)
+        rollout=text.split('  searxng-rollout:',1)[1].split('\n  searxng-rotate:',1)[0]
+        self.assertNotIn('capacity_evidence:',rollout);self.assertNotIn('expected_deployment_version:',rollout)
+        self.assertIn('timeout-minutes: 40',rollout)
 if __name__=='__main__':unittest.main()

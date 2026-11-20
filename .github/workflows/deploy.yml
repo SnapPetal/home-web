@@ -1,0 +1,484 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      create_searxng_tunnel:
+        description: "Create the searxng Cloudflare Tunnel and store its token"
+        required: false
+        default: false
+        type: boolean
+      create_homeassistant_tunnel:
+        description: "Create the homeassistant Cloudflare Tunnel and store its token"
+        required: false
+        default: false
+        type: boolean
+      searxng_task:
+        description: "Optional isolated SearXNG operation (does not deploy other services)"
+        type: choice
+        options: [none, rollout, rotate, recovery]
+        default: none
+        required: true
+      expected_source_sha:
+        description: "Exact reviewed main commit SHA for rollout or recovery"
+        required: false
+        type: string
+      confirmation:
+        description: "Confirmation for the selected SearXNG operation"
+        required: false
+        type: string
+      operation:
+        description: "Credential rotation: preflight or rotate"
+        type: choice
+        options: [preflight, rotate]
+        default: preflight
+        required: true
+      expected_deployment_version:
+        description: "Verified current ACTIVE SearXNG deployment version for rotation"
+        required: false
+        type: string
+      mode:
+        description: "Recovery: preflight or execute"
+        type: choice
+        options: [preflight, execute]
+        default: preflight
+        required: true
+  schedule:
+    - cron: "0 15 * * 1"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  # One lock for production, including manual runs from other refs.
+  # Never interrupt the CDK -> runtime -> image rollout on a newer push.
+  group: homeweb-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.searxng_task == 'none')
+    runs-on: ubuntu-latest
+    # AWS_ROLE_TO_ASSUME comes from this environment; the role trusts only it.
+    environment: production
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: .infrastructure/pnpm-lock.yaml
+      - name: Configure aws credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          role-session-name: github-actions-homeweb-deploy
+          aws-region: "us-east-1"
+      - name: Deploy cdk
+        working-directory: .infrastructure
+        run: |
+          pnpm install --frozen-lockfile
+          # Separate app. Entry roles for other repos are synthesized here and
+          # deployed only after ADOPTION.md import. This does not create roles.
+          # The HomeWeb and PersonalWeb OIDC stacks stay in the main app
+          # because their policies import distribution ARNs.
+          pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
+          python3 deployment/deploy_github_access.py cdk.out.github-deploy-access
+          # Read-only checks: wait for all in-progress states; fail on errors,
+          # failed/rolled-back stacks, unknown states, and timeouts.
+          mapfile -t routine_stacks < <(python3 -c 'import json; print("\n".join(json.load(open("deployment/routine-stacks.json"))))')
+          for stack in "${routine_stacks[@]}"; do
+            python3 deployment/wait_stack.py "$stack"
+          done
+
+          # personal-web-ip stays until personal-web/tunnel-serving
+          # says serving=yes. That field is set by hand after app and booking
+          # answer through the tunnel. This secret has no token.
+          # The first deploy creates it with serving=no, so a missing secret
+          # keeps the address and ports 80/443. DeletionPolicy on the live
+          # StaticIp is Retain, and the stack policy denies Update:Delete.
+          # Drop the static-IP deny, set DeletionPolicy to Delete while
+          # StaticIp is still in the template, then the deploy below omits
+          # it and closes public 80/443.
+          tunnel_serving=no
+          tunnel_raw=""
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            set +e
+            tunnel_raw=$(aws secretsmanager get-secret-value \
+              --secret-id personal-web/tunnel-serving \
+              --query SecretString \
+              --output text 2>&1)
+            tunnel_rc=$?
+            set -e
+            if [ "$tunnel_rc" -eq 0 ]; then
+              break
+            fi
+            if echo "$tunnel_raw" | grep -q "ResourceNotFoundException"; then
+              echo "personal-web/tunnel-serving does not exist yet. Keeping personal-web-ip."
+              tunnel_raw=""
+              break
+            fi
+            echo "Attempt ${attempt}: cannot read personal-web/tunnel-serving yet."
+            echo "$tunnel_raw"
+            if [ "$attempt" -eq 10 ]; then
+              echo "Refusing to deploy without a tunnel serving check."
+              exit 1
+            fi
+            sleep 15
+          done
+          if [ -n "$tunnel_raw" ]; then
+            tunnel_serving=$(printf '%s' "$tunnel_raw" | python3 personal-site/read-tunnel-serving.py)
+            unset tunnel_raw
+          fi
+          if [ "$tunnel_serving" != "yes" ]; then
+            tunnel_serving=no
+          fi
+          echo "personal-web tunnel serving=${tunnel_serving}"
+          echo "PERSONAL_WEB_TUNNEL_SERVING=${tunnel_serving}" >> "$GITHUB_ENV"
+
+          if [ "$tunnel_serving" = "yes" ]; then
+            personal_web_ip_status=""
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              set +e
+              personal_web_ip_status=$(aws cloudformation describe-stack-resource \
+                --stack-name personal-site-stack \
+                --logical-resource-id StaticIp \
+                --query "StackResourceDetail.ResourceStatus" \
+                --output text 2>&1)
+              personal_web_ip_rc=$?
+              set -e
+              if [ "$personal_web_ip_rc" -eq 0 ]; then
+                break
+              fi
+              if echo "$personal_web_ip_status" | grep -q "StaticIp does not exist"; then
+                personal_web_ip_status="ABSENT"
+                break
+              fi
+              echo "Attempt ${attempt}: cannot read personal-site StaticIp yet."
+              echo "$personal_web_ip_status"
+              if [ "$attempt" -eq 10 ]; then
+                exit 1
+              fi
+              sleep 15
+            done
+            # The live policy denies Update:Delete on StaticIp. Drop that
+            # deny before the template changes the deletion policy or removes
+            # the address. Instance replace and delete stay denied.
+            personal_web_instance_only='{"Statement":[
+              {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+              {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+            aws cloudformation set-stack-policy \
+              --stack-name personal-site-stack \
+              --stack-policy-body "$personal_web_instance_only"
+            case "$personal_web_ip_status" in
+              ABSENT|DELETE_COMPLETE)
+                echo "personal-web StaticIp is already gone (${personal_web_ip_status})."
+                ;;
+              CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE)
+                echo "personal-web StaticIp is ${personal_web_ip_status}. Will set DeletionPolicy to Delete before removing it."
+                pnpm cdk synth -c preparePersonalWebStaticIpRelease=true
+                python3 deployment/check_coverage.py cdk.out/manifest.json personal-site-stack
+                pnpm cdk deploy --app cdk.out personal-site-stack --exclusively --require-approval never
+                ;;
+              *)
+                echo "Refusing to continue while personal-web StaticIp is ${personal_web_ip_status}."
+                exit 1
+                ;;
+            esac
+          fi
+
+          # personal-database-stack is imported. After this deploy, the
+          # database protection step denies replace and delete of logical
+          # ID Database. personalWebTunnelServing omits personal-web-ip and
+          # closes public 80/443. Without it, the template keeps both.
+          deploy_context=()
+          if [ "$tunnel_serving" = "yes" ]; then
+            deploy_context+=(-c personalWebTunnelServing=true)
+          fi
+          # Synthesize this context once; inspect actual closure, then deploy that assembly.
+          pnpm cdk synth "${deploy_context[@]}"
+          python3 deployment/check_coverage.py cdk.out/manifest.json "${routine_stacks[@]}"
+          pnpm cdk deploy --app cdk.out --require-approval never "${routine_stacks[@]}"
+      # User data does not re-run. This sends Homeweb-PersonalWebApply to the
+      # online personal-web hybrid node and replaces /usr/local/sbin/personal-web-apply.
+      # It does not open Session Manager. A missing registration fails this step.
+      - name: Push personal-web apply script
+        run: .infrastructure/personal-site/push-apply.sh
+      - name: Push Vaultwarden apply script
+        run: .infrastructure/vaultwarden/push-apply.sh
+      # Stack policies are not a CDK setting. Deny replacing or deleting the
+      # Lightsail instance. Stacks that still have a static IP also deny
+      # replacing or deleting that IP. homeassistant-stack does not have one.
+      # personal-site-stack drops the static IP deny after the tunnel is
+      # serving and personal-web-ip has been released. In-place updates still
+      # apply. To replace an instance on purpose, see docs/stack-policies.md.
+      - name: Protect Lightsail instances from replacement
+        run: |
+          instance_and_ip='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/StaticIp"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          instance_only='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          aws cloudformation set-stack-policy --stack-name homeassistant-stack --stack-policy-body "$instance_only"
+          if [ "${PERSONAL_WEB_TUNNEL_SERVING:-no}" = "yes" ]; then
+            aws cloudformation set-stack-policy --stack-name personal-site-stack --stack-policy-body "$instance_only"
+            for stack in vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
+              aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$instance_and_ip"
+            done
+          else
+            for stack in personal-site-stack vaultwarden-stack opencloud-stack onlyoffice-stack mailcow-stack; do
+              aws cloudformation set-stack-policy --stack-name "$stack" --stack-policy-body "$instance_and_ip"
+            done
+          fi
+      # Same deny for the imported Lightsail database. In-place updates still
+      # apply. To replace it on purpose, see docs/stack-policies.md.
+      - name: Protect the Lightsail database from replacement
+        run: |
+          policy='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Database"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          aws cloudformation set-stack-policy --stack-name personal-database-stack --stack-policy-body "$policy"
+      # Opt-in. A push to main does not call Cloudflare. The script is
+      # idempotent, stores the token in searxng/cloudflare-tunnel, and does
+      # not change DNS. Needs production secrets CLOUDFLARE_API_TOKEN
+      # (Account / Cloudflare Tunnel / Edit) and CLOUDFLARE_ACCOUNT_ID.
+      - name: Create SearXNG Cloudflare Tunnel
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_searxng_tunnel == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: .infrastructure/searxng/create-tunnel.sh
+      # Opt-in. A push to main does not call Cloudflare. The script is
+      # idempotent, stores the token in homeassistant/cloudflare-tunnel, and
+      # does not change DNS. The host timer starts cloudflared after that.
+      # Needs the same production secrets as the SearXNG tunnel step.
+      - name: Create Home Assistant Cloudflare Tunnel
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_homeassistant_tunnel == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: .infrastructure/homeassistant/create-tunnel.sh
+      # SearXNG image/runtime rollout has its own reviewed manual-only workflow.
+      # This step reports routing only; it does not build, resolve secrets, or deploy.
+      - name: Report SearXNG manual deployment route
+        run: |
+          echo '::notice::SearXNG was NOT deployed by this run. Use the Deploy private SearXNG limiter workflow with the reviewed SHA, active deployment version, and fresh capacity evidence.'
+          printf '%s\n' '### SearXNG: not deployed by this run' 'SearXNG image/runtime rollout is manual-only. Use **Deploy private SearXNG limiter** with the reviewed source SHA, active deployment version, and fresh capacity evidence. Other service deployment steps are unchanged.' >> "$GITHUB_STEP_SUMMARY"
+      # Museum image, Lightsail deployment, and the static photos web publish.
+      # See .infrastructure/ente/deploy.sh. Refuses to roll museum while
+      # ente/runtime still contains placeholders.
+      - name: Deploy Ente museum and photos web
+        run: .infrastructure/ente/deploy.sh
+
+  searxng-rollout:
+    if: github.repository == 'SnapPetal/home-web' && github.event_name == 'workflow_dispatch' && inputs.searxng_task == 'rollout' && github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
+      ROLLOUT_CONFIRMATION: ${{ inputs.confirmation }}
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate reviewed source and tests
+        run: |
+          test "$GITHUB_SHA" = "$EXPECTED_SOURCE_SHA"
+          test "$ROLLOUT_CONFIRMATION" = deploy-private-searxng-limiter
+          python3 -m unittest discover -s .infrastructure/searxng -p '*_test.py' -v
+          python3 -m unittest discover -s .infrastructure/searxng/rollout -p '*_test.py' -v
+      - name: Exercise pinned images locally
+        run: bash .infrastructure/searxng/container_test.sh
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          role-session-name: searxng-private-limiter-rollout
+          aws-region: us-east-1
+      - name: Capture private baseline and collect actual memory evidence
+        run: python3 .infrastructure/searxng/rollout/scoped_rollout.py preflight
+      - name: Verify secure resolver protocol without requesting secrets
+        run: python3 .infrastructure/searxng/rollout/resolver_preflight.py
+      - name: Build and push only SearXNG and private Valkey
+        run: bash .infrastructure/searxng/rollout/build_images.sh
+      - name: Resolve current credentials and submit one private deployment
+        run: python3 .infrastructure/searxng/rollout/launch.py
+
+  searxng-rotate:
+    if: github.repository == 'SnapPetal/home-web' && github.event_name == 'workflow_dispatch' && inputs.searxng_task == 'rotate' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test exact scope and failure handling
+        run: python3 -m unittest discover -s .infrastructure/searxng/rotation -p '*_test.py' -v
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          role-session-name: searxng-approved-credential-rotation
+          aws-region: us-east-1
+      - name: Verify secure runner prerequisites
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          EXPECTED_DEPLOYMENT_VERSION: ${{ inputs.expected_deployment_version }}
+          ROTATION_APPROVED: ${{ inputs.operation == 'rotate' && inputs.confirmation || '' }}
+        run: python3 .infrastructure/searxng/rotation/rotate.py
+
+  searxng-recovery:
+    if: github.repository == 'SnapPetal/home-web' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.searxng_task == 'recovery'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha }}
+      MODE: ${{ inputs.mode }}
+      RECOVERY_APPROVED: ${{ inputs.confirmation }}
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_MAX_ATTEMPTS: '1'
+      AWS_PAGER: ''
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate exact reviewed source and offline tests
+        run: |
+          test "$GITHUB_SHA" = "$EXPECTED_SOURCE_SHA"
+          if test "$MODE" = execute; then test "$RECOVERY_APPROVED" = resume-existing-searxng-rotation-73; fi
+          python3 -m unittest discover -s .infrastructure/searxng/recovery -p '*_test.py' -v
+          python3 .infrastructure/searxng/recovery/image_contract.py .infrastructure/searxng/cloudflared/Dockerfile
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          role-session-name: searxng-existing-rotation-recovery
+          aws-region: us-east-1
+      - name: Check exact service, failed deployment and secret version metadata only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 .infrastructure/searxng/recovery/launch.py
+      - name: Check resolver protocol without requesting secret values
+        run: python3 .infrastructure/searxng/recovery/resolver_preflight.py
+      - name: Restore only reviewed pinned connector source and derive verification evidence
+        if: inputs.mode == 'execute'
+        env:
+          RESTORE_APPROVED: restore-pinned-cloudflared-2026.10.3
+        run: bash .infrastructure/searxng/recovery/restore_image.sh
+      - name: Resolve existing replacements and attempt one guarded recovery
+        if: inputs.mode == 'execute'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 .infrastructure/searxng/recovery/launch.py --execute
+
+  mailcow-update-check:
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: write
+      pull-requests: write
+    name: Compare pin to latest release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub App token
+        id: mailcow-bot
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.MAILCOW_BOT_APP_ID }}
+          private-key: ${{ secrets.MAILCOW_BOT_PRIVATE_KEY }}
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.mailcow-bot.outputs.token }}
+      - name: Open a pull request when the release moved
+        env:
+          # App token for git push and gh pr create, so pr.yml starts.
+          GH_TOKEN: ${{ steps.mailcow-bot.outputs.token }}
+          # Workflow token reads the public Mailcow release. The app token
+          # is limited to this repository.
+          MAILCOW_RELEASE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          eval "$(python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import shlex
+          import urllib.request
+
+          path = pathlib.Path(".infrastructure/lib/config.ts")
+          text = path.read_text(encoding="utf-8")
+          found = re.findall(r'gitRef:\s*"([^"]+)"', text)
+          if len(found) != 1:
+              raise SystemExit(f"expected one gitRef, found {found}")
+          pin = found[0]
+          request = urllib.request.Request(
+              "https://api.github.com/repos/mailcow/mailcow-dockerized/releases/latest",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {os.environ['MAILCOW_RELEASE_TOKEN']}",
+                  "User-Agent": "homeweb-mailcow-update-check",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              },
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              latest = str(json.load(response).get("tag_name", "")).strip()
+          if not re.fullmatch(r"[0-9]{4}-[0-9]{2}[a-z]?", latest):
+              raise SystemExit(f"unexpected mailcow tag {latest!r}")
+          print(f"pin={shlex.quote(pin)}")
+          print(f"latest={shlex.quote(latest)}")
+          PY
+          )"
+          echo "Pinned tag is ${pin}. Latest release is ${latest}."
+          if [ "$pin" = "$latest" ]; then
+            echo "Pin is current."
+            exit 0
+          fi
+          title="Bump Mailcow pin to ${latest}"
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --search "in:title ${title}" --json number --jq 'length')
+          if [ "$existing" != "0" ]; then
+            echo "An open pull request already bumps the pin to ${latest}."
+            exit 0
+          fi
+          branch="mailcow-pin-${latest}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          python3 - "$pin" "$latest" <<'PY'
+          import pathlib
+          import sys
+          pin, latest = sys.argv[1], sys.argv[2]
+          path = pathlib.Path(".infrastructure/lib/config.ts")
+          text = path.read_text(encoding="utf-8")
+          old = f'gitRef: "{pin}"'
+          new = f'gitRef: "{latest}"'
+          count = text.count(old)
+          if count != 1:
+              raise SystemExit(f"expected one {old}, found {count}")
+          path.write_text(text.replace(old, new, 1), encoding="utf-8")
+          PY
+          git add .infrastructure/lib/config.ts
+          git commit -m "Bump Mailcow pin from ${pin} to ${latest}"
+          git push origin "HEAD:${branch}"
+          gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --head "$branch" \
+            --title "$title" \
+            --body "The pinned Mailcow tag in \`.infrastructure/lib/config.ts\` is \`${pin}\`. The latest \`mailcow/mailcow-dockerized\` release is \`${latest}\`.
+
+          This pull request changes that pin and nothing else. It does not run \`update.sh\`, and it does not SSH to the Lightsail host. Merging it changes the tag a new instance clones. \`/opt/mailcow-dockerized\` on the running host stays where it is until that checkout is updated on the host."
