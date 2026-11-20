@@ -70,3 +70,18 @@ jobs:
         run: python3 -m unittest discover -s .infrastructure/searxng/rollout -p '*_test.py' -v
       - name: Test guarded containers under Nano memory budget
         run: bash .infrastructure/searxng/container_test.sh
+
+  searxng-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Exercise recovery refusal and reconciliation paths
+        run: python3 -m unittest discover -s .infrastructure/searxng/recovery -p '*_test.py' -v
+      - name: Build and verify unchanged pinned connector without AWS credentials
+        run: |
+          python3 .infrastructure/searxng/recovery/image_contract.py .infrastructure/searxng/cloudflared/Dockerfile
+          docker build --platform linux/amd64 --pull -f .infrastructure/searxng/cloudflared/Dockerfile -t searxng-recovery-ci .infrastructure/searxng/cloudflared
+          python3 .infrastructure/searxng/recovery/image_contract.py .infrastructure/searxng/cloudflared/Dockerfile searxng-recovery-ci

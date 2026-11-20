@@ -176,5 +176,5 @@ Ente and Vaultwarden use `SesSmtpRuntime` to update only SMTP fields in their ex
 
 ### Prepared private limiter rollout
 
-The isolated SearXNG-only rollout uses `.github/workflows/searxng-limiter-rollout.yml`. It never runs CDK, changes IAM, touches other servers, or alters DNS/Access/domain mappings. See `.infrastructure/searxng/SCOPED_ROLLOUT.md`. Preserve current rotated credentials on rollback; never replay a pre-rotation deployment wholesale.
+The isolated SearXNG-only rollout is the `searxng-rollout` job in `.github/workflows/deploy.yml` (manual dispatch, `searxng_task=rollout`). It never runs CDK, changes IAM, touches other servers, or alters DNS/Access/domain mappings. See `.infrastructure/searxng/SCOPED_ROLLOUT.md`. Preserve current rotated credentials on rollback; never replay a pre-rotation deployment wholesale.
 

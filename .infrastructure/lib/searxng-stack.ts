@@ -196,7 +196,7 @@ export class SearxngStack extends Stack {
     // Runtime rollout is separate from resource management. Validate the
     // reviewed manual route without adding resources or resolving credentials.
     const rolloutWorkflow = fs.readFileSync(
-      path.join(__dirname, "../../.github/workflows/searxng-limiter-rollout.yml"),
+      path.join(__dirname, "../../.github/workflows/deploy.yml"),
       "utf8",
     );
     for (const needle of [

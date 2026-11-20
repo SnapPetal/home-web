@@ -201,5 +201,22 @@ class CoverageTests(unittest.TestCase):
         self.assertIn('pnpm cdk synth "${deploy_context[@]}"', workflow)
         self.assertIn('pnpm cdk synth -c preparePersonalWebStaticIpRelease=true', workflow)
 
+    def test_consolidated_workflow_isolates_dispatch_and_schedule(self):
+        workflow = (check_coverage.ROOT / '.github/workflows/deploy.yml').read_text()
+        deploy = workflow.split('  deploy:\n', 1)[1].split('  searxng-rollout:\n', 1)[0]
+        self.assertIn("github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.searxng_task == 'none')", deploy)
+        for job, next_job, task in [
+            ('searxng-rollout', 'searxng-rotate', 'rollout'),
+            ('searxng-rotate', 'searxng-recovery', 'rotate'),
+            ('searxng-recovery', 'mailcow-update-check', 'recovery'),
+        ]:
+            section = workflow.split(f'  {job}:\n', 1)[1].split(f'  {next_job}:\n', 1)[0]
+            self.assertIn("github.event_name == 'workflow_dispatch'", section)
+            self.assertIn("github.ref == 'refs/heads/main'", section)
+            self.assertIn(f"inputs.searxng_task == '{task}'", section)
+        maintenance = workflow.split('  mailcow-update-check:\n', 1)[1]
+        self.assertIn("if: github.event_name == 'schedule'", maintenance)
+        self.assertNotIn('mailcow/mcp-deploy.sh', workflow)
+
 if __name__ == '__main__':
     unittest.main()

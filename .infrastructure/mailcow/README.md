@@ -139,7 +139,7 @@ A mailcow update can replace `freshclam.conf`. The timer writes the block back. 
 
 ## Mailcow release check
 
-`.github/workflows/mailcow-update-check.yml` runs every Monday at 15:00 UTC. It compares `gitRef` in `.infrastructure/lib/config.ts` with the latest `mailcow/mailcow-dockerized` release. When they differ it opens a pull request that changes only that pin. Merging the pull request does not update `/opt/mailcow-dockerized` and does not run `update.sh`. Run Mailcow's own update on the host when you want that release.
+The `mailcow-update-check` job in `.github/workflows/deploy.yml` runs every Monday at 15:00 UTC. It compares `gitRef` in `.infrastructure/lib/config.ts` with the latest `mailcow/mailcow-dockerized` release. When they differ it opens a pull request that changes only that pin. Merging the pull request does not update `/opt/mailcow-dockerized` and does not run `update.sh`. Run Mailcow's own update on the host when you want that release.
 
 ## Hardening timer
 

@@ -12,7 +12,7 @@ function construct() {
 construct();
 for (const [file,needle] of [
   [path.join(root,'searxng/rollout/launch.py'),'{{resolve:secretsmanager:searxng/secret:SecretString::AWSCURRENT}}'],
-  [path.join(root,'../.github/workflows/searxng-limiter-rollout.yml'),'group: homeweb-production-deploy'],
+  [path.join(root,'../.github/workflows/deploy.yml'),'group: homeweb-production-deploy'],
   [path.join(root,'searxng/rollout/scoped_rollout.py'),"dep.get('publicEndpoint') is not None"],
   [path.join(root,'searxng/rollout/scoped_rollout.py'),'validate_evidence(evidence, expected)'],
 ]) {

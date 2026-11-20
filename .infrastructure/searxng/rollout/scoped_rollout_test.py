@@ -196,10 +196,9 @@ class RolloutTest(unittest.TestCase):
         untouched=source[:start]+source[end:]
         # Approved deployment isolation replaces the broad/admin deployment with
         # the validated routine allowlist and removes routine retirement cleanup.
-        # Pin the exact reviewed non-SearXNG bytes; SearXNG routing is unchanged.
-        # The pinned prefix now synthesizes the GitHub deploy-access app first.
+        # Pin the reviewed workflow, including the consolidated manual jobs.
         self.assertEqual(hashlib.sha256(untouched.encode()).hexdigest(),
-                         '6b1ac538b342a00d8ecd8acc61012576110cb05903cb56d1b18613e80489de03')
+                         '906827a5a1e0406c33315462fb7603c8ed6d9f601b316a79f8c5fb734f2e97f4')
         self.assertIn('SearXNG was NOT deployed by this run',block)
         self.assertIn('SearXNG: not deployed by this run',block)
         self.assertNotIn('run: .infrastructure/searxng/deploy.sh',source)
@@ -215,7 +214,7 @@ class RolloutTest(unittest.TestCase):
         integration=(root/'.infrastructure/searxng/container_test.sh').read_text()
         self.assertIn('docker build --platform linux/amd64 -t "${prefix}:app" .',integration)
         self.assertIn('docker build --platform linux/amd64 -t "${prefix}:valkey" valkey',integration)
-        workflow=(root/'.github/workflows/searxng-limiter-rollout.yml').read_text()
+        workflow=(root/'.github/workflows/deploy.yml').read_text().split('  searxng-rollout:',1)[1].split('\n  searxng-rotate:',1)[0]
         self.assertLess(workflow.index('container_test.sh'),workflow.index('aws-actions/configure-aws-credentials'))
         self.assertIn('test "$GITHUB_SHA" = "$EXPECTED_SOURCE_SHA"',workflow)
 
@@ -229,9 +228,10 @@ class RolloutTest(unittest.TestCase):
 
     def test_source_scope(self):
         root=Path(__file__).resolve().parents[3]
-        workflow=(root/'.github/workflows/searxng-limiter-rollout.yml').read_text()
+        workflow=(root/'.github/workflows/deploy.yml').read_text()
         self.assertIn('group: homeweb-production-deploy',workflow)
-        self.assertNotIn('cdk ',workflow)
+        rollout=workflow.split('  searxng-rollout:',1)[1].split('\n  searxng-rotate:',1)[0]
+        self.assertNotIn('cdk ',rollout)
         self.assertNotIn('get-secret-value',Path(r.__file__).read_text())
         self.assertNotIn('update-container-service',Path(r.__file__).read_text())
         self.assertEqual(hashlib.sha256(Path(__file__).with_name('asm-exec').read_bytes()).hexdigest(),
