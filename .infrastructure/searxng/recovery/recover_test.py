@@ -177,8 +177,8 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(r.wait_active(self.new,self.service['publicDomainNames']),74)
 
     def test_workflow_protocol_is_before_image_push_and_resolution(self):
-        local=Path(__file__).with_name('searxng-rotation-recovery.yml')
-        workflow=local if local.exists() else Path(__file__).resolve().parents[3]/'.github/workflows/searxng-rotation-recovery.yml'
+        local=Path(__file__).with_name('deploy.yml')
+        workflow=local if local.exists() else Path(__file__).resolve().parents[3]/'.github/workflows/deploy.yml'
         text=workflow.read_text()
         self.assertLess(text.index('recovery/launch.py\n'),text.index('recovery/resolver_preflight.py'))
         self.assertLess(text.index('recovery/resolver_preflight.py'),text.index('recovery/restore_image.sh'))
@@ -189,8 +189,8 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'",text)
 
     def test_workflow_pr_ci_has_no_cloud_credentials(self):
-        local=Path(__file__).with_name('searxng-recovery-ci.yml')
-        workflow=local if local.exists() else Path(__file__).resolve().parents[3]/'.github/workflows/searxng-recovery-ci.yml'
+        local=Path(__file__).with_name('pr.yml')
+        workflow=local if local.exists() else Path(__file__).resolve().parents[3]/'.github/workflows/pr.yml'
         text=workflow.read_text()
         self.assertNotIn('configure-aws-credentials',text)
         self.assertNotIn('secrets.',text)
