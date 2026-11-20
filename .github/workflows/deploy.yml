@@ -15,7 +15,6 @@ on:
         required: false
         default: false
         type: boolean
-
 permissions:
   id-token: write
   contents: read
@@ -32,9 +31,6 @@ jobs:
     runs-on: ubuntu-latest
     # AWS_ROLE_TO_ASSUME comes from this environment; the role trusts only it.
     environment: production
-    env:
-      # Cloudflare Access and the Mailcow host settings were provisioned before this cutover.
-      MAILCOW_MCP_OAUTH_READY: "yes"
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -250,9 +246,3 @@ jobs:
       # ente/runtime still contains placeholders.
       - name: Deploy Ente museum and photos web
         run: .infrastructure/ente/deploy.sh
-      # Image push only. The mailcow host timer pulls the digest. The script
-      # does not SSH and does not read the app password or OAuth tokens.
-      - name: Publish Mailcow MCP image
-        run: .infrastructure/mailcow/mcp-deploy.sh
-
-

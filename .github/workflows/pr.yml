@@ -58,25 +58,6 @@ jobs:
           node searxng/rollout/source_contract_test.cjs
           mapfile -t routine_stacks < <(python3 -c 'import json; print("\n".join(json.load(open("deployment/routine-stacks.json"))))')
           python3 deployment/check_coverage.py cdk.out/manifest.json "${routine_stacks[@]}"
-      - name: Test Mailcow MCP server
-        working-directory: mailcow-mcp
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm test
-
-  # The deploy job publishes this image. Tests install from the repo root, so
-  # they do not catch a Dockerfile that omits a file the lockfile requires.
-  mailcow-mcp-image:
-    name: Mailcow MCP image
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-      - name: Build Mailcow MCP image
-        run: docker build --platform linux/amd64 --pull -t mailcow-mcp:pr mailcow-mcp
-
-
   searxng-private-limiter:
     name: SearXNG private limiter
     runs-on: ubuntu-latest
@@ -89,4 +70,3 @@ jobs:
         run: python3 -m unittest discover -s .infrastructure/searxng/rollout -p '*_test.py' -v
       - name: Test guarded containers under Nano memory budget
         run: bash .infrastructure/searxng/container_test.sh
-

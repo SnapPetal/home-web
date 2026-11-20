@@ -1,4 +1,0 @@
-# @types/mailparser depends on "@types/node": "*". Without this override that
-# range resolves to a major past the Node 24 LTS runtime.
-overrides:
-  "@types/node": ^24
