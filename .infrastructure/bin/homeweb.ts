@@ -8,7 +8,6 @@ import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { GithubOidcStack } from "../lib/github-oidc-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
-import { OpencloudMcpStack } from "../lib/opencloud-mcp-stack";
 import { OpencloudStack } from "../lib/opencloud-stack";
 import { OnlyofficeStack } from "../lib/onlyoffice-stack";
 import { MailcowStack } from "../lib/mailcow-stack";
@@ -72,7 +71,6 @@ const opencloudStack = new OpencloudStack(app, "opencloud-stack", {
   terminationProtection: true,
 });
 opencloudStack.addDependency(ssmStack);
-new OpencloudMcpStack(app, "opencloud-mcp-stack", { env });
 
 const mailcowStack = new MailcowStack(app, "mailcow-stack", {
   env,
@@ -110,12 +108,11 @@ const githubOidcStack = new GithubOidcStack(app, "github-oidc-stack", {
   environment: "production",
   roleName: "GitHubActionsHomeWebProdDeploy",
   providerArn: `arn:aws:iam::${CONFIG.account}:oidc-provider/token.actions.githubusercontent.com`,
-  // Direct calls from the SearXNG, Ente, and Mailcow MCP deploy scripts.
+  // Direct calls from the SearXNG and Ente deploy scripts.
   // CDK deploys go through the bootstrap roles; image push and the Lightsail
   // deployment do not. Vaultwarden, OpenCloud, OnlyOffice, Mailcow, and
   // Home Assistant are Lightsail instances. Their boot scripts read Secrets
-  // Manager with their own IAM users, not this role. The Mailcow MCP image
-  // is pushed here; the host timer pulls it.
+  // Manager with their own IAM users, not this role.
   additionalPolicyStatements: [
     new iam.PolicyStatement({
       sid: "ProtectLightsailInstanceStacks",
@@ -367,35 +364,6 @@ const githubOidcStack = new GithubOidcStack(app, "github-oidc-stack", {
       sid: "InvalidateEntePhotosWeb",
       actions: ["cloudfront:CreateInvalidation"],
       resources: [enteStack.photosDistribution.distributionArn],
-    }),
-    new iam.PolicyStatement({
-      sid: "PushMailcowMcpImage",
-      actions: [
-        "ecr:BatchCheckLayerAvailability",
-        "ecr:CompleteLayerUpload",
-        "ecr:InitiateLayerUpload",
-        "ecr:UploadLayerPart",
-        "ecr:PutImage",
-        "ecr:DescribeRepositories",
-        "ecr:DescribeImages",
-        "ecr:BatchGetImage",
-        "ecr:GetDownloadUrlForLayer",
-      ],
-      resources: [
-        `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/${CONFIG.mailcow.mcpRepositoryName}`,
-        `arn:aws:ecr:${CONFIG.region}:${CONFIG.account}:repository/opencloud-mcp`,
-      ],
-    }),
-    new iam.PolicyStatement({
-      sid: "PublishMailcowMcpImageSecret",
-      actions: [
-        "secretsmanager:DescribeSecret",
-        "secretsmanager:PutSecretValue",
-      ],
-      resources: [
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.mailcow.mcpImageSecretName}-*`,
-        `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:opencloud/mcp-image-*`,
-      ],
     }),
   ],
 });
