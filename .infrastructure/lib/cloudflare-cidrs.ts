@@ -8,7 +8,7 @@
  * `.infrastructure/personal-site/user-data.sh`,
  * `.infrastructure/opencloud/user-data.sh`,
  * `.infrastructure/onlyoffice/user-data.sh`, and
- * `.infrastructure/mailcow/install-mcp.sh`. The user-data copies run only
+ * `.infrastructure/mailcow/user-data.sh`. The user-data copies run only
  * on first boot, so a firewall update here does not rewrite nginx.
  */
 export const CLOUDFLARE_IPV4: string[] = [
