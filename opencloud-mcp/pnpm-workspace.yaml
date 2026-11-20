@@ -1,3 +1,0 @@
-# Keep Node type definitions aligned with the Node 24 runtime.
-overrides:
-  "@types/node": ^24

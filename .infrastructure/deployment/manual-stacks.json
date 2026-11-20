@@ -1,6 +1,5 @@
 {
   "github-oidc-stack": "Administrative trust and deploy permissions; separate reviewed deployment only.",
   "personal-web-github-oidc-stack": "Separate application publisher trust and permissions; never routine infrastructure.",
-  "budget-stack": "Account budget maintenance; separate reviewed deployment only.",
-  "opencloud-mcp-stack": "Existing manual-only stack; preserve exclusion."
+  "budget-stack": "Account budget maintenance; separate reviewed deployment only."
 }

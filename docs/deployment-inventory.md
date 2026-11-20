@@ -16,8 +16,7 @@ snapshot settings unchanged when reorganizing code.
 | `vaultwarden-stack` | Password manager Lightsail host; depends on SSM |
 | `onlyoffice-stack` | Office Lightsail host; depends on SSM |
 | `opencloud-stack` | Files/Radicale Lightsail host; depends on SSM |
-| `opencloud-mcp-stack` | Independent MCP ECR repository and credential resources |
-| `mailcow-stack` | Mail Lightsail host and MCP integration; depends on SSM |
+| `mailcow-stack` | Mail Lightsail host; depends on SSM |
 | `homeassistant-stack` | Home Assistant Lightsail host; depends on SSM |
 | `personal-database-stack` | Imported, retained Lightsail Postgres; no replacement |
 | `personal-site-stack` | Static site/CDN and Spring Boot Lightsail host; depends on SSM |
@@ -31,7 +30,7 @@ snapshot settings unchanged when reorganizing code.
 The routine allowlist is `deployment/routine-stacks.json` (13 stacks). The four
 non-routine app stacks remain defined, unchanged, in `manual-stacks.json`.
 Administrative OIDC, budget and historical cleanup are excluded from routine CI.
-OpenCloud MCP remains manual-only. Unrelated projects, CDKToolkit and daily-health
+Unrelated projects, CDKToolkit and daily-health
 are outside this scope. Resource definitions, physical IDs and retention are unchanged.
 
 Each deployment context is synthesized once, its actual assembly dependency closure

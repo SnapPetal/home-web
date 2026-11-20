@@ -145,11 +145,11 @@ Ports 25, 465, 587, 993, 80, and 443 are public. POP3, IMAP 143, and ManageSieve
 
 PTR is not a CloudFormation property. It was requested for `mailcow-ip`. Keeping that static IP resource keeps the address, and the PTR stays with the address. Do not replace logical ID `StaticIp`.
 
-**Docker.** User data installs `docker.io` and `docker-compose-v2` and clones the pinned mailcow release. Mailcow's own compose file sets the restart policy on its containers (upstream `always`). The MCP container added by `install-mcp.sh` is `restart: unless-stopped`. `docker.service` is enabled, so a later reboot brings the stack back the same way the nightly 04:00 reboot does. On 26.04, confirm this git ref still supports the archive's `docker.io` before the window. If it does not, stay on 24.04 until the pin does. The container images are pulled again. The data directory is what preserves mail.
+**Docker.** User data installs `docker.io` and `docker-compose-v2` and clones the pinned mailcow release. Mailcow's own compose file sets the restart policy on its containers (upstream `always`). `docker.service` is enabled, so a later reboot brings the stack back the same way the nightly 04:00 reboot does. On 26.04, confirm this git ref still supports the archive's `docker.io` before the window. If it does not, stay on 24.04 until the pin does. The container images are pulled again. The data directory is what preserves mail.
 
-User data does not install the MCP server or the hardening timer. After mail answers, run `.infrastructure/mailcow/install-mcp.sh` and `.infrastructure/mailcow/install-hardening.sh` once, the same pastes the current host needed. Mail delivery does not wait on those.
+User data does not install the hardening timer. After mail answers, run `.infrastructure/mailcow/install-hardening.sh` once, the same paste the current host needed. Mail delivery does not wait on that.
 
-**Rebuild.** Snapshot `mailcow`. Copy `/opt/mailcow-dockerized` off first. Lift the policy on `mailcow-stack`, change `CONFIG.mailcow.blueprintId`, and deploy. Follow the stop, restore, and start order above. Check that SMTP, IMAPS, and the two mailboxes answer before you consider the window over. `mcp-mail.thonbecker.biz` stays down until `install-mcp.sh` has been run on the new host.
+**Rebuild.** Snapshot `mailcow`. Copy `/opt/mailcow-dockerized` off first. Lift the policy on `mailcow-stack`, change `CONFIG.mailcow.blueprintId`, and deploy. Follow the stop, restore, and start order above. Check that SMTP, IMAPS, and the two mailboxes answer before you consider the window over.
 
 **Rollback.** Boot the snapshot, attach `mailcow-ip` to it, and revert the blueprint. Do this before the new stack has accepted mail the snapshot does not have. If both disks received mail, the snapshot is the one to boot and the difference has to be copied by hand. That is why the new host must not listen until the old data directory is in place.
 

@@ -128,43 +128,8 @@ Do this only after the A record is DNS-only, Let's Encrypt has issued for `mail.
 
 ## Firewall
 
-The Lightsail firewall allows TCP 25, 465, 587, 993, 80, and 443 from the internet. TCP 22 allows the `lightsail-connect` alias only. ufw stays off. POP3 (110/995), cleartext IMAP (143), and ManageSieve (4190) are not opened. IMAP clients use 993. The MCP server does not add a port. `mail.thonbecker.biz` stays DNS-only, so 443 cannot be limited to Cloudflare. The `mcp-mail` vhost allows Cloudflare source addresses only. `PutInstancePublicPorts` replaces the whole set on deploy, which closes 143 and 4190 if they were opened earlier.
+The Lightsail firewall allows TCP 25, 465, 587, 993, 80, and 443 from the internet. TCP 22 allows the `lightsail-connect` alias only. ufw stays off. POP3 (110/995), cleartext IMAP (143), and ManageSieve (4190) are not opened. IMAP clients use 993. `mail.thonbecker.biz` stays DNS-only, so 443 cannot be limited to Cloudflare. `PutInstancePublicPorts` replaces the whole set on deploy, which closes 143 and 4190 if they were opened earlier.
 
-## MCP server
-
-`mailcow-mcp/` is an IMAP MCP server for `thon@thonbecker.biz`. It runs as a container on this instance and is reached at `https://mcp-mail.thonbecker.biz/mcp`. It can list folders, search, read, and append a draft. It does not send mail and it has no delete, move, or flag tools.
-
-The MCP server uses **Cloudflare Access Managed OAuth**. Each request must have a signed `Cf-Access-Jwt-Assertion` for this application's audience and an allowed user email. ChatGPT signs in through Access and renews its OAuth access without copying a rotating AWS secret. CDK preserves the old `mailcow/mcp-token` resources and IAM read permission while `MAILCOW_MCP_OAUTH_READY` is unset, so a preparatory deployment cannot break the current server. Setting that flag to `yes` removes the rotation schedule, Lambda, and runtime read permission, and enables publication of the OAuth-only image. The old secret has `RETAIN`; it is left in AWS but the new image does not read or accept it.
-
-`mailcow/mcp-app-password` is the IMAP-only app password. It has no rotation schedule. Do not rotate it. A rotated value stops working until Mailcow is given the same password.
-
-User data does not install the container. After the first deploy, paste `.infrastructure/mailcow/install-mcp.sh` once over Lightsail browser SSH. Later image publishes update `mailcow/mcp-image`, and `mailcow-mcp-apply.timer` pulls the digest. Do not replace the instance. Do not open port 22.
-
-### One-time steps
-
-1. Deploy `mailcow-stack`. Note `StaticIpAddress`. It is the existing `mailcow-ip`. MCP image publishing is gated until the Access migration is ready.
-2. In the mailbox UI for `thon@thonbecker.biz`, create an app password with IMAP only. Put that value in `mailcow/mcp-app-password` field `password`. Leave `username` as `thon@thonbecker.biz`. Do not turn on rotation.
-3. Create a Cloudflare Origin CA certificate for `mcp-mail.thonbecker.biz`. A wildcard `*.thonbecker.biz` certificate also matches. Put the PEM in `mailcow/mcp-origin` fields `originCert` and `originKey`. Set `cutoverReady` to `yes`.
-4. Create a proxied A record `mcp-mail` pointing at `StaticIpAddress`. SSL mode Full (strict). Do not protect or proxy `mail`.
-5. Before applying the new image, configure the Access application for `mcp-mail.thonbecker.biz`, turn on Managed OAuth, and limit its Allow policy to `thon.becker@gmail.com` using the existing one-time PIN identity provider. Do not use an Everyone policy. Copy the application's AUD tag.
-6. On the host, create `/etc/mailcow-mcp/access.json` with the non-secret settings below. The installer reads this file each time it writes the compose override. Keep it root-owned and do not put an OAuth token or password in it.
-
-   ```json
-   {
-     "issuer": "https://withered-dream-fb5a.cloudflareaccess.com",
-     "audience": "95ff3703069bc8be68feee4412f2c40eaa0d417a89a460946098494196f3a242",
-     "allowedEmails": ["thon.becker@gmail.com"]
-   }
-   ```
-
-7. Run the updated `install-mcp.sh` on the existing host, set the Deploy job environment setting `MAILCOW_MCP_OAUTH_READY` to `yes`, then publish the new image with the deploy workflow. Until that setting is `yes`, the MCP image publish step skips the new image so a normal push cannot deploy it ahead of the Access setup. For a local publish, export `MAILCOW_MCP_OAUTH_READY=yes` only after the same setup. A new image alone does not update the host's installed apply script. The installer refuses missing or invalid Access settings. During the authentication cutover MCP access may be briefly unavailable; normal Mailcow webmail, IMAP, and SMTP are unaffected.
-8. Configure ChatGPT's Mailcow plugin with `https://mcp-mail.thonbecker.biz/mcp` and **OAuth**, replacing its old API-key authentication configuration. Complete the Access sign-in. Verify tools can be listed and an allowed account can list folders; verify an unauthenticated request and a disallowed identity cannot use MCP.
-
-The production Access application is `c4463384-d97c-44ae-85f8-cf5cd2e05f4a`; its public destination is only `mcp-mail.thonbecker.biz`. The deployment workflow now sets the readiness flag to `yes`. The application allows only `thon.becker@gmail.com` through the one-time PIN identity provider, and DCR redirect URIs are limited to `https://chatgpt.com/*`.
-
-The new image deliberately has no shared-token fallback. Do not deploy it before the Access application and host settings are ready. Existing MCP clients must switch to OAuth. With `MAILCOW_MCP_OAUTH_READY=yes`, CDK removes the old rotation schedule and Lambda on deployment while retaining the old secret; once the new connection is verified, the unused retained secret can be scheduled for deletion separately. Do not delete or rotate `mailcow/mcp-app-password`.
-
-Cloudflare manages MCP access-token lifetimes. Changing those tokens does not change the Mailcow IMAP app password.
 
 ## Extra ClamAV signatures
 

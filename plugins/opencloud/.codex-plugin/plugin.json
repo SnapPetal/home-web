@@ -15,6 +15,5 @@
     "defaultPrompt": "Show my calendars and upcoming events.",
     "logo": "./assets/opencloud.png",
     "composerIcon": "./assets/opencloud.png"
-  },
-  "mcpServers": "./.mcp.json"
+  }
 }
