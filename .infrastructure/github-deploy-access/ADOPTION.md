@@ -106,6 +106,9 @@ delete the role. Leave `AdoptionGate` blocked and leave every stack out of
 ## Follow-up: IAM users
 
 Do not migrate these here. `tbecker` stays out.
+This is a historical list, not a verified live inventory. The retired MCP
+users and their credentials are externally managed; removing CDK policies does
+not delete them.
 
 `cloudflare-s3v-explorer`, `ente-s3-user`, `ente-ses-smtp`, `grok-mcp-readonly`,
 `homeassistant-instance`, `homeweb-services-user`, `mailcow-instance`,

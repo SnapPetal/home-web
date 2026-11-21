@@ -176,51 +176,43 @@ export class IamStack extends Stack {
         "MediaConvert execution role ARN for Skatetricks transcoding",
     });
 
-    // grok-mcp-readonly already exists in the account and is not a CDK user.
-    // Import it and attach only the assume permission. The trust policy names
-    // that user alone. AdministratorAccess means those keys can administer
-    // the account for the one-hour session.
-    const grokMcpReadonlyArn = `arn:aws:iam::${CONFIG.account}:user/grok-mcp-readonly`;
-    const grokOpsAdmin = new iam.Role(this, "GrokOpsAdminRole", {
-      roleName: "grok-ops-admin",
-      description:
-        "Account administrator assumable only by the grok-mcp-readonly user",
-      assumedBy: new iam.ArnPrincipal(grokMcpReadonlyArn),
+    const museUser = new iam.User(this, "MuseReadonlyUser", {
+      userName: "muse-readonly",
+      managedPolicies: [
+        iam.ManagedPolicy.fromAwsManagedPolicyName("ReadOnlyAccess"),
+      ],
+    });
+    museUser.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const museAdmin = new iam.Role(this, "MuseOpsAdminRole", {
+      roleName: "muse-ops-admin",
+      description: "Account administrator assumable only by muse-readonly",
+      assumedBy: new iam.ArnPrincipal(museUser.userArn),
       managedPolicies: [
         iam.ManagedPolicy.fromAwsManagedPolicyName("AdministratorAccess"),
       ],
       maxSessionDuration: Duration.hours(1),
     });
-    const grokOpsAdminResource = grokOpsAdmin.node.defaultChild as iam.CfnRole;
-    // The L2 principal emits only sts:AssumeRole. Keep a single statement
-    // that also allows sts:SetSourceIdentity, and no other principal.
-    grokOpsAdminResource.assumeRolePolicyDocument = {
+    const museAdminResource = museAdmin.node.defaultChild as iam.CfnRole;
+    museAdminResource.assumeRolePolicyDocument = {
       Version: "2012-10-17",
       Statement: [
         {
           Effect: "Allow",
-          Principal: { AWS: grokMcpReadonlyArn },
+          Principal: { AWS: museUser.userArn },
           Action: ["sts:AssumeRole", "sts:SetSourceIdentity"],
         },
       ],
     };
-    new iam.Policy(this, "GrokMcpReadonlyAssumeGrokOpsAdmin", {
-      policyName: "grok-mcp-readonly-assume-grok-ops-admin",
-      users: [
-        iam.User.fromUserName(this, "GrokMcpReadonlyUser", "grok-mcp-readonly"),
-      ],
-      statements: [
-        new iam.PolicyStatement({
-          sid: "AssumeGrokOpsAdmin",
-          effect: iam.Effect.ALLOW,
-          actions: ["sts:AssumeRole", "sts:SetSourceIdentity"],
-          resources: [grokOpsAdmin.roleArn],
-        }),
-      ],
-    });
-    new CfnOutput(this, "GrokOpsAdminRoleArn", {
-      value: grokOpsAdmin.roleArn,
-      description: "ARN of grok-ops-admin, assumable only by grok-mcp-readonly",
+    museUser.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["sts:AssumeRole", "sts:SetSourceIdentity"],
+        resources: [museAdmin.roleArn],
+      }),
+    );
+    new CfnOutput(this, "MuseOpsAdminRoleArn", {
+      value: museAdmin.roleArn,
+      description: "Administrator role assumable only by muse-readonly",
     });
   }
 }
