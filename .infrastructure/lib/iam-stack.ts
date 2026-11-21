@@ -174,11 +174,5 @@ export class IamStack extends Stack {
       description:
         "MediaConvert execution role ARN for Skatetricks transcoding",
     });
-
-    const museUser = new iam.User(this, "MuseReadonlyUser", {
-      userName: "muse-readonly",
-    });
-    // Deploy this policy change before removing the formerly retained user.
-    museUser.applyRemovalPolicy(RemovalPolicy.DESTROY);
   }
 }
