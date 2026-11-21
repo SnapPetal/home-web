@@ -4,7 +4,6 @@ import {
   CfnOutput,
   RemovalPolicy,
   SecretValue,
-  Duration,
 } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -174,45 +173,6 @@ export class IamStack extends Stack {
       value: this.mediaConvertRole.roleArn,
       description:
         "MediaConvert execution role ARN for Skatetricks transcoding",
-    });
-
-    const museUser = new iam.User(this, "MuseReadonlyUser", {
-      userName: "muse-readonly",
-      managedPolicies: [
-        iam.ManagedPolicy.fromAwsManagedPolicyName("ReadOnlyAccess"),
-      ],
-    });
-    museUser.applyRemovalPolicy(RemovalPolicy.RETAIN);
-
-    const museAdmin = new iam.Role(this, "MuseOpsAdminRole", {
-      roleName: "muse-ops-admin",
-      description: "Account administrator assumable only by muse-readonly",
-      assumedBy: new iam.ArnPrincipal(museUser.userArn),
-      managedPolicies: [
-        iam.ManagedPolicy.fromAwsManagedPolicyName("AdministratorAccess"),
-      ],
-      maxSessionDuration: Duration.hours(1),
-    });
-    const museAdminResource = museAdmin.node.defaultChild as iam.CfnRole;
-    museAdminResource.assumeRolePolicyDocument = {
-      Version: "2012-10-17",
-      Statement: [
-        {
-          Effect: "Allow",
-          Principal: { AWS: museUser.userArn },
-          Action: ["sts:AssumeRole", "sts:SetSourceIdentity"],
-        },
-      ],
-    };
-    museUser.addToPolicy(
-      new iam.PolicyStatement({
-        actions: ["sts:AssumeRole", "sts:SetSourceIdentity"],
-        resources: [museAdmin.roleArn],
-      }),
-    );
-    new CfnOutput(this, "MuseOpsAdminRoleArn", {
-      value: museAdmin.roleArn,
-      description: "Administrator role assumable only by muse-readonly",
     });
   }
 }
