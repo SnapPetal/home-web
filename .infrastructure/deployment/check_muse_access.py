@@ -7,6 +7,9 @@ from pathlib import Path
 
 def check(template):
     resources = template["Resources"]
+    serialized = json.dumps(template)
+    if "grok-mcp-readonly" in serialized or "grok-ops-admin" in serialized:
+        raise ValueError("The retired Grok IAM access must not be in the template")
     users = [(key, value) for key, value in resources.items()
              if value["Type"] == "AWS::IAM::User"
              and value["Properties"].get("UserName") == "muse-readonly"]

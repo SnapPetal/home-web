@@ -26,18 +26,28 @@ class MuseAccessTests(unittest.TestCase):
     def test_synthesized_access(self):
         check_muse_access.check(self.template)
 
-    def test_untrusted_principal_and_long_sessions_rejected(self):
-        for field in ("principal", "duration", "access_key"):
+    def test_unsafe_access_rejected(self):
+        for field in ("principal", "duration", "access_key", "grok_role", "grok_policy"):
             template = copy.deepcopy(self.template)
             resources = template["Resources"]
             if field == "principal":
                 resources[self.role_id]["Properties"]["AssumeRolePolicyDocument"]["Statement"][0]["Principal"] = {"AWS": "*"}
             elif field == "duration":
                 resources[self.role_id]["Properties"]["MaxSessionDuration"] = 43200
-            else:
+            elif field == "access_key":
                 resources["ExtraAccessKey"] = {
                     "Type": "AWS::IAM::AccessKey",
                     "Properties": {"UserName": {"Ref": self.user_id}},
+                }
+            elif field == "grok_role":
+                resources["RetiredRole"] = {
+                    "Type": "AWS::IAM::Role",
+                    "Properties": {"RoleName": "grok-ops-admin"},
+                }
+            else:
+                resources["RetiredPolicy"] = {
+                    "Type": "AWS::IAM::Policy",
+                    "Properties": {"Users": ["grok-mcp-readonly"]},
                 }
             with self.subTest(field=field), self.assertRaises(ValueError):
                 check_muse_access.check(template)

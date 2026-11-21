@@ -15,8 +15,9 @@ Do not put keys or session credentials in git, workflow logs,
 or CloudFormation outputs. Prefer federation over an IAM user when Muse supports
 it, and rotate or revoke any user keys when no longer needed.
 
-Grok access remains in place during this transition. Once Muse is verified,
-remove `GrokOpsAdminRole` and its assume policy from `iam-stack`, and deploy
-that change. `grok-mcp-readonly` is an externally managed IAM user: inspect its
+Deploying this change removes the CDK-managed Grok administrator role and its
+assume policy before Muse credentials have been provisioned. The old Grok IAM
+user is externally managed and is not deleted by the stack update. Inspect its
 keys, policies, and usage before separately disabling its credentials and
-deleting the user. Removing it from the CDK stack does not delete that user.
+deleting the user. Existing assumed-role sessions can remain valid until they
+expire.
