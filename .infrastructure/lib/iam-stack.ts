@@ -191,7 +191,7 @@ export class IamStack extends Stack {
       managedPolicies: [
         iam.ManagedPolicy.fromAwsManagedPolicyName("AdministratorAccess"),
       ],
-      maxSessionDuration: Duration.hours(8),
+      maxSessionDuration: Duration.hours(1),
     });
     const museAdminResource = museAdmin.node.defaultChild as iam.CfnRole;
     museAdminResource.assumeRolePolicyDocument = {

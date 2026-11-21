@@ -31,8 +31,8 @@ def check(template):
         raise ValueError("Muse user must be retained")
     if props.get("ManagedPolicyArns") != [managed_policy("AdministratorAccess")]:
         raise ValueError("Muse role must have only AdministratorAccess")
-    if props.get("MaxSessionDuration") != 28800:
-        raise ValueError("Muse role sessions must be limited to eight hours")
+    if props.get("MaxSessionDuration") != 3600:
+        raise ValueError("Muse role sessions must be limited to one hour")
     trust = props["AssumeRolePolicyDocument"]
     if trust != {"Version": "2012-10-17", "Statement": [{
         "Effect": "Allow",
