@@ -127,7 +127,10 @@ not delete them.
 On 2026-11-22, `mailcow-mcp` and `opencloud-mcp` still had active keys making
 Secrets Manager requests approximately every five minutes. Mailcow's requests
 were denied; OpenCloud successfully read `opencloud/mcp-app-token`. Investigate
-and stop the old callers before removing those credentials or users. The
+and stop the old callers before removing those credentials or users. CloudTrail
+source addresses match the respective Lightsail hosts; both hosts still have
+an active MCP apply timer and a running MCP container. Mailcow's MCP apply
+service is failing. No host services were changed during the IAM cleanup. The
 `grok-mcp-readonly` user and its key also remain. `muse-readonly` remains with
 read-only access despite its removal from the template.
 
