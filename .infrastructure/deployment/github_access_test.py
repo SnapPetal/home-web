@@ -1,5 +1,6 @@
 """Source contracts for the github-deploy-access app. No AWS calls."""
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -17,6 +18,22 @@ def _actions(statement):
 
 
 class GithubAccessSourceTests(unittest.TestCase):
+    def test_deploy_oidc_permission_is_limited_to_aws_jobs(self):
+        workflow_permissions = DEPLOY.split("jobs:", 1)[0]
+        self.assertNotIn("id-token:", workflow_permissions)
+
+        jobs = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", DEPLOY.split("jobs:", 1)[1])
+        job_blocks = dict(zip(jobs[1::2], jobs[2::2]))
+        for job_name in ("deploy", "searxng-rollout", "searxng-rotate", "searxng-recovery"):
+            with self.subTest(job=job_name):
+                block = job_blocks[job_name]
+                self.assertIn("id-token: write", block)
+                self.assertIn("role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}", block)
+
+        updater = job_blocks["mailcow-update-check"]
+        self.assertIn("permissions:", updater)
+        self.assertNotIn("id-token: write", updater)
+
     def test_workflow_synthesizes_the_app_before_routine_deploys(self):
         synth = 'pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access'
         script = "python3 deployment/deploy_github_access.py cdk.out.github-deploy-access"
