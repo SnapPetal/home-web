@@ -58,31 +58,31 @@ const vaultwardenStack = new VaultwardenStack(app, "vaultwarden-stack", {
   env,
   terminationProtection: true,
 });
-vaultwardenStack.addDependency(ssmStack);
+vaultwardenStack.addStackDependency(ssmStack);
 
 const onlyofficeStack = new OnlyofficeStack(app, "onlyoffice-stack", {
   env,
   terminationProtection: true,
 });
-onlyofficeStack.addDependency(ssmStack);
+onlyofficeStack.addStackDependency(ssmStack);
 
 const opencloudStack = new OpencloudStack(app, "opencloud-stack", {
   env,
   terminationProtection: true,
 });
-opencloudStack.addDependency(ssmStack);
+opencloudStack.addStackDependency(ssmStack);
 
 const mailcowStack = new MailcowStack(app, "mailcow-stack", {
   env,
   terminationProtection: true,
 });
-mailcowStack.addDependency(ssmStack);
+mailcowStack.addStackDependency(ssmStack);
 
 const homeassistantStack = new HomeassistantStack(app, "homeassistant-stack", {
   env,
   terminationProtection: true,
 });
-homeassistantStack.addDependency(ssmStack);
+homeassistantStack.addStackDependency(ssmStack);
 
 // Existing Lightsail Postgres. Adopt it with `cdk import`. Do not deploy
 // this stack before that import. See PersonalDatabaseStack.
@@ -426,7 +426,7 @@ const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
   servicesUser: iamStack.user,
 });
 personalSiteStack.addStackDependency(iamStack);
-personalSiteStack.addDependency(ssmStack);
+personalSiteStack.addStackDependency(ssmStack);
 
 // personal-web has no CDK app. Its CI publishes the static site and the jar.
 new GithubOidcStack(app, "personal-web-github-oidc-stack", {
@@ -491,4 +491,3 @@ enteStack.exportValue(enteStack.photosDistribution.distributionId);
 enteStack.exportValue(enteStack.webCertificate.certificateArn);
 enteStack.exportValue(enteStack.webRewrite.functionArn);
 personalSiteStack.exportValue(personalSiteStack.webRewrite.functionArn);
-
