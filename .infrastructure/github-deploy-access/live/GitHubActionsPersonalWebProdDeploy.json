@@ -1,0 +1,97 @@
+{
+  "RoleName": "GitHubActionsPersonalWebProdDeploy",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "GitHub Actions deploy role for SnapPetal/personal-web (production)",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "Federated": "arn:aws:iam::664759038511:oidc-provider/token.actions.githubusercontent.com"
+        },
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {
+          "StringEquals": {
+            "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/personal-web@929186278:environment:production",
+              "repo:SnapPetal/personal-web:environment:production"
+            ],
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  },
+  "Tags": [
+    {
+      "Key": "Project",
+      "Value": "HomeWeb"
+    },
+    {
+      "Key": "Environment",
+      "Value": "Production"
+    },
+    {
+      "Key": "Purpose",
+      "Value": "github-actions-cdk-deploy"
+    },
+    {
+      "Key": "Repository",
+      "Value": "SnapPetal/personal-web"
+    },
+    {
+      "Key": "ManagedBy",
+      "Value": "CDK"
+    }
+  ],
+  "InlinePolicies": {
+    "GithubDeployRoleDefaultPolicyE8F540D1": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": "cloudformation:DescribeStacks",
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/personal-site-stack/*",
+          "Effect": "Allow",
+          "Sid": "ReadPersonalSiteStack"
+        },
+        {
+          "Action": [
+            "s3:ListBucket",
+            "s3:GetBucketLocation",
+            "s3:GetObject",
+            "s3:PutObject",
+            "s3:DeleteObject"
+          ],
+          "Resource": [
+            "arn:aws:s3:::personal-site-thonbecker",
+            "arn:aws:s3:::personal-site-thonbecker/*"
+          ],
+          "Effect": "Allow",
+          "Sid": "PublishPersonalSite"
+        },
+        {
+          "Action": [
+            "s3:ListBucket",
+            "s3:GetObject",
+            "s3:PutObject"
+          ],
+          "Resource": [
+            "arn:aws:s3:::personal-site-releases-thonbecker",
+            "arn:aws:s3:::personal-site-releases-thonbecker/*"
+          ],
+          "Effect": "Allow",
+          "Sid": "UploadPersonalSiteJar"
+        },
+        {
+          "Action": "cloudfront:CreateInvalidation",
+          "Resource": "arn:aws:cloudfront::664759038511:distribution/EIGIJWMOZIYVW",
+          "Effect": "Allow",
+          "Sid": "InvalidatePersonalSite"
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

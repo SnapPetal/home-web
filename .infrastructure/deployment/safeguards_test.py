@@ -1,5 +1,6 @@
 import subprocess
 import unittest
+import json
 from unittest.mock import patch
 import check_coverage
 import wait_stack
@@ -96,10 +97,12 @@ class RecoverySafetyTests(unittest.TestCase):
                        '"iam:DeleteUser"', '"secretsmanager:DeleteSecret"']:
             with self.subTest(action=action):
                 self.assertNotIn(action, source)
-        # Keep unrelated protection and retirement policy scope intact.
-        self.assertIn('sid: "ProtectLightsailInstanceStacks"', source)
-        self.assertIn('sid: "ProtectPersonalDatabaseStack"', source)
-        self.assertIn('sid: "DeleteRetiredMonitoringStack"', source)
+        snapshot = json.loads((check_coverage.ROOT / '.infrastructure/github-deploy-access/live/GitHubActionsHomeWebProdDeploy.json').read_text())
+        statements = snapshot['InlinePolicies']['GithubDeployRoleDefaultPolicyE8F540D1']['Statement']
+        sids = {statement.get('Sid') for statement in statements}
+        self.assertIn('ProtectLightsailInstanceStacks', sids)
+        self.assertIn('ProtectPersonalDatabaseStack', sids)
+        self.assertIn('DeleteRetiredMonitoringStack', sids)
 
 
 class CoverageTests(unittest.TestCase):

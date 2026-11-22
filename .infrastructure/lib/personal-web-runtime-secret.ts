@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { CONFIG } from "./config";
 import { assertPersonalWebCleanupWorkflow } from "./budget-deployment-guard";
+import { assertHomeWebStatement } from "./github-deploy-access/home-web-policy";
 
 const stackPath = path.join(__dirname, "personal-site-stack.ts");
 const scriptPath = path.join(
@@ -12,7 +13,6 @@ const deployWorkflowPath = path.join(
   __dirname,
   "../../.github/workflows/deploy.yml",
 );
-const githubRolePath = path.join(__dirname, "../bin/homeweb.ts");
 
 let checked = false;
 
@@ -27,7 +27,6 @@ export function assertPersonalWebRuntimeSecretStays(): void {
   const stack = fs.readFileSync(stackPath, "utf8");
   const script = fs.readFileSync(scriptPath, "utf8");
   const deploy = fs.readFileSync(deployWorkflowPath, "utf8");
-  const role = fs.readFileSync(githubRolePath, "utf8");
   for (const line of [
     'dbHost: "REPLACE_ME"',
     'dbPort: "5432"',
@@ -89,36 +88,10 @@ export function assertPersonalWebRuntimeSecretStays(): void {
     ? JSON.parse(fs.readFileSync(routinePath, "utf8"))
     : undefined;
   assertPersonalWebCleanupWorkflow(deploy, routine);
-  const start = role.indexOf('sid: "DropPersonalWebNextcloudKeys"');
-  const nextSid = role.indexOf("sid:", start + 10);
-  const block = role.slice(start, nextSid);
-  if (start < 0 || nextSid < 0) {
-    throw new Error(
-      "GitHubActionsHomeWebProdDeploy is missing DropPersonalWebNextcloudKeys",
-    );
-  }
-  for (const needle of [
-    "secretsmanager:GetSecretValue",
-    "secretsmanager:PutSecretValue",
-    "CONFIG.personalSite.runtimeSecretName",
-  ]) {
-    if (!block.includes(needle)) {
-      throw new Error(
-        `DropPersonalWebNextcloudKeys must allow ${needle} on personal-web/runtime`,
-      );
-    }
-  }
-  for (const forbidden of [
-    "RotateSecret",
-    "UpdateSecret",
-    "DeleteSecret",
-    "CreateSecret",
-  ]) {
-    if (block.includes(forbidden)) {
-      throw new Error(
-        `DropPersonalWebNextcloudKeys must not allow ${forbidden}`,
-      );
-    }
-  }
+  assertHomeWebStatement(
+    "DropPersonalWebNextcloudKeys",
+    ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+    `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.runtimeSecretName}-*`,
+  );
   checked = true;
 }

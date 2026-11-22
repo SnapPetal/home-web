@@ -9,36 +9,41 @@ does not call `cdk deploy` and does not create anything.
 
 Do not open a gate in this change. Account `664759038511`, region `us-east-1`.
 
-The main app still synthesizes `GitHubActionsHomeWebProdDeploy` and
-`GitHubActionsPersonalWebProdDeploy` in `github-oidc-stack` and
-`personal-web-github-oidc-stack`. However, on 2026-11-22 the live stacks held
-only `CDKMetadata`: their roles had been retained and released. Do not deploy
-these synthesized stacks as-is: creating the existing named roles will fail.
-Their policies import CloudFront distribution ARNs, so re-adoption needs a
-separate reviewed migration that preserves exports and the existing roles.
-They are not in this app.
+`GitHubActionsHomeWebProdDeploy` and `GitHubActionsPersonalWebProdDeploy` were
+imported into `home-web-entry-stack` and `personal-web-entry-stack` on
+2026-11-15 UTC. Both stacks retain their roles and have termination protection.
+Their gates remain blocked. The old `github-oidc-stack` and
+`personal-web-github-oidc-stack` contain only metadata and their role ARN
+outputs; the main app keeps those placeholders and the existing CloudFront
+distribution exports.
 
 On 2026-11-22, the two retired Mailcow/OpenCloud MCP publishing statements were
-removed from the live HomeWeb deployment role with
-`deployment/retire_mcp_role_permissions.py`. That script verifies the exact
-statements, checks a reviewed policy hash, saves a local backup and verifies
-that all other statements remain unchanged. It does not import the role or
-modify the other inline policies. The role remains outside CloudFormation.
+removed from the live HomeWeb deployment role. The prior policy was backed up,
+and all other statements were verified unchanged. On the same day the
+`home-web-entry-stack` template was reconciled with the live role using a
+change set that modified only its inline policies without replacement.
+Both entry stacks passed fresh drift detection, and the roles kept their IDs.
 The backup is sensitive operational material; compare the current live policy
 before restoring it so a rollback does not overwrite subsequent changes.
+
+The snapshots contain concrete CloudFront distribution ARNs. If either
+distribution is intentionally replaced, update the corresponding live
+publishing permission and snapshot through a separately reviewed migration.
+The preserved exports alone do not update a snapshot's ARN.
 
 ## Imported on 2026-11-14
 
 Around 9:30 PM America/Chicago, every role was imported live into its own
-stack with CloudFormation `IMPORT` change sets. All 11 stacks are
+stack with CloudFormation `IMPORT` change sets. At the time all 13 stacks were
 `IMPORT_COMPLETE`, termination protection is on, drift is `IN_SYNC`, and
 every role kept its `RoleId`. The adoption gates stay `blocked`. `ready.json`
 stays empty. Opening a gate is a separate reviewed change.
 
 The import templates used logical ids `Role`, `BibleVerseProviderReadGuard`,
 and `GithubOidcProvider`. They left out `CDKMetadata` and the `AdoptionGate`
-output. The first gated `cdk deploy` adds those two and does not touch the
-roles.
+output. A first gated deploy adds metadata and that output; the current CDK
+diff also shows tag-order changes on the HomeWeb and PersonalWeb roles, even
+though the tag values match. Review its change set before opening either gate.
 
 `live/FaithHomeCfnExecution.json` lists each of the six Faith function ARNs
 and the same ARN with the `:$LATEST` suffix. `MaintainSixExistingFunctions`
@@ -49,6 +54,8 @@ ARN, so the synthesized policy keeps both forms.
 
 | Stack | Holds | Logical ids |
 | --- | --- | --- |
+| `home-web-entry-stack` | `GitHubActionsHomeWebProdDeploy` | `Role` |
+| `personal-web-entry-stack` | `GitHubActionsPersonalWebProdDeploy` | `Role` |
 | `atlas-bedrock-invoke-stack` | `GitHubActionsAtlasBedrockInvoke` | `Role` |
 | `github-oidc-provider-stack` | GitHub OIDC provider `token.actions.githubusercontent.com` | `GithubOidcProvider` |
 | `faith-home-entry-stack` | `GitHubActionsFaithHomeWebProdDeploy` | `Role` |
@@ -69,6 +76,8 @@ documents, trusts, names, descriptions, paths, session length, and tags stay.
 
 | Role | Prior owner | This stack |
 | --- | --- | --- |
+| `GitHubActionsHomeWebProdDeploy` | `github-oidc-stack`; retained and released. | `home-web-entry-stack`. Imported 2026-11-14 local time. Gate blocked. |
+| `GitHubActionsPersonalWebProdDeploy` | `personal-web-github-oidc-stack`; retained and released. | `personal-web-entry-stack`. Imported 2026-11-14 local time. Gate blocked. |
 | `GitHubActionsFaithHomeWebProdDeploy` | `faith-home-github-oidc-stack`, logical id `GithubDeployRoleB0CF66A5`. Inline policy `GithubDeployRoleDefaultPolicyE8F540D1` is an `AWS::IAM::Policy` on the role, not a managed policy. Retain was set, then the role was released. The stack was not deleted. It now holds only `CDKMetadata`. | `faith-home-entry-stack`. Imported 2026-11-14. Gate blocked. |
 | `GitHubActionsBibleVerseProdDeploy` | `bible-verse-github-oidc-stack`, logical id `GithubDeployRoleB0CF66A5`. Inline policy `GithubDeployRoleDefaultPolicyE8F540D1` is an `AWS::IAM::Policy` on the role, not a managed policy. Physical name `bible-Githu-IssBQ7VDyD1X`. Retain was set, then the role was released. The stack was not deleted. It now holds only `CDKMetadata`. | `bible-verse-entry-stack`. Imported 2026-11-14. Gate blocked. |
 | `GitHubActionsLegacyNurseryDeploy` | `LegacyNurseryGithubOidc`, logical id `GithubDeployRoleB0CF66A5`. Inline policy `GithubDeployRoleDefaultPolicyE8F540D1` is an `AWS::IAM::Policy` on the role, not a managed policy. Physical name `Legac-Githu-AiZym0AXxYe7`. Retain was set, then the role was released. The stack was not deleted. It now holds only `CDKMetadata`. Legacy Nursery is beta. Do not tighten this role in the same change as Faith or Bible. | `legacy-nursery-entry-stack`. Imported 2026-11-14. Gate blocked. |

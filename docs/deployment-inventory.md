@@ -20,14 +20,14 @@ snapshot settings unchanged when reorganizing code.
 | `homeassistant-stack` | Home Assistant Lightsail host; depends on SSM |
 | `personal-database-stack` | Imported, retained Lightsail Postgres; no replacement |
 | `personal-site-stack` | Static site/CDN and Spring Boot Lightsail host; depends on SSM |
-| `github-oidc-stack` | Synthesizes the HomeWeb deployment role, but the live role was retained and released; do not deploy as-is. See `github-deploy-access/ADOPTION.md` |
-| `personal-web-github-oidc-stack` | Synthesizes the PersonalWeb publishing role, but the live role was retained and released; do not deploy as-is |
-| `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for the other repositories' GitHub entry roles. The deploy workflow synthesizes it before the routine stacks. Adoption is import-only |
+| `github-oidc-stack` | Metadata-only legacy placeholder and HomeWeb role ARN output; excluded from routine deployment |
+| `personal-web-github-oidc-stack` | Metadata-only legacy placeholder and PersonalWeb role ARN output; excluded from routine deployment |
+| `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for the imported GitHub entry roles, including HomeWeb and PersonalWeb. The deploy workflow synthesizes it before the routine stacks; deployment gates remain blocked |
 | `budget-stack` | Reconcile existing Personal Budget notifications |
 
 ## Routine deployment scope
 
-The routine allowlist is `deployment/routine-stacks.json` (13 stacks). The four
+The routine allowlist is `deployment/routine-stacks.json` (13 stacks). The three
 non-routine app stacks remain defined, unchanged, in `manual-stacks.json`.
 Administrative OIDC, budget and historical cleanup are excluded from routine CI.
 Unrelated projects, CDKToolkit and daily-health

@@ -8,6 +8,7 @@ import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
 import { CONFIG } from "./config";
 import { assertBudgetDeploymentWorkflow } from "./budget-deployment-guard";
+import { assertHomeWebStatement } from "./github-deploy-access/home-web-policy";
 
 const scriptPath = path.join(
   __dirname,
@@ -17,7 +18,7 @@ const deployWorkflowPath = path.join(
   __dirname,
   "../../.github/workflows/deploy.yml",
 );
-const githubRolePath = path.join(__dirname, "../bin/homeweb.ts");
+const appPath = path.join(__dirname, "../bin/homeweb.ts");
 const handlerPath = path.join(
   __dirname,
   "../functions/personal-budget/index.ts",
@@ -119,7 +120,7 @@ export function assertRetiredMonitoringScript(): void {
   }
   const script = fs.readFileSync(scriptPath, "utf8");
   const deploy = fs.readFileSync(deployWorkflowPath, "utf8");
-  const githubRole = fs.readFileSync(githubRolePath, "utf8");
+  const app = fs.readFileSync(appPath, "utf8");
   const stackSource = fs.readFileSync(__filename, "utf8");
   const handler = fs.readFileSync(handlerPath, "utf8");
   for (const needle of [
@@ -148,17 +149,13 @@ export function assertRetiredMonitoringScript(): void {
     ? JSON.parse(fs.readFileSync(routinePath, "utf8"))
     : undefined;
   assertBudgetDeploymentWorkflow(deploy, routine);
-  for (const needle of [
-    "budgets:ViewBudget",
-    "budgets:ModifyBudget",
-    "arn:aws:budgets::${CONFIG.account}:budget/*",
-    "new BudgetStack(",
-  ]) {
-    if (!githubRole.includes(needle)) {
-      throw new Error(
-        `GitHubActionsHomeWebProdDeploy must allow ${needle} before the retire step`,
-      );
-    }
+  assertHomeWebStatement(
+    "SwitchBudgetAlertsToEmail",
+    ["budgets:ViewBudget", "budgets:ModifyBudget"],
+    `arn:aws:budgets::${CONFIG.account}:budget/*`,
+  );
+  if (!app.includes("new BudgetStack(")) {
+    throw new Error("Personal Budget must remain in the CDK app");
   }
   for (const needle of [
     `PERSONAL_BUDGET_NAME = "${PERSONAL_BUDGET_NAME}"`,
