@@ -199,7 +199,7 @@ class RolloutTest(unittest.TestCase):
         # Pin the reviewed workflow, including job-scoped OIDC permissions and
         # the consolidated manual jobs.
         self.assertEqual(hashlib.sha256(untouched.encode()).hexdigest(),
-                         'b1b01bda01fa2433fd488bc9e095f7f7c7c90907b221c52ea9132b27748fc99d')
+                         '141ccbe24a5fda909a4a22e7c0d40c5c2574ba1876dd96cef8a26b451039dd8b')
         self.assertIn('SearXNG was NOT deployed by this run',block)
         self.assertIn('SearXNG: not deployed by this run',block)
         self.assertNotIn('run: .infrastructure/searxng/deploy.sh',source)

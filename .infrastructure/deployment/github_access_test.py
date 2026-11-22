@@ -64,10 +64,13 @@ class GithubAccessSourceTests(unittest.TestCase):
             if item["Sid"] in ("UseFaithChangeSets", "DenyWrongOrMissingUseFaithChangeSetsChangeSetName"):
                 self.assertNotIn("cloudformation:DescribeChangeSet", _actions(item))
 
-    def test_home_web_role_adoption_is_staged_and_old_stacks_stay_manual(self):
+    def test_home_web_roles_are_in_access_app_and_old_stacks_stay_manual(self):
         source = (ROOT / "bin" / "homeweb.ts").read_text()
-        self.assertIn('new GithubOidcStack(app, "github-oidc-stack"', source)
-        self.assertIn('new GithubOidcStack(app, "personal-web-github-oidc-stack"', source)
+        self.assertNotIn("new GithubOidcStack(", source)
+        self.assertRegex(source, r'new cdk\.Stack\(\s*app,\s*"github-oidc-stack"')
+        self.assertRegex(source, r'new cdk\.Stack\(\s*app,\s*"personal-web-github-oidc-stack"')
+        self.assertIn("enteStack.exportValue(enteStack.photosDistribution.distributionId)", source)
+        self.assertIn("personalSiteStack.exportValue(personalSiteStack.distribution.distributionId)", source)
         records = {item["stackName"]: item for item in json.loads((ACCESS / "live" / "stacks.json").read_text())}
         self.assertEqual(records["home-web-entry-stack"]["snapshot"], "GitHubActionsHomeWebProdDeploy.json")
         self.assertEqual(records["personal-web-entry-stack"]["snapshot"], "GitHubActionsPersonalWebProdDeploy.json")

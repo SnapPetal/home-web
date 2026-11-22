@@ -1,10 +1,26 @@
 {
   "importedOn": "2026-11-14",
   "adoptionGate": "blocked",
-  "stackStatus": "IMPORT_COMPLETE",
+  "stackStatus": "IMPORT_COMPLETE at import; home-web-entry-stack was subsequently updated to reconcile retired MCP permissions",
   "drift": "IN_SYNC",
   "terminationProtection": true,
   "rolesKeptRoleId": true,
+  "GitHubActionsHomeWebProdDeploy": {
+    "confirmed": true,
+    "priorStackName": "github-oidc-stack",
+    "priorStackDisposition": "The role was retained and released. The old stack contains CDKMetadata and a role ARN output.",
+    "adoptedStack": "home-web-entry-stack",
+    "adoptedLogicalId": "Role",
+    "note": "The imported template was reconciled with the live MCP-free policy on 2026-11-22; fresh drift detection was IN_SYNC."
+  },
+  "GitHubActionsPersonalWebProdDeploy": {
+    "confirmed": true,
+    "priorStackName": "personal-web-github-oidc-stack",
+    "priorStackDisposition": "The role was retained and released. The old stack contains CDKMetadata and a role ARN output.",
+    "adoptedStack": "personal-web-entry-stack",
+    "adoptedLogicalId": "Role",
+    "note": "Fresh drift detection on 2026-11-22 was IN_SYNC."
+  },
   "GitHubActionsFaithHomeWebProdDeploy": {
     "confirmed": true,
     "priorStackName": "faith-home-github-oidc-stack",
