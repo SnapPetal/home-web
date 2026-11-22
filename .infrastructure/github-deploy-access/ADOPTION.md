@@ -144,11 +144,14 @@ The seven Secrets Manager secrets named `mailcow/mcp-app-password`,
 `opencloud/mcp-app-token`, `opencloud/mcp-aws`, and `opencloud/mcp-image` were
 scheduled for deletion with a 30-day recovery window ending 2026-12-22.
 Scheduling deletion does not revoke the underlying Mailcow app password or
-OpenCloud app token. A read-only check on 2026-11-22 found no entries in
-Mailcow's `app_passwd` table, but did not establish whether the stored
-credential was a mailbox password. OpenCloud's `auth-app` CLI has no revocation
-command; its authenticated token-management API requires the token owner.
-The status of the underlying credentials remains unverified. Do not reset a
-mailbox password or revoke unrelated OpenCloud tokens as a shortcut.
+OpenCloud app token. On 2026-11-22 the OpenCloud MCP token was matched to the
+stored secret and revoked through the token-management API; the credential
+subsequently returned HTTP 401. Other OpenCloud tokens were not revoked. The
+secret's recovery window was restarted and ends 2026-12-22.
+
+A read-only check on 2026-11-22 found no entries in Mailcow's `app_passwd`
+table, but did not establish whether the stored credential was a mailbox
+password. Its service-side status remains unverified. Do not reset a mailbox
+password as a shortcut.
 The MCP image repositories remain retained. No Mailcow, OpenCloud, or database
 data was deleted.
