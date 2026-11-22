@@ -126,24 +126,24 @@ delete the role. Leave `AdoptionGate` blocked and leave every stack out of
 `ready.json`. The first gated `cdk deploy` adds `CDKMetadata` and the
 `AdoptionGate` output and does not touch the roles.
 
-## Follow-up: IAM users
+## Retired access cleanup
 
-Do not migrate these here. `tbecker` stays out.
-This is a historical list, not a verified live inventory. The retired MCP
-users and their credentials are externally managed; removing CDK policies does
-not delete them.
+On 2026-11-22, the Mailcow and OpenCloud MCP containers were removed and their
+apply timers disabled. Server configuration backups remain under
+`/var/lib/homeweb-retired-mcp/`; old unit files and credentials on disk remain
+but are not running.
 
-On 2026-11-22, the Mailcow and OpenCloud MCP containers were removed, their
-apply timers disabled, and their user access keys deactivated. The server
-configuration removed from service was backed up under
-`/var/lib/homeweb-retired-mcp/` on each host. The IAM users, inactive keys and
-MCP secrets still exist; the old MCP unit files and credentials on disk remain
-but are not running. `grok-mcp-readonly` and its key also remain.
-`muse-readonly` remains with read-only access despite its removal from the
-template.
+The retired `mailcow-mcp`, `opencloud-mcp`, `grok-mcp-readonly`, and
+`muse-readonly` IAM users and their keys were deleted. The retired
+`opencloud-mcp-stack` was deleted after confirming it contained no server
+resources, retained its user, key, secrets, and repository, and had no exports.
+Its MCP-only IAM policies were removed by CloudFormation.
 
-`cloudflare-s3v-explorer`, `ente-s3-user`, `ente-ses-smtp`, `grok-mcp-readonly`,
-`homeassistant-instance`, `homeweb-services-user`, `mailcow-instance`,
-`mailcow-mcp`, `mailcow-ses-smtp`, `onlyoffice-instance`, `opencloud-instance`,
-`opencloud-mcp`, `opencloud-s3`, `personal-web-instance`, `vaultwarden-instance`,
-`vaultwarden-ses-smtp`.
+The seven Secrets Manager secrets named `mailcow/mcp-app-password`,
+`mailcow/mcp-origin`, `mailcow/mcp-aws`, `mailcow/mcp-image`,
+`opencloud/mcp-app-token`, `opencloud/mcp-aws`, and `opencloud/mcp-image` were
+scheduled for deletion with a 30-day recovery window ending 2026-12-22.
+Scheduling deletion does not revoke the underlying Mailcow app password or
+OpenCloud app token. Their service-side status has not been verified.
+The MCP image repositories remain retained. No Mailcow, OpenCloud, or database
+data was deleted.
