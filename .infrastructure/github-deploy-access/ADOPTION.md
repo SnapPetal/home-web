@@ -9,9 +9,23 @@ does not call `cdk deploy` and does not create anything.
 
 Do not open a gate in this change. Account `664759038511`, region `us-east-1`.
 
-`GitHubActionsHomeWebProdDeploy` and `GitHubActionsPersonalWebProdDeploy`
-stay in `github-oidc-stack` and `personal-web-github-oidc-stack`. Their
-policies import CloudFront distribution ARNs. They are not in this app.
+The main app still synthesizes `GitHubActionsHomeWebProdDeploy` and
+`GitHubActionsPersonalWebProdDeploy` in `github-oidc-stack` and
+`personal-web-github-oidc-stack`. However, on 2026-11-22 the live stacks held
+only `CDKMetadata`: their roles had been retained and released. Do not deploy
+these synthesized stacks as-is: creating the existing named roles will fail.
+Their policies import CloudFront distribution ARNs, so re-adoption needs a
+separate reviewed migration that preserves exports and the existing roles.
+They are not in this app.
+
+On 2026-11-22, the two retired Mailcow/OpenCloud MCP publishing statements were
+removed from the live HomeWeb deployment role with
+`deployment/retire_mcp_role_permissions.py`. That script verifies the exact
+statements, checks a reviewed policy hash, saves a local backup and verifies
+that all other statements remain unchanged. It does not import the role or
+modify the other inline policies. The role remains outside CloudFormation.
+The backup is sensitive operational material; compare the current live policy
+before restoring it so a rollback does not overwrite subsequent changes.
 
 ## Imported on 2026-11-14
 
@@ -109,6 +123,15 @@ Do not migrate these here. `tbecker` stays out.
 This is a historical list, not a verified live inventory. The retired MCP
 users and their credentials are externally managed; removing CDK policies does
 not delete them.
+
+On 2026-11-22, the Mailcow and OpenCloud MCP containers were removed, their
+apply timers disabled, and their user access keys deactivated. The server
+configuration removed from service was backed up under
+`/var/lib/homeweb-retired-mcp/` on each host. The IAM users, inactive keys and
+MCP secrets still exist; the old MCP unit files and credentials on disk remain
+but are not running. `grok-mcp-readonly` and its key also remain.
+`muse-readonly` remains with read-only access despite its removal from the
+template.
 
 `cloudflare-s3v-explorer`, `ente-s3-user`, `ente-ses-smtp`, `grok-mcp-readonly`,
 `homeassistant-instance`, `homeweb-services-user`, `mailcow-instance`,
