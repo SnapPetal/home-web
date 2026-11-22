@@ -64,11 +64,11 @@ class GithubAccessSourceTests(unittest.TestCase):
             if item["Sid"] in ("UseFaithChangeSets", "DenyWrongOrMissingUseFaithChangeSetsChangeSetName"):
                 self.assertNotIn("cloudformation:DescribeChangeSet", _actions(item))
 
-    def test_home_web_roles_are_in_access_app_and_old_stacks_stay_manual(self):
+    def test_home_web_roles_are_in_access_app_and_old_stacks_are_absent(self):
         source = (ROOT / "bin" / "homeweb.ts").read_text()
         self.assertNotIn("new GithubOidcStack(", source)
-        self.assertRegex(source, r'new cdk\.Stack\(\s*app,\s*"github-oidc-stack"')
-        self.assertRegex(source, r'new cdk\.Stack\(\s*app,\s*"personal-web-github-oidc-stack"')
+        self.assertNotIn('"github-oidc-stack"', source)
+        self.assertNotIn('"personal-web-github-oidc-stack"', source)
         self.assertIn("enteStack.exportValue(enteStack.photosDistribution.distributionId)", source)
         self.assertIn("personalSiteStack.exportValue(personalSiteStack.distribution.distributionId)", source)
         records = {item["stackName"]: item for item in json.loads((ACCESS / "live" / "stacks.json").read_text())}
@@ -76,8 +76,8 @@ class GithubAccessSourceTests(unittest.TestCase):
         self.assertEqual(records["personal-web-entry-stack"]["snapshot"], "GitHubActionsPersonalWebProdDeploy.json")
         self.assertEqual(json.loads((ACCESS / "ready.json").read_text())["deploy"], [])
         manual = json.loads((HERE / "manual-stacks.json").read_text())
-        self.assertIn("github-oidc-stack", manual)
-        self.assertIn("personal-web-github-oidc-stack", manual)
+        self.assertNotIn("github-oidc-stack", manual)
+        self.assertNotIn("personal-web-github-oidc-stack", manual)
 
     def test_diff_script_rejects_the_faith_statement_patch(self):
         patch = ACCESS / "policies/faith-home/cdk-deploy-change-set-statements.json"

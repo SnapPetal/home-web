@@ -1,5 +1,3 @@
 {
-  "github-oidc-stack": "Legacy HomeWeb OIDC placeholder; never routine infrastructure.",
-  "personal-web-github-oidc-stack": "Legacy PersonalWeb OIDC placeholder; never routine infrastructure.",
   "budget-stack": "Account budget maintenance; separate reviewed deployment only."
 }

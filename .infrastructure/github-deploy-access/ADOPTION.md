@@ -5,7 +5,8 @@ role, plus `github-oidc-provider-stack`. Documents are the sanitized read in
 `live/`. Every role and the provider has `DeletionPolicy` and
 `UpdateReplacePolicy` `Retain`. Every stack output `AdoptionGate` is
 `blocked`. `ready.json` is empty, so `deployment/deploy_github_access.py`
-does not call `cdk deploy` and does not create anything.
+does not call `cdk deploy` and does not create anything. The assembly checker
+also requires these values; changing `ready.json` alone cannot open a gate.
 
 Do not open a gate in this change. Account `664759038511`, region `us-east-1`.
 
@@ -13,9 +14,9 @@ Do not open a gate in this change. Account `664759038511`, region `us-east-1`.
 imported into `home-web-entry-stack` and `personal-web-entry-stack` on
 2026-11-15 UTC. Both stacks retain their roles and have termination protection.
 Their gates remain blocked. The old `github-oidc-stack` and
-`personal-web-github-oidc-stack` contain only metadata and their role ARN
-outputs; the main app keeps those placeholders and the existing CloudFront
-distribution exports.
+`personal-web-github-oidc-stack` contained only metadata and unexported role
+ARN outputs; both placeholders were removed. The main app keeps the existing
+CloudFront distribution exports.
 
 On 2026-11-22, the two retired Mailcow/OpenCloud MCP publishing statements were
 removed from the live HomeWeb deployment role. The prior policy was backed up,
@@ -37,7 +38,12 @@ Around 9:30 PM America/Chicago, every role was imported live into its own
 stack with CloudFormation `IMPORT` change sets. At the time all 13 stacks were
 `IMPORT_COMPLETE`, termination protection is on, drift is `IN_SYNC`, and
 every role kept its `RoleId`. The adoption gates stay `blocked`. `ready.json`
-stays empty. Opening a gate is a separate reviewed change.
+stays empty. Enabling automated role updates requires a separately reviewed
+change to the CDK outputs, assembly checker, deployment safeguards, and tests.
+The HomeWeb deploy role can assume the shared CDK bootstrap deployment role,
+which can pass a CloudFormation execution role with `AdministratorAccess`;
+automatic IAM updates must not be enabled without reviewing that authority
+and the effect on every repository using these roles.
 
 The import templates used logical ids `Role`, `BibleVerseProviderReadGuard`,
 and `GithubOidcProvider`. They left out `CDKMetadata` and the `AdoptionGate`
@@ -123,8 +129,11 @@ aws iam get-policy-version \
 
 The import change sets were type `IMPORT`. They did not create, replace, or
 delete the role. Leave `AdoptionGate` blocked and leave every stack out of
-`ready.json`. The first gated `cdk deploy` adds `CDKMetadata` and the
-`AdoptionGate` output and does not touch the roles.
+`ready.json`. A future update must be reviewed as a CloudFormation change set
+against the current live stack, including its execution role, resource
+replacement flags and IAM policy changes. Do not rely on the gate alone:
+the current HomeWeb and PersonalWeb diffs include role tag ordering as well
+as the new `AdoptionGate` output.
 
 ## Retired access cleanup
 

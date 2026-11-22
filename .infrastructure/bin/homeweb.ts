@@ -94,17 +94,7 @@ const s3VectorsStack = new S3VectorsStack(app, "s3-vectors-stack", {
   user: iamStack.user,
 });
 
-// The roles are imported by github-deploy-access. Keep the legacy stacks
-// as metadata-only placeholders and keep existing distribution exports stable.
-const oldGithubOidcStack = new cdk.Stack(app, "github-oidc-stack", {
-  env,
-  terminationProtection: true,
-});
-new cdk.CfnOutput(oldGithubOidcStack, "GithubDeployRoleArn", {
-  value: `arn:aws:iam::${CONFIG.account}:role/GitHubActionsHomeWebProdDeploy`,
-  description:
-    'AWS_ROLE_TO_ASSUME secret on the GitHub "production" environment',
-});
+// Keep existing distribution exports stable after the OIDC role migration.
 enteStack.exportValue(enteStack.photosDistribution.distributionId);
 
 const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
@@ -115,19 +105,6 @@ const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
 personalSiteStack.addStackDependency(iamStack);
 personalSiteStack.addStackDependency(ssmStack);
 
-const oldPersonalWebOidcStack = new cdk.Stack(
-  app,
-  "personal-web-github-oidc-stack",
-  {
-    env,
-    terminationProtection: true,
-  },
-);
-new cdk.CfnOutput(oldPersonalWebOidcStack, "GithubDeployRoleArn", {
-  value: `arn:aws:iam::${CONFIG.account}:role/GitHubActionsPersonalWebProdDeploy`,
-  description:
-    'AWS_ROLE_TO_ASSUME secret on the GitHub "production" environment',
-});
 personalSiteStack.exportValue(personalSiteStack.distribution.distributionId);
 
 // Personal Budget ($135, ACTUAL 60% and 100% email) is its own stack so a

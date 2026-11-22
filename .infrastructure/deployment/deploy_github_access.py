@@ -1,8 +1,8 @@
-"""Deploy already-imported github-deploy-access stacks. Never creates a role.
+"""Validate imported github-deploy-access stacks; routine deployment is blocked.
 
-Stacks stay blocked until their catalog `verified` flag synthesizes
-AdoptionGate=open and an operator lists them in ready.json. A missing stack
-is an import, not a create.
+The assembly checker currently requires every gate to be blocked and
+ready.json to be empty. Enabling role updates requires a separately reviewed
+change to those safeguards. A missing stack is an import, not a create.
 """
 import json
 import subprocess
@@ -42,7 +42,7 @@ def main(argv: list[str]) -> int:
                 return 1
     if ready == []:
         print("GitHub deploy access synthesized. No stack is open for deploy.")
-        print("Blocked until import: " + ", ".join(blocked))
+        print("Blocked pending reviewed updates: " + ", ".join(blocked))
         return 0
     for name in ready:
         if name not in stack_names:
