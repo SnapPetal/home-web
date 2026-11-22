@@ -27,6 +27,19 @@ Both entry stacks passed fresh drift detection, and the roles kept their IDs.
 The backup is sensitive operational material; compare the current live policy
 before restoring it so a rollback does not overwrite subsequent changes.
 
+Later on 2026-11-22, `home-web-entry-stack`, `personal-web-entry-stack`, and
+`github-oidc-provider-stack` were reconciled with the synthesized templates.
+Their reviewed change sets added CDK metadata and outputs and reordered the
+two roles' tags; they did not change trust or permissions. Both role IDs and
+the provider identity were unchanged, and all three passed drift detection.
+The `bible-verse-cdk-deploy-stack` also had a stale inline-policy template.
+Its live policy matched the committed snapshot. A separate reviewed change
+set updated the template to that existing policy without replacing the role;
+the role ID was unchanged and drift returned to `IN_SYNC`.
+The other imported access stacks were then reconciled one at a time using
+metadata and tag-order-only change sets. Each retained its existing role or
+provider identity, and passed drift detection after the update.
+
 The snapshots contain concrete CloudFront distribution ARNs. If either
 distribution is intentionally replaced, update the corresponding live
 publishing permission and snapshot through a separately reviewed migration.
@@ -47,9 +60,8 @@ and the effect on every repository using these roles.
 
 The import templates used logical ids `Role`, `BibleVerseProviderReadGuard`,
 and `GithubOidcProvider`. They left out `CDKMetadata` and the `AdoptionGate`
-output. A first gated deploy adds metadata and that output; the current CDK
-diff also shows tag-order changes on the HomeWeb and PersonalWeb roles, even
-though the tag values match. Review its change set before opening either gate.
+output; all 13 access stacks have since been reconciled. Review every future
+change set before applying it; do not assume it contains only metadata.
 
 `live/FaithHomeCfnExecution.json` lists each of the six Faith function ARNs
 and the same ARN with the `:$LATEST` suffix. `MaintainSixExistingFunctions`
@@ -103,7 +115,39 @@ The old OIDC stacks (`faith-home-github-oidc-stack`,
 Retain first, then released. They were not deleted. Each now holds only
 `CDKMetadata`.
 
-## Re-read before you open a gate
+## Reviewed access changes
+
+Routine deployments only synthesize and check these stacks. For a deliberate
+role or provider change, update the appropriate snapshot, review the trust and
+permissions with the affected repository owners, and synthesize the access app
+from `.infrastructure/`:
+
+```bash
+pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
+python3 deployment/manage_github_access.py prepare STACK_NAME cdk.out.github-deploy-access
+```
+
+The prepare command prints the live-to-proposed template diff, creates an
+update change set with the operator's AWS credentials, and prints its changes
+and ARN. Review the complete diff and change set, including permission and
+trust changes, before applying. With the same reviewed assembly:
+
+```bash
+python3 deployment/manage_github_access.py apply STACK_NAME cdk.out.github-deploy-access --change-set CHANGE_SET_ARN
+```
+
+The tool checks the account, protected stack and resource identities,
+termination protection, drift, retained resources, template equality and
+replacement flags. It refuses create, delete and replacement changes, then
+checks drift and the role, provider or managed-policy IDs after an update.
+It does not approve permission changes or protect clients from a deliberately
+incorrect policy; review remains essential. It rejects a stack with an existing
+CloudFormation execution role rather than silently using that role. A failed
+CloudFormation update requires investigating the stack status before retrying.
+Remove an abandoned change set with `aws cloudformation delete-change-set`.
+The tool supports all stacks listed in `live/stacks.json`, one at a time.
+
+For further live inspection:
 
 ```bash
 aws iam get-role --role-name ROLE --output json
@@ -129,11 +173,10 @@ aws iam get-policy-version \
 
 The import change sets were type `IMPORT`. They did not create, replace, or
 delete the role. Leave `AdoptionGate` blocked and leave every stack out of
-`ready.json`. A future update must be reviewed as a CloudFormation change set
-against the current live stack, including its execution role, resource
-replacement flags and IAM policy changes. Do not rely on the gate alone:
-the current HomeWeb and PersonalWeb diffs include role tag ordering as well
-as the new `AdoptionGate` output.
+`ready.json`. Future updates must be reviewed as CloudFormation change sets
+against the current live stack, including the resource replacement flags and
+IAM policy changes. The gates remain blocked for routine CI; the reviewed
+operator path above is separate.
 
 ## Retired access cleanup
 

@@ -20,7 +20,7 @@ snapshot settings unchanged when reorganizing code.
 | `homeassistant-stack` | Home Assistant Lightsail host; depends on SSM |
 | `personal-database-stack` | Imported, retained Lightsail Postgres; no replacement |
 | `personal-site-stack` | Static site/CDN and Spring Boot Lightsail host; depends on SSM |
-| `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for the imported GitHub entry roles, including HomeWeb and PersonalWeb. The deploy workflow synthesizes it before the routine stacks; deployment gates remain blocked |
+| `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for the imported GitHub roles and provider. Routine deployment gates remain blocked; `deployment/manage_github_access.py` supports individually reviewed changes |
 | `budget-stack` | Reconcile existing Personal Budget notifications |
 
 ## Routine deployment scope
