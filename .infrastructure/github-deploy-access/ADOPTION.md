@@ -19,13 +19,11 @@ separate reviewed migration that preserves exports and the existing roles.
 They are not in this app.
 
 On 2026-11-22, the two retired Mailcow/OpenCloud MCP publishing statements were
-removed from the live HomeWeb deployment role with
-`deployment/retire_mcp_role_permissions.py`. That script verifies the exact
-statements, checks a reviewed policy hash, saves a local backup and verifies
-that all other statements remain unchanged. It does not import the role or
-modify the other inline policies. The role remains outside CloudFormation.
-The backup is sensitive operational material; compare the current live policy
-before restoring it so a rollback does not overwrite subsequent changes.
+removed from the live HomeWeb deployment role. The prior policy was backed up,
+and all other statements were verified unchanged. The role remains outside
+CloudFormation. The backup is sensitive operational material; compare the
+current live policy before restoring it so a rollback does not overwrite
+subsequent changes.
 
 ## Imported on 2026-11-14
 
