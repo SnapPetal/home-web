@@ -1,0 +1,358 @@
+{
+  "RoleName": "GitHubActionsHomeWebProdDeploy",
+  "Path": "/",
+  "MaxSessionDuration": 3600,
+  "Description": "GitHub Actions deploy role for SnapPetal/home-web (production)",
+  "AssumeRolePolicyDocument": {
+    "Version": "2012-10-17",
+    "Statement": [
+      {
+        "Effect": "Allow",
+        "Principal": {
+          "Federated": "arn:aws:iam::664759038511:oidc-provider/token.actions.githubusercontent.com"
+        },
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {
+          "StringEquals": {
+            "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/home-web@323208810:environment:production",
+              "repo:SnapPetal/home-web:environment:production"
+            ],
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  },
+  "Tags": [
+    {
+      "Key": "Project",
+      "Value": "HomeWeb"
+    },
+    {
+      "Key": "Environment",
+      "Value": "Production"
+    },
+    {
+      "Key": "Purpose",
+      "Value": "github-actions-cdk-deploy"
+    },
+    {
+      "Key": "Repository",
+      "Value": "SnapPetal/home-web"
+    },
+    {
+      "Key": "ManagedBy",
+      "Value": "CDK"
+    }
+  ],
+  "InlinePolicies": {
+    "GithubDeployRoleDefaultPolicyE8F540D1": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Action": [
+            "sts:AssumeRole",
+            "sts:TagSession"
+          ],
+          "Resource": "arn:aws:iam::664759038511:role/cdk-hnb659fds-*",
+          "Effect": "Allow",
+          "Sid": "AssumeCdkBootstrapRoles"
+        },
+        {
+          "Action": "cloudformation:DescribeStacks",
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/*",
+          "Effect": "Allow",
+          "Sid": "ReadStackStatus"
+        },
+        {
+          "Action": "cloudformation:SetStackPolicy",
+          "Resource": [
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/personal-site-stack/*",
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/vaultwarden-stack/*",
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/opencloud-stack/*",
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/onlyoffice-stack/*",
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/mailcow-stack/*",
+            "arn:aws:cloudformation:us-east-1:664759038511:stack/homeassistant-stack/*"
+          ],
+          "Effect": "Allow",
+          "Sid": "ProtectLightsailInstanceStacks"
+        },
+        {
+          "Action": "cloudformation:SetStackPolicy",
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/personal-database-stack/*",
+          "Effect": "Allow",
+          "Sid": "ProtectPersonalDatabaseStack"
+        },
+        {
+          "Action": "ssm:SendCommand",
+          "Resource": "arn:aws:ssm:us-east-1:664759038511:document/Homeweb-PersonalWebApply",
+          "Effect": "Allow",
+          "Sid": "SendPersonalWebApplyDocument"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "ssm:resourceTag/Name": "personal-web",
+              "ssm:resourceTag/HomewebSsmHost": "yes"
+            }
+          },
+          "Action": "ssm:SendCommand",
+          "Resource": "arn:aws:ssm:us-east-1:664759038511:managed-instance/*",
+          "Effect": "Allow",
+          "Sid": "SendPersonalWebApplyToPersonalWeb"
+        },
+        {
+          "Action": "ssm:SendCommand",
+          "Resource": "arn:aws:ssm:us-east-1:664759038511:document/Homeweb-VaultwardenApply",
+          "Effect": "Allow",
+          "Sid": "SendVaultwardenApplyDocument"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "ssm:resourceTag/Name": "vaultwarden",
+              "ssm:resourceTag/HomewebSsmHost": "yes"
+            }
+          },
+          "Action": "ssm:SendCommand",
+          "Resource": "arn:aws:ssm:us-east-1:664759038511:managed-instance/*",
+          "Effect": "Allow",
+          "Sid": "SendVaultwardenApplyToVaultwarden"
+        },
+        {
+          "Action": [
+            "ssm:DescribeInstanceInformation",
+            "ssm:GetCommandInvocation"
+          ],
+          "Resource": "*",
+          "Effect": "Allow",
+          "Sid": "ReadPersonalWebApplyCommand"
+        },
+        {
+          "Action": [
+            "cloudformation:DeleteStack",
+            "cloudformation:UpdateTerminationProtection",
+            "cloudformation:DescribeStackResources"
+          ],
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/nextcloud-monitoring-stack/*",
+          "Effect": "Allow",
+          "Sid": "DeleteRetiredMonitoringStack"
+        },
+        {
+          "Action": [
+            "cloudformation:ListExports",
+            "cloudformation:ListImports"
+          ],
+          "Resource": "*",
+          "Effect": "Allow",
+          "Sid": "ReadMonitoringStackExports"
+        },
+        {
+          "Action": [
+            "budgets:ViewBudget",
+            "budgets:ModifyBudget"
+          ],
+          "Resource": "arn:aws:budgets::664759038511:budget/*",
+          "Effect": "Allow",
+          "Sid": "SwitchBudgetAlertsToEmail"
+        },
+        {
+          "Action": "cloudformation:DescribeStackResource",
+          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/personal-site-stack/*",
+          "Effect": "Allow",
+          "Sid": "ReadPersonalSiteStackResources"
+        },
+        {
+          "Action": "secretsmanager:GetSecretValue",
+          "Resource": "arn:aws:secretsmanager:us-east-1:664759038511:secret:personal-web/tunnel-serving-*",
+          "Effect": "Allow",
+          "Sid": "ReadPersonalWebTunnelServing"
+        },
+        {
+          "Action": [
+            "secretsmanager:GetSecretValue",
+            "secretsmanager:PutSecretValue"
+          ],
+          "Resource": "arn:aws:secretsmanager:us-east-1:664759038511:secret:personal-web/runtime-*",
+          "Effect": "Allow",
+          "Sid": "DropPersonalWebNextcloudKeys"
+        },
+        {
+          "Action": "ecr:GetAuthorizationToken",
+          "Resource": "*",
+          "Effect": "Allow",
+          "Sid": "EcrAuthForSearxng"
+        },
+        {
+          "Action": [
+            "ecr:BatchCheckLayerAvailability",
+            "ecr:CompleteLayerUpload",
+            "ecr:InitiateLayerUpload",
+            "ecr:UploadLayerPart",
+            "ecr:PutImage",
+            "ecr:DescribeRepositories",
+            "ecr:DescribeImages"
+          ],
+          "Resource": "arn:aws:ecr:us-east-1:664759038511:repository/searxng",
+          "Effect": "Allow",
+          "Sid": "PushSearxngImage"
+        },
+        {
+          "Action": "secretsmanager:GetSecretValue",
+          "Resource": "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/secret-*",
+          "Effect": "Allow",
+          "Sid": "ReadSearxngSecret"
+        },
+        {
+          "Action": "secretsmanager:GetSecretValue",
+          "Resource": [
+            "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/cloudflare-tunnel-*",
+            "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/tunnel-serving-*"
+          ],
+          "Effect": "Allow",
+          "Sid": "ReadSearxngTunnelSecrets"
+        },
+        {
+          "Action": [
+            "secretsmanager:DescribeSecret",
+            "secretsmanager:PutSecretValue"
+          ],
+          "Resource": "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/cloudflare-tunnel-*",
+          "Effect": "Allow",
+          "Sid": "WriteSearxngTunnelToken"
+        },
+        {
+          "Action": [
+            "secretsmanager:DescribeSecret",
+            "secretsmanager:GetSecretValue",
+            "secretsmanager:PutSecretValue"
+          ],
+          "Resource": "arn:aws:secretsmanager:us-east-1:664759038511:secret:homeassistant/cloudflare-tunnel-*",
+          "Effect": "Allow",
+          "Sid": "WriteHomeassistantTunnelToken"
+        },
+        {
+          "Action": [
+            "lightsail:GetContainerServices",
+            "lightsail:CreateContainerServiceDeployment",
+            "lightsail:UpdateContainerService",
+            "lightsail:GetCertificates"
+          ],
+          "Resource": "*",
+          "Effect": "Allow",
+          "Sid": "DeployLightsailContainers"
+        },
+        {
+          "Action": [
+            "ecr:BatchCheckLayerAvailability",
+            "ecr:CompleteLayerUpload",
+            "ecr:InitiateLayerUpload",
+            "ecr:UploadLayerPart",
+            "ecr:PutImage",
+            "ecr:DescribeRepositories",
+            "ecr:DescribeImages",
+            "ecr:BatchGetImage"
+          ],
+          "Resource": "arn:aws:ecr:us-east-1:664759038511:repository/ente-museum",
+          "Effect": "Allow",
+          "Sid": "PushEnteMuseumImage"
+        },
+        {
+          "Action": "secretsmanager:GetSecretValue",
+          "Resource": [
+            "arn:aws:secretsmanager:us-east-1:664759038511:secret:ente/runtime-*",
+            "arn:aws:secretsmanager:us-east-1:664759038511:secret:ente-s3-user-secret-key-*"
+          ],
+          "Effect": "Allow",
+          "Sid": "ReadEnteSecrets"
+        },
+        {
+          "Action": [
+            "s3:ListBucket",
+            "s3:GetBucketLocation",
+            "s3:GetObject",
+            "s3:PutObject",
+            "s3:DeleteObject"
+          ],
+          "Resource": [
+            "arn:aws:s3:::ente-photos-web-thonbecker",
+            "arn:aws:s3:::ente-photos-web-thonbecker/*"
+          ],
+          "Effect": "Allow",
+          "Sid": "PublishEntePhotosWeb"
+        },
+        {
+          "Action": "cloudfront:CreateInvalidation",
+          "Resource": "arn:aws:cloudfront::664759038511:distribution/EQQ96P1PTLS3E",
+          "Effect": "Allow",
+          "Sid": "InvalidateEntePhotosWeb"
+        }
+      ]
+    },
+    "SearxngCapacityReadCdk": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Condition": {
+            "StringEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": "lightsail:GetContainerServiceMetricData",
+          "Resource": "*",
+          "Effect": "Allow",
+          "Sid": "ReadLightsailContainerMetrics"
+        }
+      ]
+    },
+    "SearxngCredentialRotationCdk": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Condition": {
+            "StringEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": [
+            "secretsmanager:PutSecretValue",
+            "secretsmanager:DescribeSecret"
+          ],
+          "Resource": [
+            "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/secret-nNV0jz",
+            "arn:aws:secretsmanager:us-east-1:664759038511:secret:searxng/cloudflare-tunnel-Xc1rZb"
+          ],
+          "Effect": "Allow",
+          "Sid": "RotateOnlyExistingSearxngCredentials"
+        }
+      ]
+    },
+    "SearxngRecoveryReadCdk": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Condition": {
+            "StringEquals": {
+              "aws:RequestedRegion": "us-east-1"
+            }
+          },
+          "Action": "lightsail:GetContainerServiceDeployments",
+          "Resource": "*",
+          "Effect": "Allow",
+          "Sid": "ReadLightsailContainerDeploymentHistory"
+        },
+        {
+          "Action": [
+            "ecr:BatchGetImage",
+            "ecr:GetDownloadUrlForLayer"
+          ],
+          "Resource": "arn:aws:ecr:us-east-1:664759038511:repository/searxng",
+          "Effect": "Allow",
+          "Sid": "ReadOnlySearxngImages"
+        }
+      ]
+    }
+  },
+  "AttachedManagedPolicies": []
+}

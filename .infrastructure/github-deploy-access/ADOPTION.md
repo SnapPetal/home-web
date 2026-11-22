@@ -16,7 +16,17 @@ only `CDKMetadata`: their roles had been retained and released. Do not deploy
 these synthesized stacks as-is: creating the existing named roles will fail.
 Their policies import CloudFront distribution ARNs, so re-adoption needs a
 separate reviewed migration that preserves exports and the existing roles.
-They are not in this app.
+The `home-web-entry-stack` and `personal-web-entry-stack` snapshots in this
+app are preparation only: neither role has been imported into those stacks.
+Their gates remain blocked. The main app still synthesizes the old role
+definitions and the CloudFront references; do not remove those references
+without preserving the live exports and checking their importers.
+
+Before any import, re-read each live role and all its inline policies, tags,
+attached policies, and permissions boundary and compare them to the snapshot.
+Review an `IMPORT` change set containing only the intended existing role, with
+Retain policies, and verify its role ID and drift afterwards. Never create a
+new role or deploy either old OIDC stack as a substitute for import.
 
 On 2026-11-22, the two retired Mailcow/OpenCloud MCP publishing statements were
 removed from the live HomeWeb deployment role with

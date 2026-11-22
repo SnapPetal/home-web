@@ -1,5 +1,13 @@
 [
   {
+    "stackName": "home-web-entry-stack",
+    "snapshot": "GitHubActionsHomeWebProdDeploy.json"
+  },
+  {
+    "stackName": "personal-web-entry-stack",
+    "snapshot": "GitHubActionsPersonalWebProdDeploy.json"
+  },
+  {
     "stackName": "faith-home-entry-stack",
     "snapshot": "GitHubActionsFaithHomeWebProdDeploy.json"
   },
