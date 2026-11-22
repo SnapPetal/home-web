@@ -20,8 +20,8 @@ snapshot settings unchanged when reorganizing code.
 | `homeassistant-stack` | Home Assistant Lightsail host; depends on SSM |
 | `personal-database-stack` | Imported, retained Lightsail Postgres; no replacement |
 | `personal-site-stack` | Static site/CDN and Spring Boot Lightsail host; depends on SSM |
-| `github-oidc-stack` | HomeWeb production deployment role. Stays in this app; see `github-deploy-access/ADOPTION.md` |
-| `personal-web-github-oidc-stack` | PersonalWeb production publishing role. Stays in this app |
+| `github-oidc-stack` | Synthesizes the HomeWeb deployment role, but the live role was retained and released; do not deploy as-is. See `github-deploy-access/ADOPTION.md` |
+| `personal-web-github-oidc-stack` | Synthesizes the PersonalWeb publishing role, but the live role was retained and released; do not deploy as-is |
 | `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for the other repositories' GitHub entry roles. The deploy workflow synthesizes it before the routine stacks. Adoption is import-only |
 | `budget-stack` | Reconcile existing Personal Budget notifications |
 
