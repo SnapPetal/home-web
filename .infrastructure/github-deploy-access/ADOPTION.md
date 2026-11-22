@@ -124,15 +124,14 @@ This is a historical list, not a verified live inventory. The retired MCP
 users and their credentials are externally managed; removing CDK policies does
 not delete them.
 
-On 2026-11-22, `mailcow-mcp` and `opencloud-mcp` still had active keys making
-Secrets Manager requests approximately every five minutes. Mailcow's requests
-were denied; OpenCloud successfully read `opencloud/mcp-app-token`. Investigate
-and stop the old callers before removing those credentials or users. CloudTrail
-source addresses match the respective Lightsail hosts; both hosts still have
-an active MCP apply timer and a running MCP container. Mailcow's MCP apply
-service is failing. No host services were changed during the IAM cleanup. The
-`grok-mcp-readonly` user and its key also remain. `muse-readonly` remains with
-read-only access despite its removal from the template.
+On 2026-11-22, the Mailcow and OpenCloud MCP containers were removed, their
+apply timers disabled, and their user access keys deactivated. The server
+configuration removed from service was backed up under
+`/var/lib/homeweb-retired-mcp/` on each host. The IAM users, inactive keys and
+MCP secrets still exist; the old MCP unit files and credentials on disk remain
+but are not running. `grok-mcp-readonly` and its key also remain.
+`muse-readonly` remains with read-only access despite its removal from the
+template.
 
 `cloudflare-s3v-explorer`, `ente-s3-user`, `ente-ses-smtp`, `grok-mcp-readonly`,
 `homeassistant-instance`, `homeweb-services-user`, `mailcow-instance`,
