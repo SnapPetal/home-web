@@ -216,20 +216,20 @@ importers:
         version: 10.8.1
     devDependencies:
       '@aws-sdk/client-budgets':
-        specifier: 3.1168.0
-        version: 3.1168.0
+        specifier: 3.1173.0
+        version: 3.1173.0
       '@aws-sdk/client-lightsail':
-        specifier: 3.1168.0
-        version: 3.1168.0
+        specifier: 3.1173.0
+        version: 3.1173.0
       '@aws-sdk/client-secrets-manager':
-        specifier: 3.1168.0
-        version: 3.1168.0
+        specifier: 3.1173.0
+        version: 3.1173.0
       '@types/node':
         specifier: ^24
         version: 24.19.2
       aws-cdk:
-        specifier: 2.1148.1
-        version: 2.1148.1
+        specifier: 2.1149.0
+        version: 2.1149.0
       prettier:
         specifier: 3.10.1
         version: 3.10.1
@@ -255,16 +255,16 @@ packages:
       - jsonschema
       - semver
 
-  '@aws-sdk/client-budgets@3.1168.0':
-    resolution: {integrity: sha512-OeIOYqzZgpprpMlALeqP2td30XjQDUmwxqYFA/mMD2ZosK95bDehUFhPRAju/9AdqnX/IWtvCkq9U7IaqVR2PQ==}
+  '@aws-sdk/client-budgets@3.1173.0':
+    resolution: {integrity: sha512-t9dRTvKuTUd7c5MEbU4vKlc4xgB9UHgZLInQV3Lh3zDMHnSOI7w1PKcDu203L4U+62OemvQExk0S6f+P6LpnBw==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-lightsail@3.1168.0':
-    resolution: {integrity: sha512-LHQ/YhyB8XLVdbjERFNPUmfCxLE1DVb8jk99CVvXPypAtfRV29g3Gt3eG/V0PH170I7GHANXBAibrem658sKBQ==}
+  '@aws-sdk/client-lightsail@3.1173.0':
+    resolution: {integrity: sha512-jA6C4roaYJeNlO7cFmHEx+umBbleck+oX7TL9RHrdTdIFatmEyeZXm81Q5+YhFfozENKVpgM3fa9fla+vUrJiQ==}
     engines: {node: '>=20.0.0'}
 
-  '@aws-sdk/client-secrets-manager@3.1168.0':
-    resolution: {integrity: sha512-oVrNv5Jsfv7/k+fbyIt3Ij2Ywh7p4fpsF2f8LamyVbe4es8RWys17Y7AXIBqQZfJ7vxomApucs6FNzSxWmHoZA==}
+  '@aws-sdk/client-secrets-manager@3.1173.0':
+    resolution: {integrity: sha512-XrlNQR4wXV1MCsT94ZTmGOpkGYhLr8MWmwSUSDvoqgVLVPmBKtTOVKT+fQyveCiLSUzx7SyRO5Po5UWYjFze5g==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.981.0':
@@ -423,8 +423,8 @@ packages:
       - yaml
       - mime-types
 
-  aws-cdk@2.1148.1:
-    resolution: {integrity: sha512-K3d02L17IwmAuiBWNuX1DzYhKUs9GrKYI7bZnGJfJ1bKz9ymXFxfudBOL3rUb8JAusDNSULiQU2fsJH7kyY2XA==}
+  aws-cdk@2.1149.0:
+    resolution: {integrity: sha512-Cj6iGj/lVCf8iSFNZeSjpTbh42yO1uINg9pSYcBJ3wfTwWRk0xQGu2YAi/iON+RWEWGJlJNT+TNewBx05Wd9Sw==}
     engines: {node: '>= 18.0.0'}
     hasBin: true
 
@@ -489,7 +489,7 @@ snapshots:
 
   '@aws-cdk/cloud-assembly-schema@55.6.0': {}
 
-  '@aws-sdk/client-budgets@3.1168.0':
+  '@aws-sdk/client-budgets@3.1173.0':
     dependencies:
       '@aws-sdk/core': 3.981.0
       '@aws-sdk/credential-provider-node': 3.972.97
@@ -500,7 +500,7 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.8.1
 
-  '@aws-sdk/client-lightsail@3.1168.0':
+  '@aws-sdk/client-lightsail@3.1173.0':
     dependencies:
       '@aws-sdk/core': 3.981.0
       '@aws-sdk/credential-provider-node': 3.972.97
@@ -511,7 +511,7 @@ snapshots:
       '@smithy/types': 4.20.0
       tslib: 2.8.1
 
-  '@aws-sdk/client-secrets-manager@3.1168.0':
+  '@aws-sdk/client-secrets-manager@3.1173.0':
     dependencies:
       '@aws-sdk/core': 3.981.0
       '@aws-sdk/credential-provider-node': 3.972.97
@@ -742,7 +742,7 @@ snapshots:
       '@aws-cdk/cloud-assembly-schema': 55.6.0
       constructs: 10.8.1
 
-  aws-cdk@2.1148.1: {}
+  aws-cdk@2.1149.0: {}
 
   bowser@2.14.1: {}
 
