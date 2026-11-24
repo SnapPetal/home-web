@@ -17,6 +17,34 @@ File contents go to S3 bucket `opencloud-files-thonbecker` through the decompose
 
 Calendars and contacts are at `https://files.thonbecker.biz/caldav/` and `https://files.thonbecker.biz/carddav/`. Clients that discover `.well-known` can use `https://files.thonbecker.biz`. Use an OpenCloud app token as the password. The bundle is `small_3_0` (2 vCPU, 2 GB RAM, 60 GB SSD, $12/month) with a 1 GB swap file, sized for a few users.
 
+## Major version upgrades
+
+Do not merge a major image bump until its upstream migration has been reviewed.
+The image updater recreates the container automatically and does not migrate
+configuration or roll back data. Stop `opencloud-apply.timer` and
+`opencloud-image-apply.timer`, wait for their services to finish, and stop
+OpenCloud and Radicale before capturing a consistent recovery point. Back up
+`/oc/config`, `/oc/data`, `/oc/radicale`, and `/etc/opencloud/compose.yml`,
+and preserve the corresponding S3 object versions. S3 noncurrent versions expire
+after 30 days. Keep an independent instance snapshot and verify the backup.
+
+The 7.2.5 to 9.1.1 upgrade was performed on the existing instance. The 9.1.1
+image generated a patch with `opencloud init --insecure true --diff`; the
+explicit flag avoids an interactive prompt and matches the existing
+`OC_INSECURE=true` configuration. Review and dry-run the patch before applying
+it. After starting 9.1.1, run
+`docker compose -f /etc/opencloud/compose.yml exec -T opencloud opencloud search index --all-spaces --force-rescan`
+and verify existing files can be found. Keep the old search index until search
+is verified. Check file access, CalDAV, CardDAV, and Office before re-enabling
+the timers. The image pin in `opencloud/images` must first match the deployed
+image, or the updater can revert the container without restoring its data.
+
+The quiesced instance snapshot `opencloud-before-9-1-1-20261124` and the
+on-host copy at `/root/opencloud-upgrade-9.1.1-20261124` are the pre-upgrade
+recovery points. Restoring a previous image alone is not a data rollback:
+configuration, metadata, Radicale data, and S3 object versions must be
+reconciled together, including any writes made after the recovery point.
+
 ## Euro Office
 
 Browser editing uses the separate `onlyoffice` instance at `office.thonbecker.biz`. See `.infrastructure/onlyoffice/README.md`. This stack's bundle does not change, and user data does not re-run, so the host already running keeps its current `/usr/local/sbin/opencloud-apply` until that script is replaced.
