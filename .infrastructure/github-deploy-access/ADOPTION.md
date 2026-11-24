@@ -182,8 +182,10 @@ operator path above is separate.
 
 On 2026-11-22, the Mailcow and OpenCloud MCP containers were removed and their
 apply timers disabled. Server configuration backups remain under
-`/var/lib/homeweb-retired-mcp/`; old unit files and credentials on disk remain
-but are not running.
+`/var/lib/homeweb-retired-mcp/`. On 2026-11-24, the disabled MCP units, apply
+scripts, host credential files, inactive proxy configuration, and MCP-only TLS
+files were removed. The OpenCloud nginx backup was converted from a symlink to
+a copy before removing its target. The backups remain on both hosts.
 
 The retired `mailcow-mcp`, `opencloud-mcp`, `grok-mcp-readonly`, and
 `muse-readonly` IAM users and their keys were deleted. The retired
@@ -205,5 +207,6 @@ A read-only check on 2026-11-22 found no entries in Mailcow's `app_passwd`
 table, but did not establish whether the stored credential was a mailbox
 password. Its service-side status remains unverified. Do not reset a mailbox
 password as a shortcut.
-The MCP image repositories remain retained. No Mailcow, OpenCloud, or database
-data was deleted.
+The retained `mailcow-mcp` and `opencloud-mcp` ECR repositories and their
+images were deleted on 2026-11-24. No Mailcow, OpenCloud, or database data was
+deleted.
