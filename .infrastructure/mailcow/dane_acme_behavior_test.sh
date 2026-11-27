@@ -58,3 +58,26 @@ set -e
 [ "$(cert_hash "$domain/cert.pem")" = "$shared" ]
 echo "Missing per-domain key caused renewal with the shared key."
 CONTAINER
+
+docker run --rm --network none -i --entrypoint /bin/bash "$image" <<'CONTAINER'
+set -euo pipefail
+mkdir -p /tmp/stubs /var/lib/acme
+cat > /tmp/stubs/redis-cli <<'STUB'
+#!/bin/sh
+echo PONG
+STUB
+chmod +x /tmp/stubs/redis-cli
+export PATH="/tmp/stubs:$PATH" REDISPASS=unused SKIP_LETS_ENCRYPT=y
+export REDIS_SLAVEOF_IP= MAILCOW_HOSTNAME=mail.example.test
+set +e
+timeout 3 /srv/acme.sh >/tmp/acme-skip.log 2>&1
+rc=$?
+set -e
+# The image's timeout returns 143 when it terminates the sleeping process.
+[ "$rc" -eq 124 ] || [ "$rc" -eq 143 ]
+grep -q "SKIP_LETS_ENCRYPT=y, skipping Let's Encrypt" /tmp/acme-skip.log
+[ ! -e /var/lib/acme/cert.pem ]
+[ ! -e /var/lib/acme/key.pem ]
+[ ! -e /var/lib/acme/acme/key.pem ]
+echo "Disabled internal ACME did not create fallback certificate or keys."
+CONTAINER

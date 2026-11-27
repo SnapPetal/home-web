@@ -92,8 +92,10 @@ is protected.
 deployed ACME image in an isolated Docker container with simulated issuance and
 no network or host mounts. It demonstrates that normal renewal reuses the
 per-domain key, but a missing per-domain key causes the shared key to be used.
-The test does not exercise production ACME, a real CA, startup fallback, or a
-safe key-rotation procedure. Check the actual running image again after updates.
+It also verifies that starting this image with `SKIP_LETS_ENCRYPT=y` does not
+create a fallback certificate or keys. The test does not exercise production
+ACME, a real CA, Docker restart ordering, or a safe key-rotation procedure.
+Check the actual running image again after updates.
 
 ### SES Easy DKIM
 
