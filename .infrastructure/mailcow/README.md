@@ -39,22 +39,22 @@ Do not publish `_imap._tcp` (port 143) or `_sieve._tcp` (port 4190). The Lightsa
 
 ### MTA-STS and TLS-RPT
 
-mailcow 2026-09 serves the policy. `mailcow-hardening` writes mode `testing`, MX `mail.thonbecker.biz`, and max age 86400, then pins the policy id to `20261022000100`. That id is `mtaStsId` in `.infrastructure/lib/config.ts`. The policy URL is `https://mta-sts.thonbecker.biz/.well-known/mta-sts.txt`. Publish these before expecting a certificate. `mta-sts` stays DNS only so Let's Encrypt HTTP-01 reaches the instance. Do not proxy it.
+Mailcow serves the policy. `mailcow-hardening` writes mode `enforce`, MX `mail.thonbecker.biz`, and max age 604800, then pins the policy id to `20261127202000`. That id is `mtaStsId` in `.infrastructure/lib/config.ts`. The policy URL is `https://mta-sts.thonbecker.biz/.well-known/mta-sts.txt`. The `_mta-sts` TXT must be updated to match after the policy is verified. `mta-sts` stays DNS only so Let's Encrypt HTTP-01 reaches the instance. Do not proxy it.
 
 | Name | Type | Value | Proxy |
 | --- | --- | --- | --- |
-| `_mta-sts` | TXT | `v=STSv1; id=20261022000100;` | n/a |
+| `_mta-sts` | TXT | `v=STSv1; id=20261127202000;` | n/a |
 | `mta-sts` | CNAME | `mail.thonbecker.biz` | DNS only |
 | `_smtp._tls` | TXT | `v=TLSRPTv1; rua=mailto:tlsrpt@thonbecker.biz` | n/a |
 
 `tlsrpt@thonbecker.biz` is an alias of `thon@thonbecker.biz`, created by the same timer. Reports are mail. There is no separate TLS-RPT mailbox to read.
 
-`testing` asks senders to report TLS failures and not to reject mail. To switch to `enforce` later:
-
-1. In `.infrastructure/lib/config.ts`, set `mtaStsMode` to `enforce` and set `mtaStsId` to a new 14-digit value. Any new value works. A timestamp such as `20261115090000` is enough.
-2. Deploy `mailcow-stack`. The runtime filler writes the new mode and id into `mailcow/runtime` on every update. `mailcow-hardening.timer` must already be installed (paste `install-hardening.sh` once on a host that booted before this change). The timer applies the new fields. Do not run `update.sh`.
-3. Change the `_mta-sts` TXT to `v=STSv1; id=<that new id>;` in the same change. Senders keep the previous policy until `max_age` (86400 seconds) expires.
-4. Leave `_smtp._tls` as it is. Watch mail to `tlsrpt@` before considering the policy settled.
+`enforce` requires senders implementing MTA-STS to use verified TLS to the
+listed MX. For policy changes, update the mode, MX, or max age and a new
+14-digit `mtaStsId` in `.infrastructure/lib/config.ts`, deploy `mailcow-stack`,
+verify the served policy, then publish the same ID in DNS. The runtime filler
+updates `mailcow/runtime`; the installed `mailcow-hardening.timer` applies it.
+Do not run `update.sh`. Leave `_smtp._tls` in place and monitor TLS reports.
 
 The certificate name is requested only while the policy is active and `mta-sts.thonbecker.biz` resolves to this host. The timer restarts `acme-mailcow` once per policy id after that DNS match, so the name is not left until the daily ACME sleep ends.
 

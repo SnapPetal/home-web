@@ -248,9 +248,9 @@ export const CONFIG = {
      * copies these into mailcow/runtime on every update. Bump mtaStsId when
      * mode or the MX host changes, and publish that same id on _mta-sts.
      */
-    mtaStsMode: "testing",
-    mtaStsId: "20261022000100",
-    mtaStsMaxAge: "86400",
+    mtaStsMode: "enforce",
+    mtaStsId: "20261127202000",
+    mtaStsMaxAge: "604800",
     /** Local part aliased to thon@ by mailcow-hardening. TLS-RPT reports land there. */
     tlsRptLocalPart: "tlsrpt",
   },
