@@ -77,6 +77,14 @@ and `3 1 1` TLSA RRset and verifies SMTP STARTTLS on every address against it.
 It reports failure while the TLSA record is absent. This manual check is not
 monitoring or a rollover guard.
 
+`dane_key_guard.py` is an additional read-only preflight. It requires the
+live DNSSEC-validated TLSA RRset to contain the same public key used by the
+default certificate, default key, per-domain certificate and key, and shared
+ACME key. It fails if any of them differ or are missing. It is not installed
+on the host and does not intercept startup, renewal, or key changes. It fails
+while no TLSA is published and must not be used as evidence that activation
+is protected.
+
 `bash .infrastructure/mailcow/dane_acme_behavior_test.sh` runs the currently
 deployed ACME image in an isolated Docker container with simulated issuance and
 no network or host mounts. It demonstrates that normal renewal reuses the
