@@ -20,7 +20,7 @@ class KeyGuardTests(unittest.TestCase):
         self.cert = self.root / "cert.pem"
         subprocess.run(
             ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-             "-keyout", str(self.key), "-out", str(self.cert), "-days", "1",
+             "-keyout", str(self.key), "-out", str(self.cert), "-days", "30",
              "-subj", "/CN=mail.thonbecker.biz"],
             capture_output=True, check=True,
         )
@@ -43,6 +43,26 @@ class KeyGuardTests(unittest.TestCase):
     def test_unpublished_key_fails(self):
         with self.assertRaises(guard.VerificationError):
             guard.guard_files(self.root, {"00" * 32})
+
+    def test_expiring_certificate_fails(self):
+        subprocess.run(
+            ["openssl", "req", "-x509", "-new", "-key", str(self.key),
+             "-out", str(self.cert), "-days", "1",
+             "-subj", "/CN=mail.thonbecker.biz"],
+            capture_output=True, check=True,
+        )
+        with self.assertRaisesRegex(guard.VerificationError, "expires within seven days"):
+            guard.guard_files(self.root, {self.digest})
+
+    def test_wrong_hostname_fails(self):
+        subprocess.run(
+            ["openssl", "req", "-x509", "-new", "-key", str(self.key),
+             "-out", str(self.cert), "-days", "30",
+             "-subj", "/CN=wrong.example"],
+            capture_output=True, check=True,
+        )
+        with self.assertRaisesRegex(guard.VerificationError, "does not match"):
+            guard.guard_files(self.root, {self.digest})
 
     def test_different_published_shared_key_fails(self):
         other = self.shared / "key.pem"

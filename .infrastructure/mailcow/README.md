@@ -82,7 +82,9 @@ monitoring or a rollover guard.
 live DNSSEC-validated TLSA RRset to contain the same public key used by the
 default certificate, default key, per-domain certificate and key, and shared
 ACME key. It fails if any of them differ or are missing. It is not installed
-on the host and does not intercept startup, renewal, or key changes. It fails
+on the host and does not intercept startup, renewal, or key changes. It also
+requires both certificates to match the mail hostname and remain valid for at
+least seven days. It fails
 while no TLSA is published and must not be used as evidence that activation
 is protected.
 

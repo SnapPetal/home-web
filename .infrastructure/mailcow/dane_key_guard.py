@@ -11,6 +11,23 @@ from dane_verify import VerificationError, tlsa_records, validated_answer
 
 
 HOSTNAME = "mail.thonbecker.biz"
+MINIMUM_CERT_LIFETIME = 7 * 24 * 60 * 60
+
+
+def check_certificate(path):
+    lifetime = subprocess.run(
+        ["openssl", "x509", "-in", str(path), "-noout",
+         "-checkend", str(MINIMUM_CERT_LIFETIME)],
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    if lifetime.returncode:
+        raise VerificationError(f"certificate expires within seven days or is invalid: {path}")
+    hostname = subprocess.run(
+        ["openssl", "x509", "-in", str(path), "-noout", "-checkhost", HOSTNAME],
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    if hostname.returncode or "does match certificate" not in hostname.stdout:
+        raise VerificationError(f"certificate does not match {HOSTNAME}: {path}")
 
 
 def public_key_digest(path, certificate=False):
@@ -45,6 +62,8 @@ def guard_files(root, allowed):
     expected = None
     for path, is_certificate in files:
         digest = public_key_digest(path, is_certificate)
+        if is_certificate:
+            check_certificate(path)
         if digest not in allowed:
             raise VerificationError(f"public key is not in the validated TLSA RRset: {path}")
         if expected is not None and digest != expected:
