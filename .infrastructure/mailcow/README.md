@@ -71,6 +71,11 @@ TLSA record until certificate renewal, DNSSEC validation, key rollover, and
 failure alerts have been implemented and verified; a stale TLSA record can
 prevent mail delivery.
 
+`dane_candidate.py --cert <leaf.pem> --chain <chain.pem> --key <key.pem>`
+validates a staged certificate against the system trust store, its private key,
+the required Mailcow and MTA-STS hostnames, and a minimum seven-day lifetime.
+It does not publish DNS, verify propagation, or install a certificate.
+
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
 and `3 1 1` TLSA RRset, verifies SMTP STARTTLS on every address with SNI, and
