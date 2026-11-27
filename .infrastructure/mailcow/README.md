@@ -91,9 +91,19 @@ monitoring or a rollover guard.
 `dane_monitor.py` is a read-only probe for DNSSEC, SMTP certificate trust,
 hostnames and a seven-day expiry threshold, both with and without SNI. It
 expects a DNSSEC-validated absence of TLSA by default; `--expect-tlsa` instead
-requires TLSA and checks it against SMTP. The manually dispatched Mailcow
-monitor probe workflow exercises it from a GitHub runner. It is not scheduled
-and does not send alerts; it is not yet independent monitoring.
+requires TLSA and checks it against SMTP. The Mailcow certificate monitor
+workflow runs from a GitHub runner every 20 minutes and opens an assigned
+GitHub issue on failure. GitHub scheduling can be delayed or disabled, and
+issue notifications depend on the owner's GitHub notification settings. The
+monitor does not detect failed renewal until expiry is within seven days and
+does not check whether the workflow itself stops running. It does not guard
+activation or implement rollover.
+
+The scheduled job expects no TLSA unless the repository variable
+`MAILCOW_DANE_EXPECT_TLSA` is explicitly `true`. Change that only as part of
+the future controlled TLSA rollout. An unexpected TLSA, a missing expected
+TLSA, or any other variable value fails the check. Manually dispatched probes
+do not create incidents unless the `create_test_alert` input is selected.
 
 `dane_key_guard.py` is an additional read-only preflight. It requires the
 live DNSSEC-validated TLSA RRset to contain the same public key used by the

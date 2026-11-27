@@ -1,15 +1,26 @@
-name: Mailcow monitor probe
+name: Mailcow certificate monitor
 
 on:
+  schedule:
+    - cron: "*/20 * * * *"
   workflow_dispatch:
     inputs:
       expect_tlsa:
         description: Require DNSSEC-validated TLSA records
         type: boolean
         default: false
+      create_test_alert:
+        description: Create an incident if this manual probe fails
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  issues: write
+
+concurrency:
+  group: mailcow-certificate-monitor
+  cancel-in-progress: false
 
 jobs:
   probe:
@@ -21,10 +32,37 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bind9-dnsutils
       - name: Check public SMTP and DNSSEC
         env:
-          EXPECT_TLSA: ${{ inputs.expect_tlsa }}
+          EVENT_NAME: ${{ github.event_name }}
+          MANUAL_EXPECT_TLSA: ${{ inputs.expect_tlsa }}
+          SCHEDULED_EXPECT_TLSA: ${{ vars.MAILCOW_DANE_EXPECT_TLSA }}
         run: |
+          if [ "$EVENT_NAME" = schedule ]; then
+            EXPECT_TLSA="${SCHEDULED_EXPECT_TLSA:-false}"
+          else
+            EXPECT_TLSA="$MANUAL_EXPECT_TLSA"
+          fi
           if [ "$EXPECT_TLSA" = true ]; then
             python3 .infrastructure/mailcow/dane_monitor.py --expect-tlsa
-          else
+          elif [ "$EXPECT_TLSA" = false ]; then
             python3 .infrastructure/mailcow/dane_monitor.py
+          else
+            echo "Invalid MAILCOW_DANE_EXPECT_TLSA value" >&2
+            exit 1
           fi
+      - name: Open incident on failure
+        if: ${{ failure() && (github.event_name == 'schedule' || inputs.create_test_alert) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Mailcow certificate monitor incident"
+          existing=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
+            | jq -sr --arg title "$title" '[.[][] | select(.pull_request == null and .title == $title)] | first | .number // empty')
+          if [ -n "$existing" ]; then
+            echo "Existing incident #$existing remains open."
+            exit 0
+          fi
+          gh issue create --title "$title" --assignee SnapPetal \
+            --body "Mailcow DNSSEC, SMTP, certificate, or monitor setup failed. Inspect $RUN_URL. This alert does not by itself establish the cause. Do not remove TLSA or switch keys without accounting for DNS caches."
