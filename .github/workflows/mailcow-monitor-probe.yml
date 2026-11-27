@@ -1,0 +1,30 @@
+name: Mailcow monitor probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      expect_tlsa:
+        description: Require DNSSEC-validated TLSA records
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install DNSSEC tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bind9-dnsutils
+      - name: Check public SMTP and DNSSEC
+        env:
+          EXPECT_TLSA: ${{ inputs.expect_tlsa }}
+        run: |
+          if [ "$EXPECT_TLSA" = true ]; then
+            python3 .infrastructure/mailcow/dane_monitor.py --expect-tlsa
+          else
+            python3 .infrastructure/mailcow/dane_monitor.py
+          fi

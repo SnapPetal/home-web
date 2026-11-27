@@ -88,6 +88,13 @@ checks the default no-SNI certificate's public key against the same RRset.
 It reports failure while the TLSA record is absent. This manual check is not
 monitoring or a rollover guard.
 
+`dane_monitor.py` is a read-only probe for DNSSEC, SMTP certificate trust,
+hostnames and a seven-day expiry threshold, both with and without SNI. It
+expects a DNSSEC-validated absence of TLSA by default; `--expect-tlsa` instead
+requires TLSA and checks it against SMTP. The manually dispatched Mailcow
+monitor probe workflow exercises it from a GitHub runner. It is not scheduled
+and does not send alerts; it is not yet independent monitoring.
+
 `dane_key_guard.py` is an additional read-only preflight. It requires the
 live DNSSEC-validated TLSA RRset to contain the same public key used by the
 default certificate, default key, per-domain certificate and key, and shared
