@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Issue a staging certificate for a new Mailcow key without installing it."""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from dane_candidate import validate_candidate
+from dane_stage import create_candidate
+from dane_verify import VerificationError
+
+IMAGE = (
+    "certbot/dns-cloudflare@sha256:"
+    "6d5e1e84f687ce81786c97cbeccb9dda94d86bbb29a81dbb85527bd68008d77d"
+)
+
+
+def command(args, timeout=30):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=True).stdout
+
+
+def issue(directory, ca_file):
+    directory = Path(directory)
+    if not directory.is_absolute():
+        raise VerificationError("candidate directory must be absolute")
+    if not ca_file.is_file():
+        raise VerificationError("staging CA file is missing")
+
+    secret_text = command([
+        "aws", "secretsmanager", "get-secret-value", "--region", "us-east-1",
+        "--secret-id", "mailcow/dane-cloudflare-dns", "--query", "SecretString",
+        "--output", "text",
+    ])
+    try:
+        token = json.loads(secret_text)["token"]
+    except (ValueError, KeyError, TypeError) as error:
+        raise VerificationError("Cloudflare secret is not valid token JSON") from error
+    if not isinstance(token, str) or not token or any(c.isspace() for c in token) or token == "REPLACE_ME":
+        raise VerificationError("Cloudflare token is missing or invalid")
+    del secret_text
+
+    create_candidate(directory)
+    credential = directory / "credentials.ini"
+    container = None
+    try:
+        fd = os.open(credential, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write("dns_cloudflare_api_token = " + token + "\n")
+        del token
+        container = command([
+            "docker", "create", "--user", f"{os.getuid()}:{os.getgid()}",
+            "--mount", f"type=bind,src={directory},dst=/work",
+            IMAGE, "certonly", "--staging", "--non-interactive", "--agree-tos",
+            "--email", "thon.becker@gmail.com", "--dns-cloudflare",
+            "--dns-cloudflare-credentials", "/work/credentials.ini",
+            "--dns-cloudflare-propagation-seconds", "120",
+            "--config-dir", "/work/config", "--work-dir", "/work/work",
+            "--logs-dir", "/work/logs", "--csr", "/work/request.pem",
+            "--cert-path", "/work/cert.pem", "--chain-path", "/work/chain.pem",
+            "--fullchain-path", "/work/fullchain.pem",
+        ]).strip()
+        if not container:
+            raise VerificationError("Docker did not return a container ID")
+        command(["docker", "start", "-a", container], timeout=600)
+        digest = validate_candidate(
+            directory / "cert.pem", directory / "key.pem",
+            directory / "chain.pem", ca_file,
+        )
+    finally:
+        try:
+            if container:
+                command(["docker", "rm", "-f", container])
+        finally:
+            credential.unlink(missing_ok=True)
+    return digest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path, help="new absolute private directory")
+    parser.add_argument("--staging-ca", type=Path, required=True,
+                        help="Let’s Encrypt staging root, used only for validation")
+    args = parser.parse_args()
+    try:
+        digest = issue(args.directory, args.staging_ca)
+    except (VerificationError, OSError, subprocess.SubprocessError) as error:
+        print(f"Staging issuance failed ({type(error).__name__}); inspect protected logs "
+              "and temporary DNS challenge records.", file=sys.stderr)
+        return 1
+    print(f"Validated staging certificate in {args.directory}; SHA-256 SPKI: {digest}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

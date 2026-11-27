@@ -1,0 +1,112 @@
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import dane_issue
+from dane_verify import VerificationError
+
+
+class IssueTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.ca = self.root / "staging-ca.pem"
+        self.ca.write_text("test root")
+        self.candidate = self.root / "candidate"
+        self.calls = []
+        self.error = None
+
+    def command(self, args, timeout=30):
+        self.calls.append(args)
+        if args[0] == "aws":
+            return json.dumps({"token": "test-token"})
+        if args[:2] == ["docker", "create"]:
+            self.assertEqual((self.candidate / "credentials.ini").stat().st_mode & 0o777, 0o600)
+            return "container-id\n"
+        if args[:2] == ["docker", "start"]:
+            if self.error:
+                raise self.error
+            return ""
+        if args[:2] == ["docker", "rm"]:
+            return ""
+        self.fail(f"unexpected command: {args}")
+
+    def create(self, directory):
+        directory.mkdir(mode=0o700)
+
+    def test_issue_is_staging_only_and_cleans_credentials_and_container(self):
+        with patch.object(dane_issue, "command", side_effect=self.command), \
+                patch.object(dane_issue, "create_candidate", side_effect=self.create), \
+                patch.object(dane_issue, "validate_candidate", return_value="digest") as validate:
+            self.assertEqual(dane_issue.issue(self.candidate, self.ca), "digest")
+        self.assertFalse((self.candidate / "credentials.ini").exists())
+        create = self.calls[1]
+        self.assertIn("--staging", create)
+        self.assertIn("--csr", create)
+        self.assertNotIn("test-token", " ".join(create))
+        self.assertEqual(self.calls[-1], ["docker", "rm", "-f", "container-id"])
+        validate.assert_called_once_with(
+            self.candidate / "cert.pem", self.candidate / "key.pem",
+            self.candidate / "chain.pem", self.ca,
+        )
+
+    def test_failed_or_timed_out_certbot_is_removed(self):
+        for error in (subprocess.CalledProcessError(1, ["docker"]),
+                      subprocess.TimeoutExpired(["docker"], 600)):
+            with self.subTest(error=type(error).__name__):
+                self.error = error
+                with patch.object(dane_issue, "command", side_effect=self.command), \
+                        patch.object(dane_issue, "create_candidate", side_effect=self.create), \
+                        self.assertRaises(type(error)):
+                    dane_issue.issue(self.candidate, self.ca)
+                self.assertFalse((self.candidate / "credentials.ini").exists())
+                self.assertEqual(self.calls[-1], ["docker", "rm", "-f", "container-id"])
+                self.candidate.rmdir()
+                self.calls.clear()
+
+    def test_invalid_secret_does_not_create_candidate(self):
+        for secret in ("not json", "{}", '{"token":"REPLACE_ME"}', '{"token":"a\\nb"}'):
+            with self.subTest(secret=secret), patch.object(dane_issue, "command", return_value=secret), \
+                    patch.object(dane_issue, "create_candidate") as create, \
+                    self.assertRaises(VerificationError):
+                dane_issue.issue(self.candidate, self.ca)
+            create.assert_not_called()
+
+    def test_invalid_certificate_still_removes_container_and_credentials(self):
+        with patch.object(dane_issue, "command", side_effect=self.command), \
+                patch.object(dane_issue, "create_candidate", side_effect=self.create), \
+                patch.object(dane_issue, "validate_candidate",
+                             side_effect=VerificationError("invalid candidate")), \
+                self.assertRaises(VerificationError):
+            dane_issue.issue(self.candidate, self.ca)
+        self.assertEqual(self.calls[-1], ["docker", "rm", "-f", "container-id"])
+        self.assertFalse((self.candidate / "credentials.ini").exists())
+
+    def test_cleanup_error_is_reported_but_credentials_are_removed(self):
+        def fail_cleanup(args, timeout=30):
+            if args[:2] == ["docker", "rm"]:
+                raise subprocess.CalledProcessError(1, args)
+            return self.command(args, timeout)
+
+        with patch.object(dane_issue, "command", side_effect=fail_cleanup), \
+                patch.object(dane_issue, "create_candidate", side_effect=self.create), \
+                patch.object(dane_issue, "validate_candidate", return_value="digest"), \
+                self.assertRaises(subprocess.CalledProcessError):
+            dane_issue.issue(self.candidate, self.ca)
+        self.assertFalse((self.candidate / "credentials.ini").exists())
+
+    def test_missing_ca_and_relative_path_fail_before_reading_secret(self):
+        with patch.object(dane_issue, "command") as command:
+            with self.assertRaises(VerificationError):
+                dane_issue.issue(Path("relative"), self.ca)
+            with self.assertRaises(VerificationError):
+                dane_issue.issue(self.candidate, self.root / "missing")
+            command.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

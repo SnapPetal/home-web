@@ -81,6 +81,19 @@ those hostnames in a new mode-0700 directory, without overwriting an existing
 directory or contacting a CA. Protect and back up the private key before using
 it. This staging helper is not a DNS rollover or activation guard.
 
+`dane_issue.py <absolute-new-directory> --staging-ca <root.pem>` uses that
+helper and the reserved Cloudflare token to obtain and validate a Let's Encrypt
+**staging** certificate using DNS-01. It uses a pinned Certbot container,
+temporarily writes the token to a mode-0600 file in the private candidate
+directory, and removes that file and the container on ordinary exit or error.
+The staging root must be obtained from Let's Encrypt and used only for testing;
+never add it to the system trust store. The staging certificate is untrusted
+and must never be installed. An abrupt machine failure can leave the temporary
+credential file, container or challenge records; inspect and remove those
+explicitly. Certbot cleanup can fail independently of issuance, so verify
+challenge records after the run. The tool does not activate a certificate or
+publish TLSA and is not automated renewal.
+
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
 and `3 1 1` TLSA RRset, verifies SMTP STARTTLS on every address with SNI, and
