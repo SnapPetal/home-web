@@ -139,6 +139,12 @@ create a fallback certificate or keys. The test does not exercise production
 ACME, a real CA, Docker restart ordering, or a safe key-rotation procedure.
 Check the actual running image again after updates.
 
+`dane_rollover_test.py` exercises a local SMTP STARTTLS server with generated
+test keys and OpenSSL DANE validation. It verifies old/new overlap, rejection of
+an unpublished key, and the loss of rollback once the old association is
+removed. It does not test DNS propagation, production certificates, or
+activation.
+
 `dane_mount_behavior_test.py` exchanges two test directories atomically on
 Linux and checks Docker's read-only bind mount before and after restart and
 rollback. The running Mailcow services use restart policy `always`; existing
