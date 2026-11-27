@@ -58,6 +58,19 @@ Do not run `update.sh`. Leave `_smtp._tls` in place and monitor TLS reports.
 
 The certificate name is requested only while the policy is active and `mta-sts.thonbecker.biz` resolves to this host. The timer restarts `acme-mailcow` once per policy id after that DNS match, so the name is not left until the daily ACME sleep ends.
 
+### DANE preparation
+
+The retained Secrets Manager secret `mailcow/dane-cloudflare-dns` is reserved
+for a Cloudflare API token. Replace its placeholder with JSON
+`{"token":"<Cloudflare API token>"}` through the AWS console; do not put the
+token in Git. Give the token DNS edit permission for the `thonbecker.biz` zone
+only. This permission can edit other records in that zone as well.
+
+Nothing currently reads the secret or configures TLSA records. Do not publish a
+TLSA record until certificate renewal, DNSSEC validation, key rollover, and
+failure alerts have been implemented and verified; a stale TLSA record can
+prevent mail delivery.
+
 ### SES Easy DKIM
 
 Three CNAMEs. The tokens do not exist until the stack creates the identity. Read these outputs and publish each as a DNS-only CNAME:

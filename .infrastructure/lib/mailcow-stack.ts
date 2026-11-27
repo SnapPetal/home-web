@@ -97,6 +97,16 @@ export class MailcowStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
+    new secretsmanager.Secret(this, "DaneCloudflareDns", {
+      secretName: "mailcow/dane-cloudflare-dns",
+      description:
+        "Reserved Cloudflare DNS API token for a future Mailcow DANE rollout. Not used by the current mail server.",
+      secretStringValue: SecretValue.unsafePlainText(
+        JSON.stringify({ token: "REPLACE_ME" }),
+      ),
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
     const runtimeSecret = new secretsmanager.Secret(this, "MailcowRuntime", {
       secretName: CONFIG.mailcow.runtimeSecretName,
       description:
