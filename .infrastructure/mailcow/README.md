@@ -73,7 +73,8 @@ prevent mail delivery.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
-and `3 1 1` TLSA RRset and verifies SMTP STARTTLS on every address against it.
+and `3 1 1` TLSA RRset, verifies SMTP STARTTLS on every address with SNI, and
+checks the default no-SNI certificate's public key against the same RRset.
 It reports failure while the TLSA record is absent. This manual check is not
 monitoring or a rollover guard.
 

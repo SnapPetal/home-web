@@ -1,3 +1,4 @@
+import hashlib
 import subprocess
 import sys
 import unittest
@@ -97,6 +98,30 @@ class DaneVerificationTests(unittest.TestCase):
             dane.verify_smtp("mail.thonbecker.biz", "192.0.2.1", ["3 1 1 " + "ab" * 32])
             self.assertIn("-dane_tlsa_rrdata", run.call_args.args[0])
 
+    def test_default_certificate_must_match_tlsa(self):
+        digest = hashlib.sha256(b"public-key").hexdigest()
+        smtp = subprocess.CompletedProcess(
+            [], 0, "-----BEGIN CERTIFICATE-----\ncertificate\n-----END CERTIFICATE-----", ""
+        )
+        cert = subprocess.CompletedProcess([], 0, "public-key-pem", "")
+        key = subprocess.CompletedProcess([], 0, b"public-key", b"")
+        for expected, succeeds in ((digest, True), ("00" * 32, False)):
+            with self.subTest(succeeds=succeeds), patch.object(
+                dane.subprocess, "run", side_effect=[smtp, cert, key]
+            ) as run:
+                if succeeds:
+                    dane.verify_smtp_default("192.0.2.1", ["3 1 1 " + expected])
+                else:
+                    with self.assertRaises(dane.VerificationError):
+                        dane.verify_smtp_default("192.0.2.1", ["3 1 1 " + expected])
+                self.assertIn("-noservername", run.call_args_list[0].args[0])
+
+    def test_default_certificate_missing_is_rejected(self):
+        response = subprocess.CompletedProcess([], 0, "", "")
+        with patch.object(dane.subprocess, "run", return_value=response):
+            with self.assertRaises(dane.VerificationError):
+                dane.verify_smtp_default("192.0.2.1", ["3 1 1 " + "ab" * 32])
+
     def test_main_checks_every_validated_address(self):
         answers = [
             [["10", "mail.thonbecker.biz."]],
@@ -106,12 +131,16 @@ class DaneVerificationTests(unittest.TestCase):
         ]
         with patch.object(sys, "argv", ["dane_verify.py"]), patch.object(
             dane, "validated_answer", side_effect=answers
-        ), patch.object(dane, "verify_smtp") as verify:
+        ), patch.object(dane, "verify_smtp") as verify, patch.object(
+            dane, "verify_smtp_default"
+        ) as verify_default:
             self.assertEqual(dane.main(), 0)
         self.assertEqual(
             [call.args[1] for call in verify.call_args_list],
             ["192.0.2.1", "192.0.2.2", "2001:db8::1"],
         )
+        self.assertEqual([call.args[0] for call in verify_default.call_args_list],
+                         ["192.0.2.1", "192.0.2.2", "2001:db8::1"])
 
     def test_main_does_not_connect_without_validated_tlsa(self):
         answers = [

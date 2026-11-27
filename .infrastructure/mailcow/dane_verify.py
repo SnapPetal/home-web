@@ -2,6 +2,7 @@
 """Verify the public SMTP endpoint against DNSSEC-validated TLSA records."""
 
 import argparse
+import hashlib
 import ipaddress
 import re
 import subprocess
@@ -97,7 +98,36 @@ def verify_smtp(hostname, address, records):
         command, input="", capture_output=True, text=True, timeout=30, check=False
     )
     if result.returncode or "Verification: OK" not in result.stdout:
-        raise VerificationError("SMTP STARTTLS failed DANE verification")
+        raise VerificationError(f"SMTP STARTTLS failed DANE verification on {address}")
+
+
+def verify_smtp_default(address, records):
+    endpoint = f"[{address}]:25" if ":" in address else f"{address}:25"
+    result = subprocess.run(
+        ["openssl", "s_client", "-connect", endpoint, "-starttls", "smtp",
+         "-noservername"],
+        input="", capture_output=True, text=True, timeout=30, check=False,
+    )
+    match = re.search(
+        r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+        result.stdout, re.DOTALL,
+    )
+    if result.returncode or not match:
+        raise VerificationError(f"SMTP without SNI did not provide a certificate on {address}")
+    cert = subprocess.run(
+        ["openssl", "x509", "-pubkey", "-noout"], input=match.group(),
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    if cert.returncode or not cert.stdout:
+        raise VerificationError(f"cannot read default SMTP certificate on {address}")
+    key = subprocess.run(
+        ["openssl", "pkey", "-pubin", "-outform", "DER"], input=cert.stdout.encode(),
+        capture_output=True, timeout=15, check=False,
+    )
+    if key.returncode or not key.stdout:
+        raise VerificationError(f"cannot parse default SMTP key on {address}")
+    if hashlib.sha256(key.stdout).hexdigest() not in {record.split()[-1] for record in records}:
+        raise VerificationError(f"default SMTP certificate does not match TLSA on {address}")
 
 
 def main():
@@ -116,6 +146,7 @@ def main():
         )
         for address in ips:
             verify_smtp(hostname, address, records)
+            verify_smtp_default(address, records)
     except (VerificationError, OSError, subprocess.TimeoutExpired) as error:
         print(f"DANE verification failed: {error}", file=sys.stderr)
         return 1
