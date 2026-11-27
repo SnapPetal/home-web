@@ -1,0 +1,77 @@
+import subprocess
+import unittest
+from unittest.mock import patch
+
+import dane_verify as dane
+
+
+class DaneVerificationTests(unittest.TestCase):
+    def test_validated_answer_requires_dnssec_and_answer(self):
+        response = subprocess.CompletedProcess(
+            [], 0, "; fully validated\nexample.com. 300 IN MX 10 mail.example.com.\n", ""
+        )
+        with patch.object(dane.subprocess, "run", return_value=response):
+            self.assertEqual(
+                dane.validated_answer("example.com", "MX", "1.1.1.1"),
+                [["10", "mail.example.com."]],
+            )
+        for output in (
+            "example.com. 300 IN MX 10 mail.example.com.\n",
+            "; negative response, fully validated\n",
+            "; fully validated\n",
+        ):
+            response = subprocess.CompletedProcess([], 0, output, "")
+            with self.subTest(output=output), patch.object(
+                dane.subprocess, "run", return_value=response
+            ):
+                with self.assertRaises(dane.VerificationError):
+                    dane.validated_answer("example.com", "MX", "1.1.1.1")
+
+    def test_invalid_mx_rejected(self):
+        dane.check_mx([["10", "mail.thonbecker.biz."]], "mail.thonbecker.biz")
+        for answers in (
+            [],
+            [["10", "other.example."]],
+            [["10", "mail.thonbecker.biz."], ["20", "other."]],
+        ):
+            with self.subTest(answers=answers), self.assertRaises(dane.VerificationError):
+                dane.check_mx(answers, "mail.thonbecker.biz")
+
+    def test_validates_all_tlsa_records(self):
+        digest = "ab" * 32
+        self.assertEqual(
+            dane.tlsa_records([["3", "1", "1", digest[:32], digest[32:]]]),
+            ["3 1 1 " + digest],
+        )
+        for fields in (
+            ["2", "1", "1", digest],
+            ["3", "1", "1", "zz" * 32],
+            ["3", "1", "1", "abcd"],
+            ["3", "1"],
+        ):
+            with self.subTest(fields=fields), self.assertRaises(dane.VerificationError):
+                dane.tlsa_records([fields])
+
+    def test_address_validation(self):
+        self.assertEqual(dane.addresses([["192.0.2.1"]], 4), ["192.0.2.1"])
+        self.assertEqual(dane.addresses([["2001:db8::1"]], 6), ["2001:db8::1"])
+        for fields, version in ((["not-an-ip"], 4), (["192.0.2.1"], 6), (["192.0.2.1", "extra"], 4)):
+            with self.subTest(fields=fields), self.assertRaises(dane.VerificationError):
+                dane.addresses([fields], version)
+
+    def test_smtp_failure_is_not_accepted(self):
+        for code, output in ((1, "Verification: OK"), (0, "Verify return code: 0 (ok)")):
+            response = subprocess.CompletedProcess([], code, output, "")
+            with self.subTest(code=code, output=output), patch.object(
+                dane.subprocess, "run", return_value=response
+            ):
+                with self.assertRaises(dane.VerificationError):
+                    dane.verify_smtp("mail.thonbecker.biz", "192.0.2.1", ["3 1 1 " + "ab" * 32])
+        response = subprocess.CompletedProcess([], 0, "Verification: OK\n", "")
+        with patch.object(dane.subprocess, "run", return_value=response) as run:
+            dane.verify_smtp("mail.thonbecker.biz", "192.0.2.1", ["3 1 1 " + "ab" * 32])
+            self.assertIn("-dane_tlsa_rrdata", run.call_args.args[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

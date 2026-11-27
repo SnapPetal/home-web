@@ -71,6 +71,12 @@ TLSA record until certificate renewal, DNSSEC validation, key rollover, and
 failure alerts have been implemented and verified; a stale TLSA record can
 prevent mail delivery.
 
+`python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
+using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
+and `3 1 1` TLSA RRset and verifies SMTP STARTTLS on every address against it.
+It reports failure while the TLSA record is absent. This manual check is not
+monitoring or a rollover guard.
+
 ### SES Easy DKIM
 
 Three CNAMEs. The tokens do not exist until the stack creates the identity. Read these outputs and publish each as a DNS-only CNAME:
