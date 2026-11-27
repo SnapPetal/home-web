@@ -124,6 +124,14 @@ create a fallback certificate or keys. The test does not exercise production
 ACME, a real CA, Docker restart ordering, or a safe key-rotation procedure.
 Check the actual running image again after updates.
 
+`dane_mount_behavior_test.py` exchanges two test directories atomically on
+Linux and checks Docker's read-only bind mount before and after restart and
+rollback. The running Mailcow services use restart policy `always`; existing
+mounts retain the old directory while restarted containers mount the new one.
+This isolated test is not a production activation mechanism. ACME still has a
+writable mount, and ordering, persistence, DNS overlap and recovery are not
+implemented.
+
 ### SES Easy DKIM
 
 Three CNAMEs. The tokens do not exist until the stack creates the identity. Read these outputs and publish each as a DNS-only CNAME:
