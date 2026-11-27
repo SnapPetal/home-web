@@ -76,6 +76,11 @@ validates a staged certificate against the system trust store, its private key,
 the required Mailcow and MTA-STS hostnames, and a minimum seven-day lifetime.
 It does not publish DNS, verify propagation, or install a certificate.
 
+`dane_stage.py <absolute-new-directory>` creates a private RSA key and CSR for
+those hostnames in a new mode-0700 directory, without overwriting an existing
+directory or contacting a CA. Protect and back up the private key before using
+it. This staging helper is not a DNS rollover or activation guard.
+
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
 and `3 1 1` TLSA RRset, verifies SMTP STARTTLS on every address with SNI, and
