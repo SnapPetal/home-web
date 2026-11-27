@@ -6,7 +6,6 @@ import re
 import subprocess
 import sys
 
-from dane_key_guard import MINIMUM_CERT_LIFETIME
 from dane_verify import (
     VerificationError,
     addresses,
@@ -19,6 +18,7 @@ from dane_verify import (
 
 HOSTNAME = "mail.thonbecker.biz"
 TLSA_NAME = "_25._tcp." + HOSTNAME
+ALERT_CERT_LIFETIME = 21 * 24 * 60 * 60
 
 
 def check_pkix(address, servername):
@@ -40,11 +40,11 @@ def check_pkix(address, servername):
     if not cert:
         raise VerificationError(f"SMTP certificate missing on {address}, SNI={servername}")
     expiry = subprocess.run(
-        ["openssl", "x509", "-noout", "-checkend", str(MINIMUM_CERT_LIFETIME)],
+        ["openssl", "x509", "-noout", "-checkend", str(ALERT_CERT_LIFETIME)],
         input=cert.group(), capture_output=True, text=True, timeout=15, check=False,
     )
     if expiry.returncode:
-        raise VerificationError(f"SMTP certificate invalid or expires within seven days on {address}, SNI={servername}")
+        raise VerificationError(f"SMTP certificate invalid or expires within 21 days on {address}, SNI={servername}")
 
 
 def monitor(resolver, expect_tlsa):

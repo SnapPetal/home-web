@@ -22,7 +22,8 @@ class MonitorTests(unittest.TestCase):
                 self.assertIn("-verify_hostname", command)
                 self.assertIn("-verify_return_error", command)
                 self.assertIn("-servername" if servername else "-noservername", command)
-                self.assertIn("-checkend", run.call_args_list[1].args[0])
+                check = run.call_args_list[1].args[0]
+                self.assertEqual(check[check.index("-checkend") + 1], str(21 * 24 * 60 * 60))
 
     def test_pkix_failures_are_not_success(self):
         success = subprocess.CompletedProcess(

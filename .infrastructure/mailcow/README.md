@@ -102,14 +102,16 @@ It reports failure while the TLSA record is absent. This manual check is not
 monitoring or a rollover guard.
 
 `dane_monitor.py` is a read-only probe for DNSSEC, SMTP certificate trust,
-hostnames and a seven-day expiry threshold, both with and without SNI. It
+hostnames and a 21-day expiry threshold, both with and without SNI. The
+current Mailcow ACME image attempts renewal at 30 days, so a failed renewal
+should result in an alert before expiry, rather than only seven days before.
+This is not a direct check of ACME errors. The monitor
 expects a DNSSEC-validated absence of TLSA by default; `--expect-tlsa` instead
 requires TLSA and checks it against SMTP. The Mailcow certificate monitor
 workflow runs from a GitHub runner every 20 minutes and opens an assigned
 GitHub issue on failure. GitHub scheduling can be delayed or disabled, and
 issue notifications depend on the owner's GitHub notification settings. The
-monitor does not detect failed renewal until expiry is within seven days and
-does not check whether the workflow itself stops running. It does not guard
+monitor does not check whether the workflow itself stops running. It does not guard
 activation or implement rollover.
 
 The scheduled job expects no TLSA unless the repository variable
