@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -55,9 +56,33 @@ class DaneVerificationTests(unittest.TestCase):
     def test_address_validation(self):
         self.assertEqual(dane.addresses([["192.0.2.1"]], 4), ["192.0.2.1"])
         self.assertEqual(dane.addresses([["2001:db8::1"]], 6), ["2001:db8::1"])
-        for fields, version in ((["not-an-ip"], 4), (["192.0.2.1"], 6), (["192.0.2.1", "extra"], 4)):
+        for fields, version in (
+            (["not-an-ip"], 4),
+            (["192.0.2.1"], 6),
+            (["192.0.2.1", "extra"], 4),
+        ):
             with self.subTest(fields=fields), self.assertRaises(dane.VerificationError):
                 dane.addresses([fields], version)
+
+    def test_dnssec_negative_answer_only_allowed_for_optional_address(self):
+        response = subprocess.CompletedProcess(
+            [], 0, "; negative response, fully validated\n", ""
+        )
+        with patch.object(dane.subprocess, "run", return_value=response):
+            self.assertEqual(
+                dane.validated_answer("mail.example.com", "AAAA", "1.1.1.1", True),
+                [],
+            )
+            with self.assertRaises(dane.VerificationError):
+                dane.validated_answer("mail.example.com", "TLSA", "1.1.1.1")
+
+    def test_resolver_error_is_never_treated_as_absence(self):
+        response = subprocess.CompletedProcess(
+            [], 1, "; negative response, fully validated\n", "resolution failed"
+        )
+        with patch.object(dane.subprocess, "run", return_value=response):
+            with self.assertRaises(dane.VerificationError):
+                dane.validated_answer("mail.example.com", "AAAA", "1.1.1.1", True)
 
     def test_smtp_failure_is_not_accepted(self):
         for code, output in ((1, "Verification: OK"), (0, "Verify return code: 0 (ok)")):
@@ -71,6 +96,35 @@ class DaneVerificationTests(unittest.TestCase):
         with patch.object(dane.subprocess, "run", return_value=response) as run:
             dane.verify_smtp("mail.thonbecker.biz", "192.0.2.1", ["3 1 1 " + "ab" * 32])
             self.assertIn("-dane_tlsa_rrdata", run.call_args.args[0])
+
+    def test_main_checks_every_validated_address(self):
+        answers = [
+            [["10", "mail.thonbecker.biz."]],
+            [["192.0.2.1"], ["192.0.2.2"]],
+            [["2001:db8::1"]],
+            [["3", "1", "1", "ab" * 32]],
+        ]
+        with patch.object(sys, "argv", ["dane_verify.py"]), patch.object(
+            dane, "validated_answer", side_effect=answers
+        ), patch.object(dane, "verify_smtp") as verify:
+            self.assertEqual(dane.main(), 0)
+        self.assertEqual(
+            [call.args[1] for call in verify.call_args_list],
+            ["192.0.2.1", "192.0.2.2", "2001:db8::1"],
+        )
+
+    def test_main_does_not_connect_without_validated_tlsa(self):
+        answers = [
+            [["10", "mail.thonbecker.biz."]],
+            [["192.0.2.1"]],
+            [],
+            dane.VerificationError("TLSA unavailable"),
+        ]
+        with patch.object(sys, "argv", ["dane_verify.py"]), patch.object(
+            dane, "validated_answer", side_effect=answers
+        ), patch.object(dane, "verify_smtp") as verify:
+            self.assertEqual(dane.main(), 1)
+        verify.assert_not_called()
 
 
 if __name__ == "__main__":

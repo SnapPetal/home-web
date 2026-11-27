@@ -77,6 +77,13 @@ and `3 1 1` TLSA RRset and verifies SMTP STARTTLS on every address against it.
 It reports failure while the TLSA record is absent. This manual check is not
 monitoring or a rollover guard.
 
+`bash .infrastructure/mailcow/dane_acme_behavior_test.sh` runs the currently
+deployed ACME image in an isolated Docker container with simulated issuance and
+no network or host mounts. It demonstrates that normal renewal reuses the
+per-domain key, but a missing per-domain key causes the shared key to be used.
+The test does not exercise production ACME, a real CA, startup fallback, or a
+safe key-rotation procedure. Check the actual running image again after updates.
+
 ### SES Easy DKIM
 
 Three CNAMEs. The tokens do not exist until the stack creates the identity. Read these outputs and publish each as a DNS-only CNAME:
