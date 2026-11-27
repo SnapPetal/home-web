@@ -50,8 +50,6 @@ export const CONFIG = {
     snapChannel: "stable",
     hosts: [
       "personal-web",
-      "opencloud",
-      "onlyoffice",
       "vaultwarden",
       "mailcow",
       "homeassistant",
@@ -63,7 +61,7 @@ export const CONFIG = {
      * `order`. The patch script reboots only when /var/run/reboot-required
      * exists, one minute after the command exits.
      * Maintenance windows have no charge. One hybrid Run Command per host
-     * is $0.002 (since 2026-09-30). Six hosts are about $0.05 a month.
+     * is $0.002 (since 2026-09-30). Four hosts are about $0.03 a month.
      * No Session Manager, Automation, OpsCenter, or CloudWatch Logs.
      */
     weeklyPatch: {
@@ -79,9 +77,7 @@ export const CONFIG = {
       commandTimeoutSeconds: 2400,
       order: [
         "homeassistant",
-        "onlyoffice",
         "vaultwarden",
-        "opencloud",
         "personal-web",
         "mailcow",
       ],

@@ -10,18 +10,14 @@ const patchScriptPath = path.join(__dirname, "../ssm/weekly-security-patch.sh");
 
 const TASK_LOGICAL_IDS: Record<string, string> = {
   homeassistant: "PatchTaskHomeassistant",
-  onlyoffice: "PatchTaskOnlyoffice",
   vaultwarden: "PatchTaskVaultwarden",
-  opencloud: "PatchTaskOpencloud",
   "personal-web": "PatchTaskPersonalWeb",
   mailcow: "PatchTaskMailcow",
 };
 
 const TARGET_LOGICAL_IDS: Record<string, string> = {
   homeassistant: "PatchTargetHomeassistant",
-  onlyoffice: "PatchTargetOnlyoffice",
   vaultwarden: "PatchTargetVaultwarden",
-  opencloud: "PatchTargetOpencloud",
   "personal-web": "PatchTargetPersonalWeb",
   mailcow: "PatchTargetMailcow",
 };

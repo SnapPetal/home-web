@@ -2,17 +2,36 @@
 
 AWS CDK infrastructure for the HomeWeb and PersonalWeb services.
 
+## OpenCloud retirement
+
+OpenCloud was retired on November 27, 2026. Its instance, static IP and stack
+are removed; the separate OnlyOffice server is also retired. Booking's OpenCloud
+CalDAV integration no longer works. Earlier OpenCloud setup instructions below
+are historical and must not be used to redeploy it.
+
+The retained bucket `opencloud-files-thonbecker` transitions current objects
+to S3 Glacier Deep Archive immediately and old versions after one day.
+Current objects expire on February 26, 2027 UTC. The separate
+`opencloud-archive-stack` schedules lifecycle expiration of all remaining
+versions after that date; S3 processes expiry asynchronously. The bucket
+itself is retained. Deep Archive has a 180-day minimum storage duration, so
+deletion after 90 days incurs early-deletion charges. The independent Lightsail
+snapshot `opencloud-retirement-20261127` retains instance metadata, calendars
+and contacts; archived S3 versions must also be restored to recover files.
+Retained OpenCloud secrets and this snapshot require separate cleanup after
+the recovery period. See `.infrastructure/opencloud/README.md`.
+
 ## Retired bot infrastructure
 
 The Server Bot stack is no longer deployed by this repository. Its existing AWS account and stack remain in place pending separate cleanup. Shared stack exports are preserved while that stack still imports them. This change does not delete service instances or close any AWS account.
 
 ## Systems Manager
 
-`ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `opencloud`, `onlyoffice`, `vaultwarden`, `mailcow`, and `homeassistant`. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
+`ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `vaultwarden`, `mailcow`, and `homeassistant`. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
 
 The role `homeweb-ssm-hybrid` trusts `ssm.amazonaws.com` and has `AmazonSSMManagedInstanceCore`. Activation codes are written by `.infrastructure/ssm/create-activations.sh` into the retained secrets `ssm/activation/<instance>`. They are not in git and they are not stack outputs. The registration script itself is in the retained secret `ssm/register-script` (the repo file, not a code) because inlining it exceeds Lightsail's 16 KB user-data cap on `mailcow`. A new instance copies that secret and registers from user data. User data does not re-run on a host that is already up, and changing it does not replace the instance. The one-time paste for each existing host is in `.infrastructure/ssm/README.md`. On `mailcow` that script does not change the firewall or the mail ports.
 
-The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens Sunday at 04:15 America/Chicago, after the nightly security reboot slot, and patches one tagged host at a time (`homeassistant`, `onlyoffice`, `vaultwarden`, `opencloud`, `personal-web`, `mailcow`). The command installs 24.04 security updates only and reboots only when `/var/run/reboot-required` exists. It does not move a host to 26.04. That move is a per-server rebuild, written up in `docs/ubuntu-26.04-migration.md`. Command output is stored in `homeweb-ssm-patch-logs-thonbecker` for 14 days. Deploying the stack does not run the patch.
+The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens Sunday at 04:15 America/Chicago, after the nightly security reboot slot, and patches one tagged host at a time (`homeassistant`, `vaultwarden`, `personal-web`, `mailcow`). The command installs 24.04 security updates only and reboots only when `/var/run/reboot-required` exists. It does not move a host to 26.04. That move is a per-server rebuild, written up in `docs/ubuntu-26.04-migration.md`. Command output is stored in `homeweb-ssm-patch-logs-thonbecker` for 14 days. Deploying the stack does not run the patch.
 
 ## Budget alerts
 
@@ -60,11 +79,10 @@ The apply timer starts Vaultwarden only while `cutoverReady` in `vaultwarden/run
 
 ## Euro Office
 
-`onlyoffice-stack` runs Euro Office (`ghcr.io/euro-office/documentserver`, the OnlyOffice fork pinned in `.infrastructure/images/onlyoffice/Dockerfile`) on Lightsail instance `onlyoffice` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month) with a 2 GB swap file. The hostname is `office.thonbecker.biz`. DNS is not created in this repo. Create a proxied A record for the stack's static IP, SSL mode Full (strict).
-
-nginx terminates a Cloudflare Origin CA certificate (`originCert` and `originKey` in `onlyoffice/runtime`; a certificate for `office.thonbecker.biz` or `*.thonbecker.biz` matches) and proxies to `127.0.0.1:8080` with WebSocket upgrade. Ports 80 and 443 allow Cloudflare only. SSH is the Lightsail browser client only. The container starts only while `cutoverReady` is `yes`. `jwtSecret` is generated when the secret is created. OpenCloud's collaboration service uses that same value. Do not rotate it without re-running `opencloud-apply`.
-
-The OpenCloud instance bundle is unchanged. User data on that host does not re-run. After discovery answers at `https://office.thonbecker.biz/hosting/discovery`, replace `/usr/local/sbin/opencloud-apply` on the existing host and start `opencloud-apply.service`. The steps are in `.infrastructure/opencloud/README.md`.
+OnlyOffice was retired on November 27, 2026. Its instance, static IP, and
+stack were removed. The `onlyoffice-retirement-20261127` snapshot and retained
+runtime, image, and SSM activation secrets remain for recovery and incur
+storage charges. Its historical configuration remains in `.infrastructure/onlyoffice/`.
 
 ## Personal site
 
@@ -94,13 +112,13 @@ DNS is not created in this repo. `.infrastructure/homeassistant/create-tunnel.sh
 
 ## Image pins
 
-Dependabot reads Docker `FROM` lines, GitHub Actions, and the pnpm lockfile under `.infrastructure/`. It does not read TypeScript or shell. The instance image pins live in `.infrastructure/images/*/Dockerfile`. CDK reads those lines at synth time and writes them into the launch script and into `vaultwarden/images`, `opencloud/images`, `onlyoffice/images`, or `homeassistant/images`. SearXNG, the SearXNG cloudflared pin, and both Ente images keep their `FROM` lines in the Dockerfiles the deploy scripts already build.
+Dependabot reads Docker `FROM` lines, GitHub Actions, and the pnpm lockfile under `.infrastructure/`. It does not read TypeScript or shell. Active instance image pins live in `.infrastructure/images/*/Dockerfile`. CDK reads the Vaultwarden and Home Assistant pins at synth time and writes them into their launch scripts and image secrets. SearXNG, the SearXNG cloudflared pin, and both Ente images keep their `FROM` lines in the Dockerfiles the deploy scripts already build.
 
 A merged pin follows the normal deploy on `main`:
 
 - SearXNG and Ente museum are rebuilt and rolled onto their Lightsail container services. The cloudflared pin is pushed to the `searxng` repository and rolled on a deploy that includes the connector.
 - The Ente photos site is the static export from the pinned web image. Deploy publishes it and invalidates CloudFront.
-- Vaultwarden, OpenCloud, OnlyOffice, and Home Assistant update the image secret and the launch-script copy of the pin. CloudFormation does not replace the instance, and user data does not run again. The containers stay on the image they already pulled until the image-apply timer is on the instance.
+- Vaultwarden and Home Assistant update the image secret and the launch-script copy of the pin. CloudFormation does not replace the instance, and user data does not run again. The containers stay on the image they already pulled until the image-apply timer is on the instance.
 
 New instances install that timer at first boot. The Vaultwarden instance already running does not have it until the one-time paste. Open the Lightsail browser SSH session for `vaultwarden` (user `ubuntu`) and run:
 

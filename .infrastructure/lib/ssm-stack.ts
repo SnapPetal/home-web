@@ -24,8 +24,6 @@ const ACTIVATION_LOGICAL_IDS: Record<
   string
 > = {
   "personal-web": "ActivationPersonalWeb",
-  opencloud: "ActivationOpencloud",
-  onlyoffice: "ActivationOnlyoffice",
   vaultwarden: "ActivationVaultwarden",
   mailcow: "ActivationMailcow",
   homeassistant: "ActivationHomeassistant",

@@ -14,8 +14,7 @@ snapshot settings unchanged when reorganizing code.
 | `searxng-stack` | Search container service and tunnel configuration secrets |
 | `ssm-stack` | Hybrid registration and weekly Ubuntu maintenance |
 | `vaultwarden-stack` | Password manager Lightsail host; depends on SSM |
-| `onlyoffice-stack` | Office Lightsail host; depends on SSM |
-| `opencloud-stack` | Files/Radicale Lightsail host; depends on SSM |
+| `opencloud-archive-stack` | One-time delayed expiry of retained OpenCloud bucket versions |
 | `mailcow-stack` | Mail Lightsail host; depends on SSM |
 | `homeassistant-stack` | Home Assistant Lightsail host; depends on SSM |
 | `personal-database-stack` | Imported, retained Lightsail Postgres; no replacement |
@@ -25,7 +24,7 @@ snapshot settings unchanged when reorganizing code.
 
 ## Routine deployment scope
 
-The routine allowlist is `deployment/routine-stacks.json` (13 stacks). The
+The routine allowlist is `deployment/routine-stacks.json` (11 stacks). The
 non-routine budget stack remains defined in `manual-stacks.json`.
 Administrative OIDC, budget and historical cleanup are excluded from routine CI.
 Unrelated projects, CDKToolkit and daily-health

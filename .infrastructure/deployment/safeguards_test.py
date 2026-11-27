@@ -115,7 +115,7 @@ class CoverageTests(unittest.TestCase):
         self.assembly['artifacts']['asset'] = {'type': 'cdk:asset-manifest'}
 
     def test_complete(self):
-        self.assertEqual(len(check_coverage.check(self.assembly, check_coverage.ROUTINE)), 13)
+        self.assertEqual(len(check_coverage.check(self.assembly, check_coverage.ROUTINE)), 11)
 
     def test_omitted_stack_names_use_exact_artifact_ids(self):
         # Actual CDK manifests omit this optional property when name == ID.

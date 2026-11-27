@@ -1,5 +1,10 @@
 # Euro Office
 
+**Retired November 27, 2026.** The instance, static IP, and stack were
+removed. The snapshot `onlyoffice-retirement-20261127` and retained runtime,
+image, and SSM activation secrets remain for recovery. The setup instructions
+below are historical and must not be used to redeploy the service.
+
 Browser editor for OpenCloud. Lightsail instance `onlyoffice` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month) plus a 2 GB swap file. The image is `ghcr.io/euro-office/documentserver`, the OnlyOffice fork pinned in `.infrastructure/images/onlyoffice/Dockerfile`. This stack does not change the OpenCloud instance bundle.
 
 `office.thonbecker.biz` is proxied in Cloudflare (orange cloud), SSL mode Full (strict). The Lightsail firewall allows 80 and 443 only from Cloudflare's published ranges, and SSH only from the Lightsail browser client. DNS is not created in this repo.

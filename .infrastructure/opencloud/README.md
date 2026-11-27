@@ -1,5 +1,23 @@
 # OpenCloud
 
+**Retired November 27, 2026.** The instance, static IP and stack were removed.
+The instructions below are historical and must not be followed to redeploy it.
+`files.thonbecker.biz`, calendars, contacts, and PersonalWeb's booking CalDAV
+integration no longer work. OnlyOffice has also been retired.
+
+The retained bucket `opencloud-files-thonbecker` queues current objects for
+Deep Archive immediately, and old versions after one day. Current objects
+expire February 26, 2027 UTC; `opencloud-archive-stack` schedules lifecycle
+expiry of all versions after that date, without deleting the bucket. S3
+processes transitions and expiry asynchronously, and the 180-day Deep Archive
+minimum results in early-deletion charges. Failed scheduled invocations go to
+the stack's failure queue. Do not remove the archive stack before the schedule
+has run. The independent snapshot `opencloud-retirement-20261127` preserves
+the host metadata and Radicale data; recovering files also requires restoring
+the matching archived S3 versions. OpenCloud runtime, image, S3 and SSM
+activation secrets and the snapshot remain for recovery and need separate
+cleanup after the retention window.
+
 Separate Lightsail instance `opencloud` for `files.thonbecker.biz`.
 
 `files.thonbecker.biz` is proxied in Cloudflare (orange cloud), SSL mode Full (strict). The Lightsail firewall allows 80 and 443 only from Cloudflare's published ranges, and SSH only from the Lightsail browser client.

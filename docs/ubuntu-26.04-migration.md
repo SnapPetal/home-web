@@ -1,5 +1,10 @@
 # Ubuntu 26.04 LTS migration
 
+OpenCloud and OnlyOffice were retired on November 27, 2026. Their entries
+below are historical; do not rebuild or deploy them. Recovery resources are
+described in `.infrastructure/opencloud/README.md` and
+`.infrastructure/onlyoffice/README.md`.
+
 This is a plan. It does not change any running server. Do not run `do-release-upgrade`. Do not set a `blueprintId` to a 26.04 value until that one host is being moved on purpose. The Sunday SSM patch stays on Ubuntu 24.04 and exits if the OS is anything else.
 
 The six hosts are Lightsail instances on the `ubuntu_24_04` blueprint: `onlyoffice`, `homeassistant`, `personal-web`, `vaultwarden`, `opencloud`, and `mailcow`. Each one is rebuilt from CDK. An in-place release upgrade would leave the disk on a release the template does not describe, would not re-run user data, and is not how these hosts are built.

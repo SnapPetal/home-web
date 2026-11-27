@@ -1,3 +1,4 @@
 {
-  "budget-stack": "Account budget maintenance; separate reviewed deployment only."
+  "budget-stack": "Account budget maintenance; separate reviewed deployment only.",
+  "opencloud-archive-stack": "One-time OpenCloud archive expiration; separate reviewed deployment only."
 }
