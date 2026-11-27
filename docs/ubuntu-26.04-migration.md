@@ -1,13 +1,14 @@
 # Ubuntu 26.04 LTS migration
 
 OpenCloud and OnlyOffice were retired on November 27, 2026. Their entries
-below are historical; do not rebuild or deploy them. Recovery resources are
+below are historical; do not rebuild or deploy them. Their deployment sources
+are in git at `caf5fd5e`. Recovery resources are
 described in `.infrastructure/opencloud/README.md` and
 `.infrastructure/onlyoffice/README.md`.
 
 This is a plan. It does not change any running server. Do not run `do-release-upgrade`. Do not set a `blueprintId` to a 26.04 value until that one host is being moved on purpose. The Sunday SSM patch stays on Ubuntu 24.04 and exits if the OS is anything else.
 
-The six hosts are Lightsail instances on the `ubuntu_24_04` blueprint: `onlyoffice`, `homeassistant`, `personal-web`, `vaultwarden`, `opencloud`, and `mailcow`. Each one is rebuilt from CDK. An in-place release upgrade would leave the disk on a release the template does not describe, would not re-run user data, and is not how these hosts are built.
+The four active hosts are Lightsail instances on the `ubuntu_24_04` blueprint: `homeassistant`, `personal-web`, `vaultwarden`, and `mailcow`. Each one is rebuilt from CDK. An in-place release upgrade would leave the disk on a release the template does not describe, would not re-run user data, and is not how these hosts are built.
 
 `personal-database` stays on the Lightsail Postgres blueprint `postgres_18`. SearXNG and Ente museum are container services, not these instances.
 
@@ -17,12 +18,10 @@ Lowest risk first. One host finishes and stays healthy before the next one start
 
 | Order | Host | Why this position |
 | --- | --- | --- |
-| 1 | `onlyoffice` | Almost no local data. Files stay on OpenCloud. A bad editor host does not take mail or the vault with it. |
-| 2 | `homeassistant` | Config is one directory. No static IP. The tunnel is the only path in. Household impact, not public mail or files. |
-| 3 | `personal-web` | The jar is in S3 and the database stays on `personal-database`. Public, so do it after the procedure has worked once. |
-| 4 | `vaultwarden` | `/vw-data` has to match the database that stays on `personal-database`. Passwords. |
-| 5 | `opencloud` | `/oc` metadata has to match objects already in `opencloud-files-thonbecker`. Calendars are on this disk. |
-| 6 | `mailcow` | The mail store, DKIM, and the static IP that receives mail. Last. |
+| 1 | `homeassistant` | Config is one directory. No static IP. The tunnel is the only path in. Household impact, not public mail or files. |
+| 2 | `personal-web` | The jar is in S3 and the database stays on `personal-database`. Public, so do it after the procedure has worked once. |
+| 3 | `vaultwarden` | `/vw-data` has to match the database that stays on `personal-database`. Passwords. |
+| 4 | `mailcow` | The mail store, DKIM, and the static IP that receives mail. Last. |
 
 ## Shared rules
 

@@ -30,8 +30,6 @@ jobs:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: .infrastructure/pnpm-lock.yaml
-      - name: Test OnlyOffice release recovery
-        run: python3 -m unittest discover -s .infrastructure/onlyoffice -p '*_test.py' -v
       - name: Test deployment safeguards
         run: python3 -m unittest discover -s .infrastructure/deployment -p '*_test.py' -v
       - name: Test SearXNG credential rotation

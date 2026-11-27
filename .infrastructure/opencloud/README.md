@@ -2,6 +2,8 @@
 
 **Retired November 27, 2026.** The instance, static IP and stack were removed.
 The instructions below are historical and must not be followed to redeploy it.
+Historical deployment sources and image pins are available in git at commit
+`caf5fd5e`; they are not part of the current deployment.
 `files.thonbecker.biz`, calendars, contacts, and PersonalWeb's booking CalDAV
 integration no longer work. OnlyOffice has also been retired.
 

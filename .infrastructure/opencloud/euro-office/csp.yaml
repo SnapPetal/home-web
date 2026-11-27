@@ -1,8 +1,0 @@
-# Merged into OpenCloud's built-in CSP by PROXY_CSP_CONFIG_FILE_LOCATION.
-# OpenCloud 7.2 concatenates these sources with the image defaults.
-# frame-src and img-src are what opencloud-compose adds for EURO_OFFICE_DOMAIN.
-directives:
-  frame-src:
-    - "https://__OFFICE_DOMAIN__/"
-  img-src:
-    - "https://__OFFICE_DOMAIN__/"

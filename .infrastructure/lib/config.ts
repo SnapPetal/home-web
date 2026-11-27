@@ -48,12 +48,7 @@ export const CONFIG = {
     registrationLimit: 4,
     /** Snap store channel. candidate tracks newer builds; stable does not. */
     snapChannel: "stable",
-    hosts: [
-      "personal-web",
-      "vaultwarden",
-      "mailcow",
-      "homeassistant",
-    ],
+    hosts: ["personal-web", "vaultwarden", "mailcow", "homeassistant"],
     /**
      * Sunday security patch. The window opens at 04:15 America/Chicago,
      * after the nightly unattended-upgrades reboot slot (mailcow at 04:00),
@@ -75,12 +70,7 @@ export const CONFIG = {
       cutoffHours: 0,
       logRetentionDays: 14,
       commandTimeoutSeconds: 2400,
-      order: [
-        "homeassistant",
-        "vaultwarden",
-        "personal-web",
-        "mailcow",
-      ],
+      order: ["homeassistant", "vaultwarden", "personal-web", "mailcow"],
     },
   },
 
@@ -163,52 +153,6 @@ export const CONFIG = {
     databaseName: "personal-database",
     databaseDbName: "vaultwarden",
     dataDir: "/vw-data",
-  },
-
-  /**
-   * OpenCloud on its own Lightsail instance. File contents use decomposeds3.
-   * Metadata stays on the instance disk.
-   */
-  opencloud: {
-    domainName: "files.thonbecker.biz",
-    instanceName: "opencloud",
-    staticIpName: "opencloud-ip",
-    blueprintId: "ubuntu_24_04",
-    bundleId: "small_3_0",
-    availabilityZone: "us-east-1a",
-    bucketName: "opencloud-files-thonbecker",
-    s3UserName: "opencloud-s3",
-    s3SecretName: "opencloud/s3",
-    runtimeSecretName: "opencloud/runtime",
-    readerUserName: "opencloud-instance",
-    image: readPinnedImage(path.join(imageDir, "opencloud/Dockerfile")),
-    radicaleImage: readPinnedImage(
-      path.join(imageDir, "opencloud-radicale/Dockerfile"),
-    ),
-    imageSecretName: "opencloud/images",
-    dataDir: "/oc/data",
-  },
-
-  /**
-   * Euro Office document server for OpenCloud. Own Lightsail instance.
-   * Does not change the OpenCloud bundle or replace that instance.
-   * `jwtSecret` in the runtime secret is shared with OpenCloud collaboration.
-   */
-  onlyoffice: {
-    domainName: "office.thonbecker.biz",
-    instanceName: "onlyoffice",
-    staticIpName: "onlyoffice-ip",
-    blueprintId: "ubuntu_24_04",
-    bundleId: "small_3_0",
-    availabilityZone: "us-east-1a",
-    runtimeSecretName: "onlyoffice/runtime",
-    readerUserName: "onlyoffice-instance",
-    /** FROM line in `.infrastructure/images/onlyoffice/Dockerfile`. */
-    image: readPinnedImage(path.join(imageDir, "onlyoffice/Dockerfile")),
-    imageSecretName: "onlyoffice/images",
-    /** App name registered with OpenCloud. Matches COLLABORATION_APP_NAME. */
-    appName: "Euro-Office",
-    appProduct: "OnlyOffice",
   },
 
   /**

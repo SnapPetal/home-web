@@ -4,10 +4,7 @@
  *
  * The proxied Lightsail instance firewalls open TCP 80 and 443 to these
  * ranges. The same lists are copied into the first-boot nginx `real_ip`
- * config in
- * `.infrastructure/personal-site/user-data.sh`,
- * `.infrastructure/opencloud/user-data.sh`,
- * `.infrastructure/onlyoffice/user-data.sh`, and
+ * config in `.infrastructure/personal-site/user-data.sh` and
  * `.infrastructure/mailcow/user-data.sh`. The user-data copies run only
  * on first boot, so a firewall update here does not rewrite nginx.
  */

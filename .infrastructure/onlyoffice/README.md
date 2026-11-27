@@ -4,6 +4,8 @@
 removed. The snapshot `onlyoffice-retirement-20261127` and retained runtime,
 image, and SSM activation secrets remain for recovery. The setup instructions
 below are historical and must not be used to redeploy the service.
+Historical deployment sources and image pins are available in git at commit
+`caf5fd5e`; they are not part of the current deployment.
 
 Browser editor for OpenCloud. Lightsail instance `onlyoffice` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month) plus a 2 GB swap file. The image is `ghcr.io/euro-office/documentserver`, the OnlyOffice fork pinned in `.infrastructure/images/onlyoffice/Dockerfile`. This stack does not change the OpenCloud instance bundle.
 
