@@ -72,6 +72,14 @@ records. Do not publish a TLSA
 record until certificate renewal, DNSSEC validation, key rollover, and failure alerts have been
 implemented and verified; a stale TLSA record can prevent mail delivery.
 
+A distinct unused successor key and CSR are staged on the Mailcow host at
+`/var/lib/mailcow-dane/next-key/` (root-only). They are not active or
+published. The key was staged after the latest automatic snapshot on November
+27, 2026; no independent backup or restoration of it has yet been verified.
+Do not publish its digest until the key is recoverable and the rollover and
+monitoring safeguards are complete. Never regenerate it after publication
+without retaining the old key and observing DNS cache overlap.
+
 `dane_candidate.py --cert <leaf.pem> --chain <chain.pem> --key <key.pem>`
 validates a staged certificate against the system trust store, its private key,
 the required Mailcow and MTA-STS hostnames, and a minimum seven-day lifetime.
