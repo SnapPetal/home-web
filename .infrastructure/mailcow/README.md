@@ -121,7 +121,7 @@ Compose configuration or any existing Docker container has a writable mount
 of the SSL directory. `dane-compose-override.yml` is a proposed Compose
 override that makes the ACME container's SSL mount read-only; it is not
 installed. It must not be used by itself to switch off Mailcow ACME. The driver
-is not installed or scheduled on the host. The checks are point-in-time checks,
+is staged on the host but not scheduled. The checks are point-in-time checks,
 not permanent guards against changed Compose files, independently created
 containers, or host processes writing certificates. A coordinated cutover
 must prevent those writers. Renewal failures and DNS cleanup also need
@@ -137,11 +137,12 @@ prove that a Docker API request interrupted during creation cannot race it.
 The optional `--token-file` reads the existing `{"token":"..."}` JSON from a
 private regular file owned by the executing user, avoiding a need to grant the
 instance's current AWS reader access to the DNS secret. Secure token delivery,
-rotation, and service installation are not yet implemented.
+rotation, and automated service installation are not yet implemented.
 
 `mailcow-dane-renew.service` and `mailcow-dane-renew.timer` are proposed
 systemd units for hourly renewal retries using a private token file. They are
-not installed or enabled. Do not enable them until token delivery, writer
+installed on the current host but disabled and inactive. No token file has
+been installed. Do not enable them until token delivery, writer
 coordination, crash recovery, and independent alerting have been completed.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
