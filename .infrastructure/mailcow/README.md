@@ -155,6 +155,29 @@ failure. Before publishing TLSA, the rollout must durably create this marker
 and preserve it in recovery. It must not be removed to work around an outage:
 cached TLSA records can remain effective after DNS deletion. This marker is
 not yet present because TLSA has not been published.
+
+`dane_key_switch.py` is a manual key-switch and recovery helper. It never
+changes DNS. Before using it, back up both private keys independently,
+publish both `3 1 1` associations, and verify DNSSEC on both resolvers. The
+operator must establish the largest historical positive and negative DNS TTL
+and keep both associations continuously published. For the initially absent
+TLSA RRset, the observed negative SOA TTL is 1800 seconds; with a new TTL of
+300 seconds, start observation with `observe --max-ttl 1800 --cache-seconds
+3600`. Recheck these assumptions for each future rollover. Observation must
+be repeated after a reboot, and activation must wait the full interval.
+
+Run the installed helper as root with `activate` after the wait. It pauses
+Mailcow maintenance timers, retains the original SSL directory as
+`data/assets/ssl.dane-switch`, atomically exchanges complete SSL directories,
+recreates all five SSL-mounted containers, and checks the served certificates.
+If interrupted, run `resume` or `rollback`; do not remove either TLSA record.
+Inspect `/var/lib/mailcow-dane/key-switch.json` and the preserved directory
+before any manual intervention. During a switch, a Docker startup guard can
+delay **all** Docker services if DNS validation fails. The helper sends SNS
+notifications, but a sudden crash does not itself send an immediate alert.
+Tests exercise interruption and rollback with isolated Docker mounts; they do
+not prove host reboot, systemd, DNS, SNS, or full replacement-host recovery.
+
 It requires internal ACME to be disabled and refuses if either the resolved
 Compose configuration or any existing Docker container has a writable mount
 of the SSL directory. The installed Compose override makes the internal ACME
