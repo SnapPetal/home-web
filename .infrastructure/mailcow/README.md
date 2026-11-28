@@ -134,6 +134,12 @@ the future controlled TLSA rollout. An unexpected TLSA, a missing expected
 TLSA, or any other variable value fails the check. Manually dispatched probes
 do not create incidents unless the `create_test_alert` input is selected.
 
+The hardening installer skips its MTA-STS-triggered ACME restart when
+`SKIP_LETS_ENCRYPT=y` in `mailcow.conf`; it leaves its restart stamp untouched
+so internal ACME can be resumed later. This does not disable ACME or install
+external renewal. Existing hosts do not automatically receive this change:
+user data runs only at first boot, and the installer must be run separately.
+
 `dane_key_guard.py` is an additional read-only preflight. It requires the
 live DNSSEC-validated TLSA RRset to contain the same public key used by the
 default certificate, default key, per-domain certificate and key, and shared

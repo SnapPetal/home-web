@@ -1,9 +1,5 @@
 #!/bin/bash
-# Installs mailcow-hardening on this host.
-# User data does not re-run. On the instance that is already running, Lightsail
-# browser SSH logs in as ubuntu. Run: sudo bash install-hardening.sh
-# A new instance runs this file from user data. Do not enable ufw.
-# Do not open port 22. Do not replace the instance. Do not run update.sh.
+# Existing hosts need this installer once; user data runs only on first boot.
 set -euo pipefail
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run as root: sudo bash install-hardening.sh" >&2
@@ -12,9 +8,7 @@ fi
 install -d /usr/local/sbin /etc/systemd/system /var/lib
 cat > /usr/local/sbin/mailcow-hardening <<'HARDENING_EOF'
 #!/bin/bash
-# Extra low-false-positive Sanesecurity databases, the tlsrpt alias, and the
-# MTA-STS policy. Reads mailcow/runtime. Does not run update.sh and does not
-# print secrets.
+# Extra ClamAV signatures, tlsrpt alias, and MTA-STS policy.
 set -euo pipefail
 secret_id=mailcow/runtime
 region=us-east-1
@@ -369,15 +363,30 @@ def ipv4(host):
         return set()
     return {item[4][0] for item in infos}
 
+def internal_acme_enabled(conf_path):
+    settings = []
+    for line in conf_path.read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"\s*SKIP_LETS_ENCRYPT\s*=\s*([ny])\s*", line)
+        if match:
+            settings.append(match.group(1))
+        elif re.match(r"\s*SKIP_LETS_ENCRYPT\s*=", line):
+            fail("invalid SKIP_LETS_ENCRYPT in mailcow.conf")
+    if len(settings) > 1:
+        fail("duplicate SKIP_LETS_ENCRYPT in mailcow.conf")
+    return not settings or settings[0] == "n"
+
 policy_name = f"mta-sts.{domain}"
 if ipv4(policy_name) and ipv4(policy_name) == ipv4(mail_hostname):
     previous = acme_stamp.read_text(encoding="utf-8").strip() if acme_stamp.is_file() else ""
     if previous != policy_id:
-        restarted = compose("restart", "acme-mailcow")
-        if restarted.returncode != 0:
-            fail("could not restart acme-mailcow")
-        acme_stamp.write_text(policy_id + "\n", encoding="utf-8")
-        print("restarted acme-mailcow so it can request mta-sts", file=sys.stderr)
+        if internal_acme_enabled(root / "mailcow.conf"):
+            restarted = compose("restart", "acme-mailcow")
+            if restarted.returncode != 0:
+                fail("could not restart acme-mailcow")
+            acme_stamp.write_text(policy_id + "\n", encoding="utf-8")
+            print("restarted acme-mailcow so it can request mta-sts", file=sys.stderr)
+        else:
+            print("internal ACME disabled; external certificate management must cover mta-sts", file=sys.stderr)
 else:
     print(
         f"{policy_name} does not resolve to the same addresses as {mail_hostname} yet",

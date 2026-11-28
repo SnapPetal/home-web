@@ -1,19 +1,5 @@
 #!/bin/bash
-# First-boot launch script for the mailcow Lightsail instance.
-#
-# Installs Docker and clones mailcow-dockerized at the pinned tag. A timer
-# reads mailcow/runtime and starts the stack once the SES SMTP password is
-# present. Mailbox passwords are generated into that secret. They are not in
-# git. The apply script also adds bookings@ -> thon@. All outbound mail is
-# forced through Amazon SES.
-#
-# The reader access key is appended by the CDK stack. It is not in git.
-# This script runs only on the first boot. Later edits here do not re-run.
-# Lightsail prepends its own commands and runs user data with /bin/sh, so the
-# stack writes this file out and runs it with bash.
-# Do not enable ufw. The Lightsail firewall is the network boundary.
-# Security-only unattended-upgrades run after install. The host zone becomes
-# America/Chicago.
+# First boot only; Mailcow and SES credentials come from Secrets Manager.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 exec > >(tee -a /var/log/mailcow-user-data.log) 2>&1
@@ -612,4 +598,3 @@ INSTALL_HARDENING_EOF
 bash -s -- 04:00 03:50 03:45 <<'OS_UPDATES_EOF'
 __OS_UPDATES_SCRIPT__
 OS_UPDATES_EOF
-
