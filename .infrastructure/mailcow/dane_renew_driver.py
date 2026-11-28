@@ -9,7 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
-import uuid
+import tempfile
 from pathlib import Path
 
 from dane_issue import issue
@@ -137,7 +137,8 @@ def run(root, work, force=False):
             raise VerificationError("cannot determine certificate expiry")
         if due.returncode == 0 and not force:
             return False
-        candidate = work / ("candidate-" + uuid.uuid4().hex)
+        candidate_parent = Path(tempfile.mkdtemp(prefix="candidate-", dir=work))
+        candidate = candidate_parent / "issued"
         try:
             digest = issue(candidate, None, key, production=True)
             internal_acme_disabled(root / "mailcow.conf")
@@ -160,8 +161,7 @@ def run(root, work, force=False):
             clear_pending(work, pending)
             return True
         finally:
-            if candidate.exists() or candidate.is_symlink():
-                shutil.rmtree(candidate)
+            shutil.rmtree(candidate_parent)
     finally:
         os.close(lock)
 
