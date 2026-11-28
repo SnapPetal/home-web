@@ -6,7 +6,9 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,57 @@ from dane_renewal import install_same_key
 from dane_verify import VerificationError
 
 RENEW_BEFORE = 30 * 24 * 60 * 60
+SCRATCH_MARKER = "mailcow-dane-renewal-scratch-v1\n"
+
+
+def renewal_label(work):
+    digest = hashlib.sha256(os.fsencode(work.resolve())).hexdigest()
+    return f"biz.thonbecker.mailcow-dane-renewal={digest}"
+
+
+def sync_directory(path):
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def mark_scratch(candidate):
+    marker = candidate / ".mailcow-dane-scratch"
+    with marker.open("x", encoding="utf-8") as file:
+        file.write(SCRATCH_MARKER)
+        file.flush()
+        os.fsync(file.fileno())
+    sync_directory(candidate)
+    sync_directory(candidate.parent)
+
+
+def cleanup_abandoned(work):
+    label = renewal_label(work)
+    listing = subprocess.run(
+        ["docker", "ps", "-aq", "--no-trunc", "--filter", f"label={label}"],
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    ids = listing.stdout.split()
+    if any(not re.fullmatch(r"[a-f0-9]{64}", item) for item in ids):
+        raise VerificationError("invalid Docker container ID during renewal cleanup")
+    if ids:
+        subprocess.run(["docker", "rm", "-f", *ids], capture_output=True, timeout=60, check=True)
+    for candidate in work.glob("candidate-*"):
+        info = candidate.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise VerificationError(f"unsafe renewal scratch directory: {candidate}")
+        marker = candidate / ".mailcow-dane-scratch"
+        try:
+            marker_info = marker.lstat()
+        except FileNotFoundError:
+            raise VerificationError(f"unmarked renewal scratch directory: {candidate}") from None
+        if (not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != os.geteuid()
+                or marker.read_text(encoding="utf-8") != SCRATCH_MARKER):
+            raise VerificationError(f"invalid renewal scratch marker: {candidate}")
+        shutil.rmtree(candidate)
+    sync_directory(work)
 
 
 def internal_acme_disabled(config):
@@ -87,11 +140,7 @@ def no_certificate_writers(ssl):
 
 def clear_pending(work, pending):
     pending.unlink()
-    directory = os.open(work, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    sync_directory(work)
 
 
 def verify_served_certificate(cert):
@@ -142,6 +191,7 @@ def run(root, work, force=False):
     lock = os.open(work / ".renew.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        cleanup_abandoned(work)
         internal_acme_disabled(root / "mailcow.conf")
         ssl = root / "data/assets/ssl"
         no_compose_certificate_writers(root, ssl)
@@ -164,7 +214,8 @@ def run(root, work, force=False):
         candidate_parent = Path(tempfile.mkdtemp(prefix="candidate-", dir=work))
         candidate = candidate_parent / "issued"
         try:
-            digest = issue(candidate, None, key, production=True)
+            mark_scratch(candidate_parent)
+            digest = issue(candidate, None, key, production=True, container_label=renewal_label(work))
             internal_acme_disabled(root / "mailcow.conf")
             no_compose_certificate_writers(root, ssl)
             no_certificate_writers(ssl)
@@ -173,11 +224,7 @@ def run(root, work, force=False):
                 os.fsync(fd)
             finally:
                 os.close(fd)
-            fsync_dir = os.open(work, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(fsync_dir)
-            finally:
-                os.close(fsync_dir)
+            sync_directory(work)
             installed = install_same_key(ssl, candidate / "cert.pem", candidate / "chain.pem", candidate / "key.pem")
             if installed != digest:
                 raise VerificationError("installed key digest differs from the issued key")

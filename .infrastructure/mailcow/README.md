@@ -127,8 +127,11 @@ containers, or host processes writing certificates. A coordinated cutover
 must prevent those writers. Renewal failures and DNS cleanup also need
 independent alerts. The driver removes its candidate directory, including the
 copied private key, after ordinary success or failure. Abrupt termination can
-still leave candidate material and a Certbot container behind; crash cleanup
-is not implemented.
+leave candidate material and a Certbot container behind. At its next run the
+driver first removes its labeled renewal containers and then removes marked
+private scratch directories. An interrupted DNS-01 challenge can still leave
+Cloudflare records, which must be reviewed separately. The cleanup does not
+prove that a Docker API request interrupted during creation cannot race it.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,

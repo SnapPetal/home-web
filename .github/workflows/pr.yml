@@ -23,6 +23,8 @@ jobs:
         run: python3 -m unittest discover -s .infrastructure/mailcow -p '*_test.py' -v
       - name: Test Mailcow ACME key fallback
         run: bash .infrastructure/mailcow/dane_acme_behavior_test.sh
+      - name: Test abandoned Mailcow renewal container cleanup
+        run: MAILCOW_DOCKER_TESTS=1 python3 .infrastructure/mailcow/dane_renew_driver_test.py DriverTests.test_abandoned_cleanup_stops_real_container_before_removing_mount
       - name: Test Mailcow certificate bind mount behavior
         run: python3 .infrastructure/mailcow/dane_mount_behavior_test.py
       - name: Set up pnpm

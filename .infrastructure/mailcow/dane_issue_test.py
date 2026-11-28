@@ -75,6 +75,14 @@ class IssueTests(unittest.TestCase):
         self.assertIsNone(validate.call_args.args[3])
         self.assertFalse((self.candidate / "credentials.ini").exists())
 
+    def test_renewal_container_receives_cleanup_label(self):
+        with patch.object(dane_issue, "command", side_effect=self.command), \
+                patch.object(dane_issue, "create_candidate", side_effect=self.create), \
+                patch.object(dane_issue, "validate_candidate", return_value="digest"):
+            dane_issue.issue(self.candidate, None, production=True, container_label="test=label")
+        create = self.calls[1]
+        self.assertEqual(create[create.index("--label") + 1], "test=label")
+
     def test_production_rejects_custom_trust_root_before_reading_secrets(self):
         with patch.object(dane_issue, "command") as command, \
                 self.assertRaises(VerificationError):

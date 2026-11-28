@@ -22,7 +22,7 @@ def command(args, timeout=30):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
-def issue(directory, ca_file, reuse_key=None, production=False):
+def issue(directory, ca_file, reuse_key=None, production=False, container_label=None):
     directory = Path(directory)
     if not directory.is_absolute():
         raise VerificationError("candidate directory must be absolute")
@@ -59,8 +59,10 @@ def issue(directory, ca_file, reuse_key=None, production=False):
         options = [
             "docker", "create", "--user", f"{os.getuid()}:{os.getgid()}",
             "--mount", f"type=bind,src={directory},dst=/work",
-            IMAGE, "certonly",
         ]
+        if container_label is not None:
+            options.extend(["--label", container_label])
+        options.extend([IMAGE, "certonly"])
         if not production:
             options.append("--staging")
         options.extend([

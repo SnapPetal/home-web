@@ -1,5 +1,6 @@
 import subprocess
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -26,6 +27,9 @@ class DriverTests(unittest.TestCase):
         self.compose_guard = patch.object(driver, "no_compose_certificate_writers")
         self.compose_guard.start()
         self.addCleanup(self.compose_guard.stop)
+        self.cleanup = patch.object(driver, "cleanup_abandoned")
+        self.cleanup.start()
+        self.addCleanup(self.cleanup.stop)
 
     def test_refuses_enabled_missing_duplicate_and_invalid_acme_settings(self):
         for value in ("SKIP_LETS_ENCRYPT=n\n", "", "SKIP_LETS_ENCRYPT=y\nSKIP_LETS_ENCRYPT=n\n",
@@ -60,6 +64,7 @@ class DriverTests(unittest.TestCase):
             self.assertTrue(driver.run(self.root, self.work))
         self.assertEqual(issue.call_args.args[2], self.root / "data/assets/ssl/key.pem")
         self.assertTrue(issue.call_args.kwargs["production"])
+        self.assertEqual(issue.call_args.kwargs["container_label"], driver.renewal_label(self.work))
         self.assertEqual(install.call_args.args[0], self.root / "data/assets/ssl")
         reload.assert_called_once()
 
@@ -100,6 +105,67 @@ class DriverTests(unittest.TestCase):
             self.assertEqual(list(self.work.glob("candidate-*")), [])
             if failure == "reload":
                 self.assertTrue((self.work / "reload-pending").exists())
+
+    def test_abandoned_cleanup_removes_only_marked_scratch_after_containers(self):
+        self.cleanup.stop()
+        scratch = self.work / "candidate-abandoned"
+        scratch.mkdir(mode=0o700)
+        (scratch / ".mailcow-dane-scratch").write_text(driver.SCRATCH_MARKER)
+        (scratch / "credentials.ini").write_text("secret")
+        container_id = "a" * 64
+        def docker(args, **kwargs):
+            if args[1] == "ps":
+                self.assertIn(f"label={driver.renewal_label(self.work)}", args)
+                return subprocess.CompletedProcess(args, 0, container_id + "\n", "")
+            self.assertEqual(args, ["docker", "rm", "-f", container_id])
+            self.assertTrue(scratch.exists())
+            return subprocess.CompletedProcess(args, 0, "", "")
+        with patch.object(driver.subprocess, "run", side_effect=docker):
+            driver.cleanup_abandoned(self.work)
+        self.assertFalse(scratch.exists())
+
+    def test_abandoned_cleanup_refuses_unmarked_scratch_and_failed_container_removal(self):
+        self.cleanup.stop()
+        scratch = self.work / "candidate-unmarked"
+        scratch.mkdir(mode=0o700)
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")), \
+                self.assertRaisesRegex(VerificationError, "unmarked"):
+            driver.cleanup_abandoned(self.work)
+        self.assertTrue(scratch.exists())
+        (scratch / ".mailcow-dane-scratch").write_text(driver.SCRATCH_MARKER)
+        with patch.object(driver.subprocess, "run", side_effect=[
+            subprocess.CompletedProcess([], 0, "a" * 64, ""),
+            subprocess.CalledProcessError(1, ["docker", "rm"]),
+        ]), self.assertRaises(subprocess.CalledProcessError):
+            driver.cleanup_abandoned(self.work)
+        self.assertTrue(scratch.exists())
+
+    @unittest.skipUnless(os.environ.get("MAILCOW_DOCKER_TESTS") == "1",
+                         "requires the pulled Mailcow ACME image and Docker")
+    def test_abandoned_cleanup_stops_real_container_before_removing_mount(self):
+        self.cleanup.stop()
+        scratch = self.work / "candidate-realtest"
+        scratch.mkdir(mode=0o700)
+        driver.mark_scratch(scratch)
+        issued = scratch / "issued"
+        issued.mkdir()
+        (issued / "credentials.ini").write_text("test-only")
+        image = ("ghcr.io/mailcow/acme@sha256:"
+                 "ebbd0e6a7d5313189f847d0d6219507a693f6d77d257c1671ebab9656680a5ba")
+        created = subprocess.run(
+            ["docker", "create", "--network", "none", "--label", driver.renewal_label(self.work),
+             "--mount", f"type=bind,src={issued},dst=/work",
+             "--entrypoint", "/bin/sh", image, "-c", "exec sleep 300"],
+            capture_output=True, text=True, timeout=30, check=True,
+        ).stdout.strip()
+        try:
+            subprocess.run(["docker", "start", created], capture_output=True, timeout=30, check=True)
+            driver.cleanup_abandoned(self.work)
+            self.assertFalse(scratch.exists())
+            result = subprocess.run(["docker", "inspect", created], capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+        finally:
+            subprocess.run(["docker", "rm", "-f", created], capture_output=True, timeout=30)
 
     def test_interrupted_reload_is_retried_before_expiry_check(self):
         pending = self.work / "reload-pending"
