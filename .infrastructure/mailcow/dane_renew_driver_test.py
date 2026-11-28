@@ -36,6 +36,10 @@ class DriverTests(unittest.TestCase):
         sync_sni = patch.object(driver, "synchronize_sni_certificate")
         self.sync_sni = sync_sni.start()
         self.addCleanup(sync_sni.stop)
+        key_guard = patch.object(driver, "check_current_key")
+        self.key_guard = key_guard.start()
+        self.addCleanup(key_guard.stop)
+        self.key_guard_patcher = key_guard
 
     def test_refuses_enabled_missing_duplicate_and_invalid_acme_settings(self):
         for value in ("SKIP_LETS_ENCRYPT=n\n", "", "SKIP_LETS_ENCRYPT=y\nSKIP_LETS_ENCRYPT=n\n",
@@ -74,8 +78,65 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(issue.call_args.kwargs["container_label"], driver.renewal_label(self.work))
         self.assertEqual(issue.call_args.kwargs["token_file"], token_file)
         self.assertEqual(install.call_args.args[0], self.root / "data/assets/ssl")
+        self.assertEqual(self.key_guard.call_count, 2)
         reload.assert_called_once()
         self.sync_sni.assert_called_once_with(self.root / "data/assets/ssl")
+
+    def test_key_guard_checks_dnssec_and_all_served_keys(self):
+        self.key_guard_patcher.stop()
+        ssl = self.root / "data/assets/ssl"
+        digest = "ab" * 32
+        matching = [["3", "1", "1", digest]]
+        for responses, succeeds in (
+                (([], []), True),
+                ((matching, matching), True),
+                ((matching, []), False),
+                ((matching, [["3", "1", "1", "cd" * 32]]), False),
+                ((matching, VerificationError("DNSSEC failure")), False)):
+            with self.subTest(responses=responses), \
+                    patch.object(driver, "public_key_digest", return_value=digest) as key_check, \
+                    patch.object(driver, "validated_answer", side_effect=responses):
+                if succeeds:
+                    driver.check_current_key(ssl)
+                    self.assertEqual(key_check.call_count, 4)
+                else:
+                    with self.assertRaises(VerificationError):
+                        driver.check_current_key(ssl)
+
+    def test_key_guard_refuses_mismatched_key_or_certificate(self):
+        self.key_guard_patcher.stop()
+        ssl = self.root / "data/assets/ssl"
+        for mismatch in range(1, 4):
+            digests = ["ab" * 32] * 4
+            digests[mismatch] = "cd" * 32
+            with self.subTest(mismatch=mismatch), \
+                    patch.object(driver, "public_key_digest", side_effect=digests), \
+                    patch.object(driver, "validated_answer") as dns, \
+                    self.assertRaisesRegex(VerificationError, "do not match"):
+                driver.check_current_key(ssl)
+            dns.assert_not_called()
+
+    def test_guard_failure_prevents_reload_and_install(self):
+        pending = self.work / "reload-pending"
+        pending.touch()
+        with patch.object(driver, "check_current_key", side_effect=VerificationError("unsafe")), \
+                patch.object(driver, "reload_and_verify") as reload, \
+                patch.object(driver, "issue") as issue, self.assertRaises(VerificationError):
+            driver.run(self.root, self.work, True)
+        reload.assert_not_called()
+        issue.assert_not_called()
+        self.assertTrue(pending.exists())
+
+    def test_guard_failure_after_issuance_prevents_install(self):
+        self.key_guard.side_effect = [None, VerificationError("unsafe")]
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 1, b"Certificate will expire\n")), \
+                patch.object(driver, "issue", return_value="digest"), \
+                patch.object(driver, "install_same_key") as install, \
+                self.assertRaises(VerificationError):
+            driver.run(self.root, self.work)
+        install.assert_not_called()
+        self.assertFalse((self.work / "reload-pending").exists())
 
     def test_acme_reenabled_during_issuance_prevents_install(self):
         def issue(*args, **kwargs):

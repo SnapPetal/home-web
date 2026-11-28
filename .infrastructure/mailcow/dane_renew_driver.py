@@ -15,9 +15,9 @@ import tempfile
 from pathlib import Path
 
 from dane_issue import issue
-from dane_key_guard import HOSTNAME
+from dane_key_guard import HOSTNAME, public_key_digest
 from dane_renewal import install_same_key
-from dane_verify import VerificationError
+from dane_verify import VerificationError, tlsa_records, validated_answer
 
 RENEW_BEFORE = 30 * 24 * 60 * 60
 SCRATCH_MARKER = "mailcow-dane-renewal-scratch-v1\n"
@@ -191,6 +191,26 @@ def synchronize_sni_certificate(ssl):
     install_same_key(domain, ssl / "cert.pem", ssl / "cert.pem", ssl / "key.pem")
 
 
+def check_current_key(ssl):
+    digest = public_key_digest(ssl / "key.pem")
+    for path, is_certificate in (
+        (ssl / "cert.pem", True),
+        (ssl / HOSTNAME / "key.pem", False),
+        (ssl / HOSTNAME / "cert.pem", True),
+    ):
+        if public_key_digest(path, certificate=is_certificate) != digest:
+            raise VerificationError(f"Mailcow certificate and keys do not match: {path}")
+    answers = []
+    for resolver in ("1.1.1.1", "8.8.8.8"):
+        records = validated_answer("_25._tcp." + HOSTNAME, "TLSA", resolver, allow_absent=True)
+        allowed = {record.split()[-1] for record in tlsa_records(records)}
+        if allowed and digest not in allowed:
+            raise VerificationError(f"active key is not in the validated TLSA RRset at {resolver}")
+        answers.append(bool(allowed))
+    if answers[0] != answers[1]:
+        raise VerificationError("DNSSEC resolvers disagree about TLSA presence")
+
+
 def run(root, work, force=False, token_file=None):
     root = Path(root)
     work = Path(work)
@@ -209,6 +229,7 @@ def run(root, work, force=False, token_file=None):
         cert = ssl / "cert.pem"
         key = ssl / "key.pem"
         pending = work / "reload-pending"
+        check_current_key(ssl)
         if pending.exists():
             synchronize_sni_certificate(ssl)
             reload_and_verify(root, cert)
@@ -233,6 +254,7 @@ def run(root, work, force=False, token_file=None):
             internal_acme_disabled(root / "mailcow.conf")
             no_compose_certificate_writers(root, ssl)
             no_certificate_writers(ssl)
+            check_current_key(ssl)
             fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
             try:
                 os.fsync(fd)

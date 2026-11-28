@@ -121,6 +121,13 @@ mail hostname SNI and without SNI. A failed check leaves the marker for retry.
 Mailcow Postfix uses a separate hostname-specific SNI certificate, so the
 driver synchronizes that same-key certificate before restarting services and
 repeats the synchronization when recovering an interrupted reload.
+Before a reload or issuance, and again before installation, the driver checks
+that the root and SNI certificates and keys use the same public key. It also
+requires DNSSEC-validated TLSA answers from both 1.1.1.1 and 8.8.8.8: both
+must report absence, or both must include the active key. A DNS failure,
+disagreement about presence, or key mismatch stops the run. These checks do
+not prevent other writers from changing keys or prove that cached TLSA answers
+have expired; they are not a rollover guard.
 It requires internal ACME to be disabled and refuses if either the resolved
 Compose configuration or any existing Docker container has a writable mount
 of the SSL directory. The installed Compose override makes the internal ACME
