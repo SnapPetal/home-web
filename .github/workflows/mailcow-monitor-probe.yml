@@ -2,7 +2,7 @@ name: Mailcow certificate monitor
 
 on:
   schedule:
-    - cron: "*/20 * * * *"
+    - cron: "7,27,47 * * * *"
   workflow_dispatch:
     inputs:
       expect_tlsa:

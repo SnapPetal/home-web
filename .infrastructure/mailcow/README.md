@@ -66,10 +66,10 @@ for a Cloudflare API token. Replace its placeholder with JSON
 token in Git. Give the token DNS edit permission for the `thonbecker.biz` zone
 only. This permission can edit other records in that zone as well.
 
-Nothing currently reads the secret or configures TLSA records. Do not publish a
-TLSA record until certificate renewal, DNSSEC validation, key rollover, and
-failure alerts have been implemented and verified; a stale TLSA record can
-prevent mail delivery.
+The manual `dane_issue.py` tool reads the secret. No automated service reads
+it or configures TLSA records. Do not publish a TLSA record until certificate
+renewal, DNSSEC validation, key rollover, and failure alerts have been
+implemented and verified; a stale TLSA record can prevent mail delivery.
 
 `dane_candidate.py --cert <leaf.pem> --chain <chain.pem> --key <key.pem>`
 validates a staged certificate against the system trust store, its private key,
@@ -119,8 +119,11 @@ should result in an alert before expiry, rather than only seven days before.
 This is not a direct check of ACME errors. The monitor
 expects a DNSSEC-validated absence of TLSA by default; `--expect-tlsa` instead
 requires TLSA and checks it against SMTP. The Mailcow certificate monitor
-workflow runs from a GitHub runner every 20 minutes and opens an assigned
-GitHub issue on failure. GitHub scheduling can be delayed or disabled, and
+workflow is configured to run from a GitHub runner every 20 minutes and open
+an assigned GitHub issue on failure. Manual success and incident creation
+have been verified, but a scheduled run has not yet been observed. GitHub
+scheduling can be delayed or disabled; the schedule avoids the start of each
+hour to reduce congestion, but does not guarantee execution. Also,
 issue notifications depend on the owner's GitHub notification settings. The
 monitor does not check whether the workflow itself stops running. It does not guard
 activation or implement rollover.
