@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Issue a staging certificate for a new Mailcow key without installing it."""
+"""Issue a Mailcow certificate for a staged key without installing it."""
 
 import argparse
 import json
@@ -22,11 +22,14 @@ def command(args, timeout=30):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
-def issue(directory, ca_file, reuse_key=None):
+def issue(directory, ca_file, reuse_key=None, production=False):
     directory = Path(directory)
     if not directory.is_absolute():
         raise VerificationError("candidate directory must be absolute")
-    if not ca_file.is_file():
+    if production:
+        if ca_file is not None:
+            raise VerificationError("production issuance must use the system trust store")
+    elif ca_file is None or not ca_file.is_file():
         raise VerificationError("staging CA file is missing")
 
     secret_text = command([
@@ -53,10 +56,15 @@ def issue(directory, ca_file, reuse_key=None):
         with os.fdopen(fd, "w", encoding="utf-8") as file:
             file.write("dns_cloudflare_api_token = " + token + "\n")
         del token
-        container = command([
+        options = [
             "docker", "create", "--user", f"{os.getuid()}:{os.getgid()}",
             "--mount", f"type=bind,src={directory},dst=/work",
-            IMAGE, "certonly", "--staging", "--non-interactive", "--agree-tos",
+            IMAGE, "certonly",
+        ]
+        if not production:
+            options.append("--staging")
+        options.extend([
+            "--non-interactive", "--agree-tos",
             "--email", "thon.becker@gmail.com", "--dns-cloudflare",
             "--dns-cloudflare-credentials", "/work/credentials.ini",
             "--dns-cloudflare-propagation-seconds", "120",
@@ -64,7 +72,8 @@ def issue(directory, ca_file, reuse_key=None):
             "--logs-dir", "/work/logs", "--csr", "/work/request.pem",
             "--cert-path", "/work/cert.pem", "--chain-path", "/work/chain.pem",
             "--fullchain-path", "/work/fullchain.pem",
-        ]).strip()
+        ])
+        container = command(options).strip()
         if not container:
             raise VerificationError("Docker did not return a container ID")
         command(["docker", "start", "-a", container], timeout=600)
@@ -84,17 +93,21 @@ def issue(directory, ca_file, reuse_key=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="new absolute private directory")
-    parser.add_argument("--staging-ca", type=Path, required=True,
-                        help="Let’s Encrypt staging root, used only for validation")
+    environment = parser.add_mutually_exclusive_group(required=True)
+    environment.add_argument("--staging-ca", type=Path,
+                             help="Let’s Encrypt staging root, used only for validation")
+    environment.add_argument("--production", action="store_true",
+                             help="issue a real certificate, validating with the system trust store")
     parser.add_argument("--reuse-key", type=Path, help="reuse a protected key for staged renewal")
     args = parser.parse_args()
     try:
-        digest = issue(args.directory, args.staging_ca, args.reuse_key)
+        digest = issue(args.directory, args.staging_ca, args.reuse_key, args.production)
     except (VerificationError, OSError, subprocess.SubprocessError) as error:
-        print(f"Staging issuance failed ({type(error).__name__}); inspect protected logs "
+        print(f"Certificate issuance failed ({type(error).__name__}); inspect protected logs "
               "and temporary DNS challenge records.", file=sys.stderr)
         return 1
-    print(f"Validated staging certificate in {args.directory}; SHA-256 SPKI: {digest}")
+    kind = "production" if args.production else "staging"
+    print(f"Validated {kind} certificate in {args.directory}; SHA-256 SPKI: {digest}")
     return 0
 
 

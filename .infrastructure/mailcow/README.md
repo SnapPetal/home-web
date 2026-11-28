@@ -95,7 +95,15 @@ credential file, container or challenge records; inspect and remove those
 explicitly. Certbot cleanup can fail independently of issuance, so verify
 challenge records after the run. The tool does not activate a certificate or
 publish TLSA and is not automated renewal. Its optional `--reuse-key` exercises
-same-key renewal against the staging CA, not production.
+same-key renewal against the staging CA.
+
+The explicit `--production` option instead obtains a publicly trusted
+certificate and validates it using the system trust store, without installing
+it. Production issuance is subject to Let's Encrypt rate limits; do not
+repeatedly issue certificates. It creates DNS-01 challenge records but does not
+write TLSA records or modify Mailcow. The optional `--reuse-key` also works
+with production issuance. This alone is not automated renewal or a safe
+cutover; do not activate a candidate until all rollout safeguards are in place.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,

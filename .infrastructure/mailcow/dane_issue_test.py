@@ -66,6 +66,21 @@ class IssueTests(unittest.TestCase):
             self.assertEqual(dane_issue.issue(self.candidate, self.ca, key), "digest")
         self.assertFalse((self.candidate / "credentials.ini").exists())
 
+    def test_production_uses_system_trust_and_no_staging_flag(self):
+        with patch.object(dane_issue, "command", side_effect=self.command), \
+                patch.object(dane_issue, "create_candidate", side_effect=self.create), \
+                patch.object(dane_issue, "validate_candidate", return_value="digest") as validate:
+            self.assertEqual(dane_issue.issue(self.candidate, None, production=True), "digest")
+        self.assertNotIn("--staging", self.calls[1])
+        self.assertIsNone(validate.call_args.args[3])
+        self.assertFalse((self.candidate / "credentials.ini").exists())
+
+    def test_production_rejects_custom_trust_root_before_reading_secrets(self):
+        with patch.object(dane_issue, "command") as command, \
+                self.assertRaises(VerificationError):
+            dane_issue.issue(self.candidate, self.ca, production=True)
+        command.assert_not_called()
+
     def test_failed_or_timed_out_certbot_is_removed(self):
         for error in (subprocess.CalledProcessError(1, ["docker"]),
                       subprocess.TimeoutExpired(["docker"], 600)):
