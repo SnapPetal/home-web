@@ -30,6 +30,22 @@ root=/opt/mailcow-dockerized
 key_id_file=/etc/mailcow/reader-access-key-id
 secret_file=/etc/mailcow/reader-secret-access-key
 
+if [ -e /var/lib/mailcow-dane/external-acme-enabled ]; then
+  python3 - "$root/mailcow.conf" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+if not path.is_file():
+    sys.exit("External ACME is enabled; refusing to recreate a missing mailcow.conf")
+lines = path.read_text(encoding="utf-8").splitlines()
+values = [line.partition("=")[2].strip() for line in lines
+          if line.partition("=")[1] and line.partition("=")[0].strip() == "SKIP_LETS_ENCRYPT"]
+if values != ["y"] or not any(line.startswith("API_KEY=") for line in lines):
+    sys.exit("External ACME is enabled; refusing to overwrite or use unsafe mailcow.conf")
+PY
+fi
+
 if [ ! -s "$key_id_file" ] || [ ! -s "$secret_file" ]; then
   echo "mailcow reader credentials are not on disk yet" >&2
   exit 1
@@ -181,11 +197,15 @@ conf_lines = [
 ]
 conf_path = root / "mailcow.conf"
 if not conf_path.exists():
+    if Path("/var/lib/mailcow-dane/external-acme-enabled").exists():
+        sys.exit("External ACME is enabled; refusing to recreate mailcow.conf")
     print("mailcow.conf is not on disk yet", file=sys.stderr)
     sys.exit(2)
 # Database passwords are fixed once mailcow has started. Do not rewrite them.
 existing = conf_path.read_text(encoding="utf-8")
 if "API_KEY=" not in existing:
+    if Path("/var/lib/mailcow-dane/external-acme-enabled").exists():
+        sys.exit("External ACME is enabled; refusing to overwrite mailcow.conf")
     conf_path.write_text("\n".join(conf_lines), encoding="utf-8")
     conf_path.chmod(0o600)
 
@@ -223,6 +243,10 @@ case $? in
   0) ;;
   2)
     set -e
+    if [ -e /var/lib/mailcow-dane/external-acme-enabled ]; then
+      echo "External ACME is enabled; refusing Mailcow bootstrap" >&2
+      exit 1
+    fi
     if [ ! -d "$root/.git" ]; then
       git clone --branch "$git_ref" --depth 1 \
         https://github.com/mailcow/mailcow-dockerized.git "$root"
@@ -298,6 +322,8 @@ ENABLE_IPV6=false
 DISABLE_NETFILTER_ISOLATION_RULE=n
 """
 path = root / "mailcow.conf"
+if Path("/var/lib/mailcow-dane/external-acme-enabled").exists():
+    raise SystemExit("External ACME is enabled; refusing Mailcow bootstrap")
 path.write_text(text, encoding="utf-8")
 path.chmod(0o600)
 link = root / ".env"

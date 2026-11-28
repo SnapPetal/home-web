@@ -60,8 +60,10 @@ if [ "$SCENARIO" = success ]; then
   grep -qx new-certificate "$ssl/cert.pem"
   grep -q 'read_only: true' "$root/compose.override.yaml"
   grep -q '^enable --now mailcow-dane-renew.timer$' /tmp/systemctl.log
+  [ -f /var/lib/mailcow-dane/external-acme-enabled ]
 else
   [ "$rc" -ne 0 ]
+  [ ! -e /var/lib/mailcow-dane/external-acme-enabled ]
   grep -qx 'SKIP_LETS_ENCRYPT=n' "$root/mailcow.conf"
   grep -qx old-certificate "$ssl/cert.pem"
   grep -qx old-sni-certificate "$ssl/mail.thonbecker.biz/cert.pem"

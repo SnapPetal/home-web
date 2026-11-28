@@ -174,6 +174,11 @@ certificate expires February 26, 2027. Local SNI and non-SNI certificate
 checks passed on all five ports, and public SMTP checks passed through two
 DNSSEC resolvers. One subsequent check of port 587 timed out; a repeat passed.
 Investigate recurring timeouts rather than treating a failed check as success.
+The root-only `/var/lib/mailcow-dane/external-acme-enabled` marker makes
+`mailcow-apply` refuse to bootstrap or rewrite a missing or unsafe
+`mailcow.conf` while external ACME is in use. The marker must remain in place
+across reboots and restores; removing it is a deliberate recovery operation,
+not an automated rollback. It is not a guard against other host-side writers.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,

@@ -7,6 +7,7 @@ root=/opt/mailcow-dockerized
 backup=/var/lib/mailcow-dane/pre-external-acme
 override="$root/compose.override.yaml"
 ssl="$root/data/assets/ssl"
+mode_marker=/var/lib/mailcow-dane/external-acme-enabled
 changed=0
 timers_stopped=0
 
@@ -29,6 +30,8 @@ rollback() {
         docker compose up -d --no-deps --force-recreate acme-mailcow || exit 1
         PYTHONPATH=/usr/local/lib/mailcow-dane python3 -c \
           'from pathlib import Path; from dane_renew_driver import reload_and_verify; reload_and_verify(Path("/opt/mailcow-dockerized"), Path("/opt/mailcow-dockerized/data/assets/ssl/cert.pem"))'
+        rm -f -- "$mode_marker" || exit 1
+        sync -f /var/lib/mailcow-dane || exit 1
       ); then
         echo "Rollback failed; Mailcow needs immediate manual recovery" >&2
       fi
@@ -51,6 +54,7 @@ test -f "$backup/cert.pem"
 test -f "$backup/key.pem"
 test -f "$backup/sni-cert.pem"
 test -f "$backup/sni-key.pem"
+test ! -e "$mode_marker"
 cmp -s "$backup/mailcow.conf" "$root/mailcow.conf"
 cmp -s "$backup/cert.pem" "$ssl/cert.pem"
 cmp -s "$backup/key.pem" "$ssl/key.pem"
@@ -78,6 +82,9 @@ if systemctl is-active --quiet mailcow-apply.service || systemctl is-active --qu
 fi
 
 changed=1
+install -m 600 /dev/null "$mode_marker"
+sync -f "$mode_marker"
+sync -f /var/lib/mailcow-dane
 cat > "$override" <<'EOF'
 services:
   acme-mailcow:
