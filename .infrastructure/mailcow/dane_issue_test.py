@@ -54,6 +54,18 @@ class IssueTests(unittest.TestCase):
             self.candidate / "chain.pem", self.ca,
         )
 
+    def test_issue_can_reuse_a_key(self):
+        key = self.root / "previous.key"
+        def create(directory, reuse_key):
+            self.assertEqual(reuse_key, key)
+            directory.mkdir(mode=0o700)
+
+        with patch.object(dane_issue, "command", side_effect=self.command), \
+                patch.object(dane_issue, "create_candidate", side_effect=create), \
+                patch.object(dane_issue, "validate_candidate", return_value="digest"):
+            self.assertEqual(dane_issue.issue(self.candidate, self.ca, key), "digest")
+        self.assertFalse((self.candidate / "credentials.ini").exists())
+
     def test_failed_or_timed_out_certbot_is_removed(self):
         for error in (subprocess.CalledProcessError(1, ["docker"]),
                       subprocess.TimeoutExpired(["docker"], 600)):

@@ -22,7 +22,7 @@ def command(args, timeout=30):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
-def issue(directory, ca_file):
+def issue(directory, ca_file, reuse_key=None):
     directory = Path(directory)
     if not directory.is_absolute():
         raise VerificationError("candidate directory must be absolute")
@@ -42,7 +42,10 @@ def issue(directory, ca_file):
         raise VerificationError("Cloudflare token is missing or invalid")
     del secret_text
 
-    create_candidate(directory)
+    if reuse_key is None:
+        create_candidate(directory)
+    else:
+        create_candidate(directory, reuse_key)
     credential = directory / "credentials.ini"
     container = None
     try:
@@ -83,9 +86,10 @@ def main():
     parser.add_argument("directory", type=Path, help="new absolute private directory")
     parser.add_argument("--staging-ca", type=Path, required=True,
                         help="Let’s Encrypt staging root, used only for validation")
+    parser.add_argument("--reuse-key", type=Path, help="reuse a protected key for staged renewal")
     args = parser.parse_args()
     try:
-        digest = issue(args.directory, args.staging_ca)
+        digest = issue(args.directory, args.staging_ca, args.reuse_key)
     except (VerificationError, OSError, subprocess.SubprocessError) as error:
         print(f"Staging issuance failed ({type(error).__name__}); inspect protected logs "
               "and temporary DNS challenge records.", file=sys.stderr)

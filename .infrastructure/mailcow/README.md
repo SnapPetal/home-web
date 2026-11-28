@@ -79,7 +79,9 @@ It does not publish DNS, verify propagation, or install a certificate.
 `dane_stage.py <absolute-new-directory>` creates a private RSA key and CSR for
 those hostnames in a new mode-0700 directory, without overwriting an existing
 directory or contacting a CA. Protect and back up the private key before using
-it. This staging helper is not a DNS rollover or activation guard.
+it. `--reuse-key <private-key>` copies an owned, mode-0600 private key into
+the new directory and creates a CSR for the same key, for testing renewal
+without rotation. This staging helper is not a DNS rollover or activation guard.
 
 `dane_issue.py <absolute-new-directory> --staging-ca <root.pem>` uses that
 helper and the reserved Cloudflare token to obtain and validate a Let's Encrypt
@@ -92,7 +94,8 @@ and must never be installed. An abrupt machine failure can leave the temporary
 credential file, container or challenge records; inspect and remove those
 explicitly. Certbot cleanup can fail independently of issuance, so verify
 challenge records after the run. The tool does not activate a certificate or
-publish TLSA and is not automated renewal.
+publish TLSA and is not automated renewal. Its optional `--reuse-key` exercises
+same-key renewal against the staging CA, not production.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,

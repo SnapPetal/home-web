@@ -59,6 +59,31 @@ class StageTests(unittest.TestCase):
         with self.assertRaises(VerificationError):
             dane_stage.create_candidate(Path("relative-candidate"))
 
+    def test_reuses_key_in_new_private_directory(self):
+        source = self.candidate / "key.pem"
+        destination = self.root / "renewal"
+        self.assertEqual(dane_stage.create_candidate(destination, source), self.digest)
+        self.assertEqual((destination / "key.pem").read_bytes(), source.read_bytes())
+        self.assertEqual((destination / "key.pem").stat().st_mode & 0o777, 0o600)
+        result = subprocess.run(
+            ["openssl", "req", "-in", str(destination / "request.pem"), "-noout", "-verify"],
+            capture_output=True, check=True,
+        )
+        self.assertIn(b"Certificate request self-signature verify OK", result.stdout + result.stderr)
+
+    def test_rejects_public_or_symlinked_key(self):
+        insecure = self.root / "insecure.key"
+        insecure.write_bytes((self.candidate / "key.pem").read_bytes())
+        insecure.chmod(0o644)
+        with self.assertRaises(VerificationError):
+            dane_stage.create_candidate(self.root / "insecure-renewal", insecure)
+        link = self.root / "key-link"
+        link.symlink_to(self.candidate / "key.pem")
+        with self.assertRaises(OSError):
+            dane_stage.create_candidate(self.root / "linked-renewal", link)
+        self.assertFalse((self.root / "insecure-renewal").exists())
+        self.assertFalse((self.root / "linked-renewal").exists())
+
     def test_generation_failure_fails_and_restores_umask(self):
         directory = self.root / "failed"
         original = os.umask(0o027)
