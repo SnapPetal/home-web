@@ -1,5 +1,6 @@
 import subprocess
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +23,9 @@ class DriverTests(unittest.TestCase):
         self.guard = patch.object(driver, "no_certificate_writers")
         self.guard.start()
         self.addCleanup(self.guard.stop)
+        self.compose_guard = patch.object(driver, "no_compose_certificate_writers")
+        self.compose_guard.start()
+        self.addCleanup(self.compose_guard.stop)
 
     def test_refuses_enabled_missing_duplicate_and_invalid_acme_settings(self):
         for value in ("SKIP_LETS_ENCRYPT=n\n", "", "SKIP_LETS_ENCRYPT=y\nSKIP_LETS_ENCRYPT=n\n",
@@ -133,6 +137,61 @@ class DriverTests(unittest.TestCase):
             subprocess.CompletedProcess([], 0, json.dumps(data), ""),
         ]):
             driver.no_certificate_writers(ssl)
+        data[0]["Mounts"][0].update(Type="volume", RW=True)
+        with patch.object(driver.subprocess, "run", side_effect=[
+            subprocess.CompletedProcess([], 0, "container-id\n", ""),
+            subprocess.CompletedProcess([], 0, json.dumps(data), ""),
+        ]), self.assertRaises(VerificationError):
+            driver.no_certificate_writers(ssl)
+
+    def test_compose_guard_requires_disabled_acme_and_readonly_mounts(self):
+        self.compose_guard.stop()
+        ssl = self.root / "data/assets/ssl"
+        ssl.mkdir(parents=True)
+        config = {"services": {"acme-mailcow": {
+            "environment": {"SKIP_LETS_ENCRYPT": "y"},
+            "volumes": [{"type": "bind", "source": str(ssl),
+                         "target": "/var/lib/acme", "read_only": True}],
+        }}, "volumes": {}}
+        def verify():
+            response = subprocess.CompletedProcess([], 0, json.dumps(config), "")
+            with patch.object(driver.subprocess, "run", return_value=response):
+                driver.no_compose_certificate_writers(self.root, ssl)
+        verify()
+        config["services"]["acme-mailcow"]["volumes"][0]["read_only"] = False
+        with self.assertRaises(VerificationError):
+            verify()
+        config["services"]["acme-mailcow"]["volumes"][0]["read_only"] = True
+        config["services"]["acme-mailcow"]["environment"]["SKIP_LETS_ENCRYPT"] = "n"
+        with self.assertRaises(VerificationError):
+            verify()
+        config["services"]["acme-mailcow"]["environment"]["SKIP_LETS_ENCRYPT"] = "y"
+        config["volumes"]["danger"] = {"driver_opts": {"device": str(ssl.parent)}}
+        config["services"]["acme-mailcow"]["volumes"].append(
+            {"type": "volume", "source": "danger", "target": "/other"})
+        with self.assertRaises(VerificationError):
+            verify()
+
+    @unittest.skipUnless(shutil.which("docker"), "Docker Compose is unavailable")
+    def test_compose_override_replaces_acme_mount(self):
+        self.compose_guard.stop()
+        (self.root / "compose.yaml").write_text(
+            "services:\n"
+            "  acme-mailcow:\n"
+            "    image: example\n"
+            "    environment:\n"
+            "      SKIP_LETS_ENCRYPT: 'y'\n"
+            "    volumes:\n"
+            "      - ./data/assets/ssl:/var/lib/acme:rw\n"
+        )
+        shutil.copyfile(Path(__file__).with_name("dane-compose-override.yml"),
+                        self.root / "compose.override.yaml")
+        ssl = self.root / "data/assets/ssl"
+        ssl.mkdir(parents=True)
+        driver.no_compose_certificate_writers(self.root, ssl)
+        (self.root / "compose.override.yaml").unlink()
+        with self.assertRaises(VerificationError):
+            driver.no_compose_certificate_writers(self.root, ssl)
 
 
 if __name__ == "__main__":

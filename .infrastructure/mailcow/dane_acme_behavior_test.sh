@@ -59,7 +59,11 @@ set -e
 echo "Missing per-domain key caused renewal with the shared key."
 CONTAINER
 
-docker run --rm --network none -i --entrypoint /bin/bash "$image" <<'CONTAINER'
+ssl_test_dir=$(mktemp -d)
+trap 'rmdir "$ssl_test_dir"' EXIT
+docker run --rm --network none -i \
+  --mount "type=bind,src=$ssl_test_dir,dst=/var/lib/acme,readonly" \
+  --entrypoint /bin/bash "$image" <<'CONTAINER'
 set -euo pipefail
 mkdir -p /tmp/stubs /var/lib/acme
 cat > /tmp/stubs/redis-cli <<'STUB'
@@ -79,5 +83,5 @@ grep -q "SKIP_LETS_ENCRYPT=y, skipping Let's Encrypt" /tmp/acme-skip.log
 [ ! -e /var/lib/acme/cert.pem ]
 [ ! -e /var/lib/acme/key.pem ]
 [ ! -e /var/lib/acme/acme/key.pem ]
-echo "Disabled internal ACME did not create fallback certificate or keys."
+echo "Disabled internal ACME starts with a read-only SSL mount and creates no fallback files."
 CONTAINER

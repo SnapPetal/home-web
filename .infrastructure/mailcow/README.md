@@ -113,10 +113,14 @@ failed reload. It is not installed on the host and is not a cutover mechanism.
 
 `dane_renew_driver.py` connects production issuance, same-key installation and
 container restart, with a durable pending marker to retry interrupted restarts.
-It requires internal ACME to be disabled and refuses if any existing Docker
-container has a writable bind mount of the SSL directory. It is not installed
-or scheduled on the host. This check is not a permanent guard against a new
-container or other host processes writing certificates; a coordinated cutover
+It requires internal ACME to be disabled and refuses if either the resolved
+Compose configuration or any existing Docker container has a writable mount
+of the SSL directory. `dane-compose-override.yml` is a proposed Compose
+override that makes the ACME container's SSL mount read-only; it is not
+installed. It must not be used by itself to switch off Mailcow ACME. The driver
+is not installed or scheduled on the host. The checks are point-in-time checks,
+not permanent guards against changed Compose files, independently created
+containers, or host processes writing certificates. A coordinated cutover
 must prevent those writers. Renewal failures and DNS cleanup also need
 independent alerts.
 

@@ -28,6 +28,37 @@ def internal_acme_disabled(config):
         raise VerificationError("mailcow.conf must explicitly disable internal ACME")
 
 
+def overlaps(source, ssl):
+    source = Path(source).resolve()
+    ssl = ssl.resolve()
+    return source == ssl or source in ssl.parents or ssl in source.parents
+
+
+def no_compose_certificate_writers(root, ssl):
+    result = subprocess.run(
+        ["docker", "compose", "config", "--format", "json"], cwd=root,
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    try:
+        config = json.loads(result.stdout)
+        services = config["services"]
+        if services["acme-mailcow"]["environment"]["SKIP_LETS_ENCRYPT"] != "y":
+            raise VerificationError("Compose does not disable internal ACME")
+        for service in services.values():
+            for mount in service.get("volumes", []):
+                if mount.get("read_only") is True:
+                    continue
+                if mount["type"] == "bind" and overlaps(mount["source"], ssl):
+                    raise VerificationError("Compose has a writable certificate directory bind mount")
+                if mount["type"] == "volume":
+                    volume = config["volumes"][mount["source"]]
+                    device = volume.get("driver_opts", {}).get("device")
+                    if device and (not Path(device).is_absolute() or overlaps(device, ssl)):
+                        raise VerificationError("Compose has an unsafe writable volume device")
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise VerificationError("could not inspect Compose certificate configuration") from error
+
+
 def no_certificate_writers(ssl):
     listing = subprocess.run(
         ["docker", "ps", "-aq", "--no-trunc"], capture_output=True,
@@ -45,11 +76,9 @@ def no_certificate_writers(ssl):
             raise ValueError("incomplete container inspection")
         for container in containers:
             for mount in container["Mounts"]:
-                if mount["Type"] != "bind" or not mount["RW"]:
+                if mount["Type"] not in ("bind", "volume") or not mount["RW"]:
                     continue
-                source = Path(mount["Source"]).resolve()
-                ssl_path = ssl.resolve()
-                if source == ssl_path or source in ssl_path.parents or ssl_path in source.parents:
+                if overlaps(mount["Source"], ssl):
                     raise VerificationError("Docker container has a writable certificate directory mount")
     except (ValueError, KeyError, TypeError) as error:
         raise VerificationError("could not inspect all Docker mounts") from error
@@ -90,6 +119,7 @@ def run(root, work, force=False):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         internal_acme_disabled(root / "mailcow.conf")
         ssl = root / "data/assets/ssl"
+        no_compose_certificate_writers(root, ssl)
         no_certificate_writers(ssl)
         cert = ssl / "cert.pem"
         key = ssl / "key.pem"
@@ -109,6 +139,7 @@ def run(root, work, force=False):
         candidate = work / ("candidate-" + uuid.uuid4().hex)
         digest = issue(candidate, None, key, production=True)
         internal_acme_disabled(root / "mailcow.conf")
+        no_compose_certificate_writers(root, ssl)
         no_certificate_writers(ssl)
         fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
         try:

@@ -1,0 +1,7 @@
+services:
+  acme-mailcow:
+    volumes:
+      - type: bind
+        source: ./data/assets/ssl
+        target: /var/lib/acme
+        read_only: true
