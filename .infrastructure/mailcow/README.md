@@ -66,9 +66,9 @@ for a Cloudflare API token. Replace its placeholder with JSON
 token in Git. Give the token DNS edit permission for the `thonbecker.biz` zone
 only. This permission can edit other records in that zone as well.
 
-The manual `dane_issue.py` tool reads the secret. A private copy has been
-staged on the current host for the disabled renewal service. No automated
-service currently reads it or configures TLSA records. Do not publish a TLSA
+The manual `dane_issue.py` tool reads the secret. The active same-key renewal
+service uses a private copy on the current host; it does not configure TLSA
+records. Do not publish a TLSA
 record until certificate renewal, DNSSEC validation, key rollover, and failure alerts have been
 implemented and verified; a stale TLSA record can prevent mail delivery.
 
@@ -110,7 +110,8 @@ cutover; do not activate a candidate until all rollout safeguards are in place.
 it validates the candidate and active key, saves the previous certificate,
 then atomically replaces `cert.pem` without changing `key.pem`. It does not
 disable other writers, reload Mailcow, schedule renewal, or recover from a
-failed reload. It is not installed on the host and is not a cutover mechanism.
+failed reload. It is installed on the host as part of the renewal driver, but
+is not itself a cutover mechanism.
 
 `dane_renew_driver.py` connects production issuance, same-key installation and
 container restart, with a durable pending marker to retry interrupted restarts.
@@ -122,10 +123,9 @@ driver synchronizes that same-key certificate before restarting services and
 repeats the synchronization when recovering an interrupted reload.
 It requires internal ACME to be disabled and refuses if either the resolved
 Compose configuration or any existing Docker container has a writable mount
-of the SSL directory. `dane-compose-override.yml` is a proposed Compose
-override that makes the ACME container's SSL mount read-only; it is not
-installed. It must not be used by itself to switch off Mailcow ACME. The driver
-is staged on the host but not scheduled. The checks are point-in-time checks,
+of the SSL directory. The installed Compose override makes the internal ACME
+container's SSL mount read-only, and internal ACME is disabled. The driver
+is installed and scheduled. The checks are point-in-time checks,
 not permanent guards against changed Compose files, independently created
 containers, or host processes writing certificates. A coordinated cutover
 must prevent those writers. Renewal failures and DNS cleanup also need
@@ -144,23 +144,29 @@ instance's current AWS reader access to the DNS secret. A copy was delivered
 to `/etc/mailcow/dane-cloudflare.json` over SSM encrypted to a temporary
 host-generated key, and zone read access was verified. The file is root-owned
 mode 0600. It is not refreshed automatically when the Secrets Manager token
-rotates. Automated token rotation and service installation are not implemented.
+rotates. Automated token rotation is not implemented.
 
-`mailcow-dane-renew.service` and `mailcow-dane-renew.timer` are proposed
-systemd units for hourly renewal retries using a private token file. They are
-installed on the current host but disabled and inactive. Do not enable them
-until writer coordination, crash recovery, and independent alerting have been
-completed.
+`mailcow-dane-renew.service` and `mailcow-dane-renew.timer` provide hourly
+renewal retries using the private token file. They are installed and the timer
+is active on the current host. TLSA remains absent: writer coordination,
+crash recovery, and independent alerting are not yet sufficient for DANE.
 
 `cutover-external-acme.sh` is a one-time external-ACME cutover helper for use
 only while DNSSEC confirms production TLSA is absent. It requires the
-root-only pre-cutover backup and unchanged Mailcow configuration, certificate,
-and key; it refuses an existing Compose override. It pauses the existing
+root-only pre-cutover backup and unchanged Mailcow configuration, root and
+hostname-specific certificates, and keys; it refuses an existing Compose override. It pauses the existing
 maintenance timers, installs the read-only ACME mount, forces a same-key
 renewal and enables its timer. On ordinary failure it attempts to restore the
 backup and restarts the maintenance timers; an interrupted host or failed
 rollback still requires manual recovery. This is not a DANE activation or
 rotation guard.
+
+The cutover succeeded on November 28, 2026 after an initial attempt rolled
+back because Postfix served its separate SNI certificate. The active
+certificate expires February 26, 2027. Local SNI and non-SNI certificate
+checks passed on all five ports, and public SMTP checks passed through two
+DNSSEC resolvers. One subsequent check of port 587 timed out; a repeat passed.
+Investigate recurring timeouts rather than treating a failed check as success.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
