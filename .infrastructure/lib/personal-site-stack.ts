@@ -260,6 +260,17 @@ export class PersonalSiteStack extends Stack {
     );
     googleCalendarOauthClient.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
+    const googleCalendarAuthorization = new secretsmanager.CfnSecret(
+      this,
+      "GoogleCalendarAuthorization",
+      {
+        name: "personal-web/google-calendar-authorization",
+        description:
+          "Google Calendar refresh token and Booking calendar ID for PersonalWeb. Populated separately, not stored in git.",
+      },
+    );
+    googleCalendarAuthorization.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
     // Applied only when the secret is created. Fill it during the
     // maintenance window. Leave cutoverReady as "no" until DNS is ready.
     const runtimeSecret = new secretsmanager.Secret(

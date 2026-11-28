@@ -42,6 +42,8 @@ jobs:
           cache-dependency-path: .infrastructure/pnpm-lock.yaml
       - name: Test deployment safeguards
         run: python3 -m unittest discover -s .infrastructure/deployment -p '*_test.py' -v
+      - name: Test Google Calendar authorization
+        run: python3 .infrastructure/personal-site/authorize_google_calendar_test.py
       - name: Test SearXNG credential rotation
         run: python3 -m unittest discover -s .infrastructure/searxng/rotation -p '*_test.py' -v
       - name: Test SearXNG tunnel deployment
