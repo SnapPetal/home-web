@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry Mailcow certificate renewal hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5min
+Unit=mailcow-dane-renew.service
+
+[Install]
+WantedBy=timers.target

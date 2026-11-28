@@ -139,6 +139,11 @@ private regular file owned by the executing user, avoiding a need to grant the
 instance's current AWS reader access to the DNS secret. Secure token delivery,
 rotation, and service installation are not yet implemented.
 
+`mailcow-dane-renew.service` and `mailcow-dane-renew.timer` are proposed
+systemd units for hourly renewal retries using a private token file. They are
+not installed or enabled. Do not enable them until token delivery, writer
+coordination, crash recovery, and independent alerting have been completed.
+
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
 and `3 1 1` TLSA RRset, verifies SMTP STARTTLS on every address with SNI, and

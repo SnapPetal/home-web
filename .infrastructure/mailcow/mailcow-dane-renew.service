@@ -1,0 +1,14 @@
+[Unit]
+Description=Renew Mailcow certificate using its existing key
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+StateDirectory=mailcow-dane
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 /usr/local/lib/mailcow-dane/dane_renew_driver.py --token-file /etc/mailcow/dane-cloudflare.json
+TimeoutStartSec=30min
