@@ -249,6 +249,17 @@ export class PersonalSiteStack extends Stack {
     });
     accessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
+    const googleCalendarOauthClient = new secretsmanager.CfnSecret(
+      this,
+      "GoogleCalendarOauthClient",
+      {
+        name: "personal-web/google-calendar-oauth-client",
+        description:
+          "Google Calendar desktop OAuth client JSON for PersonalWeb booking. Populate separately; not stored in git.",
+      },
+    );
+    googleCalendarOauthClient.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
     // Applied only when the secret is created. Fill it during the
     // maintenance window. Leave cutoverReady as "no" until DNS is ready.
     const runtimeSecret = new secretsmanager.Secret(
