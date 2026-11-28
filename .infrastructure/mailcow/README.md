@@ -105,6 +105,12 @@ write TLSA records or modify Mailcow. The optional `--reuse-key` also works
 with production issuance. This alone is not automated renewal or a safe
 cutover; do not activate a candidate until all rollout safeguards are in place.
 
+`dane_renewal.py` provides a tested same-key certificate replacement primitive:
+it validates the candidate and active key, saves the previous certificate,
+then atomically replaces `cert.pem` without changing `key.pem`. It does not
+disable other writers, reload Mailcow, schedule renewal, or recover from a
+failed reload. It is not installed on the host and is not a cutover mechanism.
+
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
 and `3 1 1` TLSA RRset, verifies SMTP STARTTLS on every address with SNI, and
