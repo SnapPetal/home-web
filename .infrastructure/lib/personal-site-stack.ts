@@ -244,6 +244,24 @@ export class PersonalSiteStack extends Stack {
     );
     calendarTokenRead.attachToUser(props.servicesUser);
 
+    const googleCalendarRead = new iam.Policy(
+      this,
+      "GoogleCalendarSecretRead",
+      {
+        statements: [
+          new iam.PolicyStatement({
+            sid: "ReadGoogleCalendarSecrets",
+            actions: ["secretsmanager:GetSecretValue"],
+            resources: [
+              `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:personal-web/google-calendar-oauth-client-*`,
+              `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:personal-web/google-calendar-authorization-*`,
+            ],
+          }),
+        ],
+      },
+    );
+    googleCalendarRead.attachToUser(props.servicesUser);
+
     const accessKey = new iam.CfnAccessKey(this, "InstanceReaderAccessKey", {
       userName: reader.userName,
     });
