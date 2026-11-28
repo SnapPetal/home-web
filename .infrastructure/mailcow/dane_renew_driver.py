@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import uuid
@@ -137,26 +138,30 @@ def run(root, work, force=False):
         if due.returncode == 0 and not force:
             return False
         candidate = work / ("candidate-" + uuid.uuid4().hex)
-        digest = issue(candidate, None, key, production=True)
-        internal_acme_disabled(root / "mailcow.conf")
-        no_compose_certificate_writers(root, ssl)
-        no_certificate_writers(ssl)
-        fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
         try:
-            os.fsync(fd)
+            digest = issue(candidate, None, key, production=True)
+            internal_acme_disabled(root / "mailcow.conf")
+            no_compose_certificate_writers(root, ssl)
+            no_certificate_writers(ssl)
+            fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            fsync_dir = os.open(work, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fsync_dir)
+            finally:
+                os.close(fsync_dir)
+            installed = install_same_key(ssl, candidate / "cert.pem", candidate / "chain.pem", candidate / "key.pem")
+            if installed != digest:
+                raise VerificationError("installed key digest differs from the issued key")
+            reload_and_verify(root, cert)
+            clear_pending(work, pending)
+            return True
         finally:
-            os.close(fd)
-        fsync_dir = os.open(work, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(fsync_dir)
-        finally:
-            os.close(fsync_dir)
-        installed = install_same_key(ssl, candidate / "cert.pem", candidate / "chain.pem", candidate / "key.pem")
-        if installed != digest:
-            raise VerificationError("installed key digest differs from the issued key")
-        reload_and_verify(root, cert)
-        clear_pending(work, pending)
-        return True
+            if candidate.exists() or candidate.is_symlink():
+                shutil.rmtree(candidate)
     finally:
         os.close(lock)
 

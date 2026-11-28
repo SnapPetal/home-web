@@ -122,7 +122,10 @@ is not installed or scheduled on the host. The checks are point-in-time checks,
 not permanent guards against changed Compose files, independently created
 containers, or host processes writing certificates. A coordinated cutover
 must prevent those writers. Renewal failures and DNS cleanup also need
-independent alerts.
+independent alerts. The driver removes its candidate directory, including the
+copied private key, after ordinary success or failure. Abrupt termination can
+still leave candidate material and a Certbot container behind; crash cleanup
+is not implemented.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,

@@ -76,6 +76,31 @@ class DriverTests(unittest.TestCase):
             driver.run(self.root, self.work)
         install.assert_not_called()
 
+    def test_candidate_key_removed_after_success_or_issuance_failure(self):
+        for failure in ("none", "issuance", "reload"):
+            def issue(candidate, *args, **kwargs):
+                candidate.mkdir(mode=0o700)
+                (candidate / "key.pem").write_text("private key")
+                if failure == "issuance":
+                    raise VerificationError("issuance failed")
+                return "digest"
+
+            with self.subTest(failure=failure), \
+                    patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess(
+                        [], 1, b"Certificate will expire\n")), \
+                    patch.object(driver, "reload_and_verify", side_effect=(
+                        VerificationError("reload failed") if failure == "reload" else None)), \
+                    patch.object(driver, "issue", side_effect=issue), \
+                    patch.object(driver, "install_same_key", return_value="digest"):
+                if failure != "none":
+                    with self.assertRaises(VerificationError):
+                        driver.run(self.root, self.work)
+                else:
+                    self.assertTrue(driver.run(self.root, self.work))
+            self.assertEqual(list(self.work.glob("candidate-*")), [])
+            if failure == "reload":
+                self.assertTrue((self.work / "reload-pending").exists())
+
     def test_interrupted_reload_is_retried_before_expiry_check(self):
         pending = self.work / "reload-pending"
         pending.touch()
