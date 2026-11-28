@@ -3,6 +3,7 @@ Description=Renew Mailcow certificate using its existing key
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+OnFailure=mailcow-dane-renew-alert.service
 
 [Service]
 Type=oneshot

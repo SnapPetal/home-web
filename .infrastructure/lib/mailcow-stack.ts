@@ -262,6 +262,13 @@ export class MailcowStack extends Stack {
         ],
       }),
     );
+    reader.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "AlertOnCertificateRenewalFailure",
+        actions: ["sns:Publish"],
+        resources: [alertTopic.topicArn],
+      }),
+    );
     reader.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     const accessKey = new iam.CfnAccessKey(this, "InstanceReaderAccessKey", {

@@ -178,6 +178,10 @@ rotates. Automated token rotation is not implemented.
 renewal retries using the private token file. They are installed and the timer
 is active on the current host. TLSA remains absent: writer coordination,
 crash recovery, and independent alerting are not yet sufficient for DANE.
+The renewal unit's failure handler publishes a message to the existing
+`personal-server-alerts` topic, using the Mailcow reader credentials. If
+publishing fails, the alert service itself fails and logs the error in
+`journalctl -u mailcow-dane-renew-alert.service`.
 
 `cutover-external-acme.sh` is a one-time external-ACME cutover helper for use
 only while DNSSEC confirms production TLSA is absent. It requires the
