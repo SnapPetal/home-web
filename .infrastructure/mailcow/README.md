@@ -75,14 +75,14 @@ implemented and verified; a stale TLSA record can prevent mail delivery.
 A distinct unused successor key and CSR are staged on the Mailcow host at
 `/var/lib/mailcow-dane/next-key/` (root-only). They are not active or
 published. The key was staged after the latest automatic snapshot on November
-27, 2026; no independent backup or restoration of it has yet been verified.
-Do not publish its digest until the key is recoverable and the rollover and
-monitoring safeguards are complete. Never regenerate it after publication
-without retaining the old key and observing DNS cache overlap.
-The retained Secrets Manager secret `mailcow/dane-successor-key` is reserved
-for an independently protected backup; the Mailcow host and deploy role are
-not granted access to it. Secrets Manager charges apply. Creating the secret
-alone does not back up or verify the key.
+27, 2026. A copy is stored in the retained Secrets Manager secret
+`mailcow/dane-successor-key`; its retrieval and encrypted return to the host
+were checked against the staged key without activating it. The Mailcow host
+and deploy role are not granted access to the secret. Secrets Manager charges
+apply. This verification does not test full host recovery. Do not publish the
+digest until the rollover and monitoring safeguards are complete. Never
+regenerate the key after publication without retaining the old key and
+observing DNS cache overlap.
 
 `dane_candidate.py --cert <leaf.pem> --chain <chain.pem> --key <key.pem>`
 validates a staged certificate against the system trust store, its private key,
