@@ -4,8 +4,9 @@
 The instructions below are historical and must not be followed to redeploy it.
 Historical deployment sources and image pins are available in git at commit
 `caf5fd5e`; they are not part of the current deployment.
-`files.thonbecker.biz`, calendars, contacts, and PersonalWeb's booking CalDAV
-integration no longer work. OnlyOffice has also been retired.
+`files.thonbecker.biz`, calendars, contacts, and PersonalWeb's old booking
+CalDAV integration no longer work. PersonalWeb booking now uses Google
+Calendar. OnlyOffice has also been retired.
 
 The retained bucket `opencloud-files-thonbecker` queues current objects for
 Deep Archive immediately, and old versions after one day. Current objects
