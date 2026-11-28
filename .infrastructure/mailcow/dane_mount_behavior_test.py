@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Exercise atomic directory exchange with Docker bind mounts in isolation."""
 
-import ctypes
-import os
 import subprocess
 import tempfile
 from pathlib import Path
+
+from dane_directory_exchange import exchange
 
 IMAGE = (
     "ghcr.io/mailcow/acme@sha256:"
@@ -17,16 +17,6 @@ def docker(*args):
     return subprocess.run(
         ["docker", *args], check=True, capture_output=True, text=True, timeout=60,
     ).stdout.strip()
-
-
-def exchange(first, second):
-    libc = ctypes.CDLL(None, use_errno=True)
-    rename = libc.renameat2
-    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-    rename.restype = ctypes.c_int
-    if rename(-100, os.fsencode(first), -100, os.fsencode(second), 2):
-        error = ctypes.get_errno()
-        raise OSError(error, os.strerror(error))
 
 
 def main():
