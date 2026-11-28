@@ -1,4 +1,5 @@
 import subprocess
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +19,9 @@ class DriverTests(unittest.TestCase):
         self.work.mkdir(mode=0o700)
         self.config = self.root / "mailcow.conf"
         self.config.write_text("SKIP_LETS_ENCRYPT=y\n")
+        self.guard = patch.object(driver, "no_certificate_writers")
+        self.guard.start()
+        self.addCleanup(self.guard.stop)
 
     def test_refuses_enabled_missing_duplicate_and_invalid_acme_settings(self):
         for value in ("SKIP_LETS_ENCRYPT=n\n", "", "SKIP_LETS_ENCRYPT=y\nSKIP_LETS_ENCRYPT=n\n",
@@ -110,6 +114,25 @@ class DriverTests(unittest.TestCase):
         with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "wrong", "")), \
                 self.assertRaises(VerificationError):
             driver.reload_and_verify(self.root, cert)
+
+    def test_writer_guard_rejects_stopped_and_running_writable_mounts(self):
+        self.guard.stop()
+        ssl = self.root / "data/assets/ssl"
+        ssl.mkdir(parents=True)
+        for source in (ssl, ssl.parent, ssl / "nested"):
+            listing = subprocess.CompletedProcess([], 0, "container-id\n", "")
+            data = [{"Mounts": [{"Type": "bind", "RW": True, "Source": str(source)}]}]
+            inspected = subprocess.CompletedProcess([], 0, json.dumps(data), "")
+            with self.subTest(source=source), patch.object(
+                driver.subprocess, "run", side_effect=[listing, inspected]
+            ), self.assertRaises(VerificationError):
+                driver.no_certificate_writers(ssl)
+        data = [{"Mounts": [{"Type": "bind", "RW": False, "Source": str(ssl)}]}]
+        with patch.object(driver.subprocess, "run", side_effect=[
+            subprocess.CompletedProcess([], 0, "container-id\n", ""),
+            subprocess.CompletedProcess([], 0, json.dumps(data), ""),
+        ]):
+            driver.no_certificate_writers(ssl)
 
 
 if __name__ == "__main__":

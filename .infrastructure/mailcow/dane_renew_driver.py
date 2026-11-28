@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -25,6 +26,33 @@ def internal_acme_disabled(config):
             values.append(value.strip())
     if values != ["y"]:
         raise VerificationError("mailcow.conf must explicitly disable internal ACME")
+
+
+def no_certificate_writers(ssl):
+    listing = subprocess.run(
+        ["docker", "ps", "-aq", "--no-trunc"], capture_output=True,
+        text=True, timeout=30, check=True,
+    )
+    ids = listing.stdout.split()
+    if not ids:
+        raise VerificationError("no Docker containers found")
+    inspection = subprocess.run(
+        ["docker", "inspect", *ids], capture_output=True, text=True, timeout=30, check=True,
+    )
+    try:
+        containers = json.loads(inspection.stdout)
+        if not isinstance(containers, list) or len(containers) != len(ids):
+            raise ValueError("incomplete container inspection")
+        for container in containers:
+            for mount in container["Mounts"]:
+                if mount["Type"] != "bind" or not mount["RW"]:
+                    continue
+                source = Path(mount["Source"]).resolve()
+                ssl_path = ssl.resolve()
+                if source == ssl_path or source in ssl_path.parents or ssl_path in source.parents:
+                    raise VerificationError("Docker container has a writable certificate directory mount")
+    except (ValueError, KeyError, TypeError) as error:
+        raise VerificationError("could not inspect all Docker mounts") from error
 
 
 def clear_pending(work, pending):
@@ -62,6 +90,7 @@ def run(root, work, force=False):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         internal_acme_disabled(root / "mailcow.conf")
         ssl = root / "data/assets/ssl"
+        no_certificate_writers(ssl)
         cert = ssl / "cert.pem"
         key = ssl / "key.pem"
         pending = work / "reload-pending"
@@ -80,6 +109,7 @@ def run(root, work, force=False):
         candidate = work / ("candidate-" + uuid.uuid4().hex)
         digest = issue(candidate, None, key, production=True)
         internal_acme_disabled(root / "mailcow.conf")
+        no_certificate_writers(ssl)
         fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
         try:
             os.fsync(fd)
