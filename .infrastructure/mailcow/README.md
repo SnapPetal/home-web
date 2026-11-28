@@ -66,9 +66,10 @@ for a Cloudflare API token. Replace its placeholder with JSON
 token in Git. Give the token DNS edit permission for the `thonbecker.biz` zone
 only. This permission can edit other records in that zone as well.
 
-The manual `dane_issue.py` tool reads the secret. No automated service reads
-it or configures TLSA records. Do not publish a TLSA record until certificate
-renewal, DNSSEC validation, key rollover, and failure alerts have been
+The manual `dane_issue.py` tool reads the secret. A private copy has been
+staged on the current host for the disabled renewal service. No automated
+service currently reads it or configures TLSA records. Do not publish a TLSA
+record until certificate renewal, DNSSEC validation, key rollover, and failure alerts have been
 implemented and verified; a stale TLSA record can prevent mail delivery.
 
 `dane_candidate.py --cert <leaf.pem> --chain <chain.pem> --key <key.pem>`
@@ -136,14 +137,17 @@ Cloudflare records, which must be reviewed separately. The cleanup does not
 prove that a Docker API request interrupted during creation cannot race it.
 The optional `--token-file` reads the existing `{"token":"..."}` JSON from a
 private regular file owned by the executing user, avoiding a need to grant the
-instance's current AWS reader access to the DNS secret. Secure token delivery,
-rotation, and automated service installation are not yet implemented.
+instance's current AWS reader access to the DNS secret. A copy was delivered
+to `/etc/mailcow/dane-cloudflare.json` over SSM encrypted to a temporary
+host-generated key, and zone read access was verified. The file is root-owned
+mode 0600. It is not refreshed automatically when the Secrets Manager token
+rotates. Automated token rotation and service installation are not implemented.
 
 `mailcow-dane-renew.service` and `mailcow-dane-renew.timer` are proposed
 systemd units for hourly renewal retries using a private token file. They are
-installed on the current host but disabled and inactive. No token file has
-been installed. Do not enable them until token delivery, writer
-coordination, crash recovery, and independent alerting have been completed.
+installed on the current host but disabled and inactive. Do not enable them
+until writer coordination, crash recovery, and independent alerting have been
+completed.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
