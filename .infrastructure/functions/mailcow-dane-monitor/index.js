@@ -55,7 +55,7 @@ function tlsa(records) {
   });
 }
 
-function smtp(address, servername, allowed, port = 25) {
+function smtp(address, servername, allowed, port = 587) {
   return new Promise((resolve, reject) => {
     let socket;
     let buffer = "";

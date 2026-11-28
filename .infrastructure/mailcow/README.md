@@ -222,7 +222,10 @@ monitor does not check whether the workflow itself stops running. It does not gu
 activation or implement rollover.
 
 An independent AWS Lambda probe runs every 20 minutes and checks the public MX,
-SMTP certificates and TLSA state through Cloudflare and Google DNS-over-HTTPS.
+SMTP submission certificates on port 587, and TLSA state through Cloudflare and
+Google DNS-over-HTTPS. AWS restricts outbound port 25, so this probe does not
+verify that the actual inbound SMTP port 25 is serving the same certificate;
+the separate public GitHub probe covers port 25.
 It trusts those resolvers' authenticated DNSSEC validation results rather than
 validating DNSSEC locally. CloudWatch alarms report probe failures
 or missing invocations to the existing `personal-server-alerts` SNS topic,
