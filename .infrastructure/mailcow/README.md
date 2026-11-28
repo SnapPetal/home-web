@@ -233,6 +233,12 @@ whose email subscription is `thon.becker@gmail.com`. This adds Lambda,
 CloudWatch and SNS usage charges. The Lambda's `EXPECT_TLSA` is currently
 `false`; publishing TLSA requires changing it to `true` as part of the
 coordinated rollout. Neither monitor prevents unsafe key changes.
+The SNS topic policy belongs to the separate `PersonalAwsDailyHealth`
+CloudFormation stack. Its `AllowMailcowCertificateAlarms` statement was added
+to that stack's deployed template for the two current Mailcow alarm ARNs.
+Preserve the statement when updating that stack, and update it if the alarms
+are replaced; otherwise CloudWatch cannot send the notifications. A test
+alarm successfully published to the topic on November 28, 2026.
 
 The scheduled job expects no TLSA unless the repository variable
 `MAILCOW_DANE_EXPECT_TLSA` is explicitly `true`. Change that only as part of
