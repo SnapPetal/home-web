@@ -30,6 +30,9 @@ class DriverTests(unittest.TestCase):
         self.cleanup = patch.object(driver, "cleanup_abandoned")
         self.cleanup.start()
         self.addCleanup(self.cleanup.stop)
+        self.remove_containers = patch.object(driver, "remove_renewal_containers")
+        self.remove_containers.start()
+        self.addCleanup(self.remove_containers.stop)
 
     def test_refuses_enabled_missing_duplicate_and_invalid_acme_settings(self):
         for value in ("SKIP_LETS_ENCRYPT=n\n", "", "SKIP_LETS_ENCRYPT=y\nSKIP_LETS_ENCRYPT=n\n",
@@ -110,6 +113,7 @@ class DriverTests(unittest.TestCase):
 
     def test_abandoned_cleanup_removes_only_marked_scratch_after_containers(self):
         self.cleanup.stop()
+        self.remove_containers.stop()
         scratch = self.work / "candidate-abandoned"
         scratch.mkdir(mode=0o700)
         (scratch / ".mailcow-dane-scratch").write_text(driver.SCRATCH_MARKER)
@@ -128,6 +132,7 @@ class DriverTests(unittest.TestCase):
 
     def test_abandoned_cleanup_refuses_unmarked_scratch_and_failed_container_removal(self):
         self.cleanup.stop()
+        self.remove_containers.stop()
         scratch = self.work / "candidate-unmarked"
         scratch.mkdir(mode=0o700)
         with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")), \
@@ -146,6 +151,7 @@ class DriverTests(unittest.TestCase):
                          "requires the pulled Mailcow ACME image and Docker")
     def test_abandoned_cleanup_stops_real_container_before_removing_mount(self):
         self.cleanup.stop()
+        self.remove_containers.stop()
         scratch = self.work / "candidate-realtest"
         scratch.mkdir(mode=0o700)
         driver.mark_scratch(scratch)
@@ -168,6 +174,24 @@ class DriverTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
         finally:
             subprocess.run(["docker", "rm", "-f", created], capture_output=True, timeout=30)
+
+    def test_failed_container_cleanup_preserves_scratch_for_retry(self):
+        def issue(candidate, *args, **kwargs):
+            candidate.mkdir(mode=0o700)
+            (candidate / "credentials.ini").write_text("private")
+            raise subprocess.CalledProcessError(1, ["docker", "rm"])
+
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 1, b"Certificate will expire\n")), \
+                patch.object(driver, "issue", side_effect=issue), \
+                patch.object(driver, "remove_renewal_containers",
+                             side_effect=subprocess.CalledProcessError(1, ["docker", "rm"])), \
+                self.assertRaises(subprocess.CalledProcessError):
+            driver.run(self.root, self.work)
+        candidates = list(self.work.glob("candidate-*"))
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual((candidates[0] / ".mailcow-dane-scratch").read_text(), driver.SCRATCH_MARKER)
+        self.assertTrue((candidates[0] / "issued" / "credentials.ini").exists())
 
     def test_interrupted_reload_is_retried_before_expiry_check(self):
         pending = self.work / "reload-pending"

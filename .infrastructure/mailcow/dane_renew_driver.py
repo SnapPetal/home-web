@@ -45,7 +45,7 @@ def mark_scratch(candidate):
     sync_directory(candidate.parent)
 
 
-def cleanup_abandoned(work):
+def remove_renewal_containers(work):
     label = renewal_label(work)
     listing = subprocess.run(
         ["docker", "ps", "-aq", "--no-trunc", "--filter", f"label={label}"],
@@ -56,6 +56,10 @@ def cleanup_abandoned(work):
         raise VerificationError("invalid Docker container ID during renewal cleanup")
     if ids:
         subprocess.run(["docker", "rm", "-f", *ids], capture_output=True, timeout=60, check=True)
+
+
+def cleanup_abandoned(work):
+    remove_renewal_containers(work)
     for candidate in work.glob("candidate-*"):
         info = candidate.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
@@ -213,8 +217,10 @@ def run(root, work, force=False, token_file=None):
             return False
         candidate_parent = Path(tempfile.mkdtemp(prefix="candidate-", dir=work))
         candidate = candidate_parent / "issued"
+        marked = False
         try:
             mark_scratch(candidate_parent)
+            marked = True
             digest = issue(candidate, None, key, production=True, container_label=renewal_label(work),
                            token_file=token_file)
             internal_acme_disabled(root / "mailcow.conf")
@@ -233,6 +239,8 @@ def run(root, work, force=False, token_file=None):
             clear_pending(work, pending)
             return True
         finally:
+            if marked:
+                remove_renewal_containers(work)
             shutil.rmtree(candidate_parent)
     finally:
         os.close(lock)

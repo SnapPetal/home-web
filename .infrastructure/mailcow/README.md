@@ -129,7 +129,9 @@ independent alerts. The driver removes its candidate directory, including the
 copied private key, after ordinary success or failure. Abrupt termination can
 leave candidate material and a Certbot container behind. At its next run the
 driver first removes its labeled renewal containers and then removes marked
-private scratch directories. An interrupted DNS-01 challenge can still leave
+private scratch directories. If container removal fails, it preserves the
+scratch directory for a later retry instead of deleting a live container mount.
+An interrupted DNS-01 challenge can still leave
 Cloudflare records, which must be reviewed separately. The cleanup does not
 prove that a Docker API request interrupted during creation cannot race it.
 The optional `--token-file` reads the existing `{"token":"..."}` JSON from a
