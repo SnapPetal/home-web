@@ -18,6 +18,12 @@ import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as ses from "aws-cdk-lib/aws-ses";
 import * as cr from "aws-cdk-lib/custom-resources";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as actions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as sns from "aws-cdk-lib/aws-sns";
 import { CONFIG } from "./config";
 import {
   enforceInstancePublicPorts,
@@ -113,6 +119,55 @@ export class MailcowStack extends Stack {
         "Offline backup of the staged Mailcow DANE successor private key. No service is granted access.",
     });
     daneSuccessor.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const monitorLog = new logs.LogGroup(this, "DaneMonitorLog", {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
+    const daneMonitor = new lambda.Function(this, "DaneMonitor", {
+      runtime: lambda.Runtime.NODEJS_24_X,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(
+        path.join(__dirname, "../functions/mailcow-dane-monitor"),
+      ),
+      timeout: Duration.minutes(3),
+      logGroup: monitorLog,
+      environment: { EXPECT_TLSA: "false" },
+      description: "Independent Mailcow DNSSEC and SMTP certificate monitor",
+    });
+    new events.Rule(this, "DaneMonitorSchedule", {
+      schedule: events.Schedule.rate(Duration.minutes(20)),
+      targets: [new targets.LambdaFunction(daneMonitor)],
+    });
+    const alertTopic = sns.Topic.fromTopicArn(
+      this,
+      "ExistingPersonalServerAlertTopic",
+      `arn:aws:sns:${CONFIG.region}:${CONFIG.account}:personal-server-alerts`,
+    );
+    const monitorErrors = new cloudwatch.Alarm(this, "DaneMonitorErrors", {
+      metric: daneMonitor.metricErrors({
+        period: Duration.minutes(20),
+        statistic: "Sum",
+      }),
+      threshold: 1,
+      evaluationPeriods: 3,
+      datapointsToAlarm: 2,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription: "Mailcow DNSSEC, TLSA, SMTP or certificate check failed twice.",
+    });
+    monitorErrors.addAlarmAction(new actions.SnsAction(alertTopic));
+    const monitorMissing = new cloudwatch.Alarm(this, "DaneMonitorMissing", {
+      metric: daneMonitor.metricInvocations({
+        period: Duration.minutes(20),
+        statistic: "Sum",
+      }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: 2,
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+      alarmDescription: "Mailcow certificate monitor stopped running.",
+    });
+    monitorMissing.addAlarmAction(new actions.SnsAction(alertTopic));
 
     const runtimeSecret = new secretsmanager.Secret(this, "MailcowRuntime", {
       secretName: CONFIG.mailcow.runtimeSecretName,

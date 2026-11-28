@@ -21,6 +21,8 @@ jobs:
         uses: actions/checkout@v7
       - name: Test Mailcow SES apply
         run: python3 -m unittest discover -s .infrastructure/mailcow -p '*_test.py' -v
+      - name: Test independent Mailcow monitor
+        run: node --test .infrastructure/functions/mailcow-dane-monitor/index.test.js
       - name: Test Mailcow ACME key fallback
         run: bash .infrastructure/mailcow/dane_acme_behavior_test.sh
       - name: Test external ACME cutover and rollback

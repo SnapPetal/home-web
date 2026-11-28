@@ -221,6 +221,16 @@ issue notifications depend on the owner's GitHub notification settings. The
 monitor does not check whether the workflow itself stops running. It does not guard
 activation or implement rollover.
 
+An independent AWS Lambda probe runs every 20 minutes and checks the public MX,
+SMTP certificates and TLSA state through Cloudflare and Google DNS-over-HTTPS.
+It trusts those resolvers' authenticated DNSSEC validation results rather than
+validating DNSSEC locally. CloudWatch alarms report repeated probe failures
+or missing invocations to the existing `personal-server-alerts` SNS topic,
+whose email subscription is `thon.becker@gmail.com`. This adds Lambda,
+CloudWatch and SNS usage charges. The Lambda's `EXPECT_TLSA` is currently
+`false`; publishing TLSA requires changing it to `true` as part of the
+coordinated rollout. Neither monitor prevents unsafe key changes.
+
 The scheduled job expects no TLSA unless the repository variable
 `MAILCOW_DANE_EXPECT_TLSA` is explicitly `true`. Change that only as part of
 the future controlled TLSA rollout. An unexpected TLSA, a missing expected
