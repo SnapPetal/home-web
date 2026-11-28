@@ -224,7 +224,7 @@ activation or implement rollover.
 An independent AWS Lambda probe runs every 20 minutes and checks the public MX,
 SMTP certificates and TLSA state through Cloudflare and Google DNS-over-HTTPS.
 It trusts those resolvers' authenticated DNSSEC validation results rather than
-validating DNSSEC locally. CloudWatch alarms report repeated probe failures
+validating DNSSEC locally. CloudWatch alarms report probe failures
 or missing invocations to the existing `personal-server-alerts` SNS topic,
 whose email subscription is `thon.becker@gmail.com`. This adds Lambda,
 CloudWatch and SNS usage charges. The Lambda's `EXPECT_TLSA` is currently

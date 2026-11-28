@@ -150,10 +150,9 @@ export class MailcowStack extends Stack {
         statistic: "Sum",
       }),
       threshold: 1,
-      evaluationPeriods: 3,
-      datapointsToAlarm: 2,
+      evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      alarmDescription: "Mailcow DNSSEC, TLSA, SMTP or certificate check failed twice.",
+      alarmDescription: "Mailcow DNSSEC, TLSA, SMTP or certificate check failed.",
     });
     monitorErrors.addAlarmAction(new actions.SnsAction(alertTopic));
     const monitorMissing = new cloudwatch.Alarm(this, "DaneMonitorMissing", {
