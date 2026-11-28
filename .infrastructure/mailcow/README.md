@@ -288,6 +288,10 @@ validating DNSSEC locally. CloudWatch alarms report probe failures
 or missing invocations to the existing `personal-server-alerts` SNS topic,
 whose email subscription is `thon.becker@gmail.com`. This adds Lambda,
 CloudWatch and SNS usage charges. The Lambda's `EXPECT_TLSA` is `true`.
+Its `EXPECTED_TLSA_KEYS` contains the exact two public SPKI digests: it alerts
+if either association disappears or another association is added. A planned
+future key rotation must coordinate the expected set in `mailcow-stack.ts`
+with DNS propagation; temporary alerting may occur during the transition.
 Neither monitor prevents unsafe key changes.
 The SNS topic policy belongs to the separate `PersonalAwsDailyHealth`
 CloudFormation stack. Its `AllowMailcowCertificateAlarms` statement was added

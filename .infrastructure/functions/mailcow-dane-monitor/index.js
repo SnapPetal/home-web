@@ -55,6 +55,23 @@ function tlsa(records) {
   });
 }
 
+function expectedTlsa(value) {
+  if (typeof value !== "string") throw new Error("Missing expected TLSA keys");
+  const keys = value.split(",");
+  if (keys.length !== 2 || keys.some((key) => !/^[0-9a-f]{64}$/.test(key))
+      || new Set(keys).size !== keys.length) {
+    throw new Error("Expected TLSA keys must be two distinct SHA-256 digests");
+  }
+  return keys;
+}
+
+function checkTlsaSet(allowed, expected) {
+  const records = new Set(allowed);
+  if (records.size !== expected.length || expected.some((key) => !records.has(key))) {
+    throw new Error("TLSA key set differs from the expected active and recovery keys");
+  }
+}
+
 function smtp(address, servername, allowed, port = 587) {
   return new Promise((resolve, reject) => {
     let socket;
@@ -118,7 +135,7 @@ function smtp(address, servername, allowed, port = 587) {
   });
 }
 
-async function probe(expectTlsa) {
+async function probe(expectTlsa, expectedKeys) {
   for (const resolver of RESOLVERS) {
     const [mx, v4, v6, records] = await Promise.all([
       answer(resolver, "thonbecker.biz", "MX"), answer(resolver, HOST, "A"),
@@ -131,6 +148,7 @@ async function probe(expectTlsa) {
     if (!ips.length || ips.some((ip) => !net.isIP(ip))) throw new Error("Invalid SMTP address");
     const allowed = tlsa(records);
     if (expectTlsa !== (allowed.length > 0)) throw new Error("Unexpected TLSA presence");
+    if (expectTlsa) checkTlsaSet(allowed, expectedKeys);
     for (const ip of ips) {
       await smtp(ip, true, allowed);
       await smtp(ip, false, allowed);
@@ -141,7 +159,8 @@ async function probe(expectTlsa) {
 exports.handler = async () => {
   const configured = process.env.EXPECT_TLSA;
   if (configured !== "true" && configured !== "false") throw new Error("Invalid EXPECT_TLSA");
-  await probe(configured === "true");
+  const keys = configured === "true" ? expectedTlsa(process.env.EXPECTED_TLSA_KEYS) : [];
+  await probe(configured === "true", keys);
   console.log("Mailcow DNSSEC and SMTP checks passed");
 };
-exports._test = { answer, tlsa, smtp, probe };
+exports._test = { answer, tlsa, expectedTlsa, checkTlsaSet, smtp, probe };

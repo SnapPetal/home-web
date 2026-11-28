@@ -19,6 +19,20 @@ test("TLSA parsing accepts both resolver formats and rejects unsupported records
   }
 });
 
+test("monitor requires both configured TLSA keys and rejects unexpected associations", () => {
+  const old = "a".repeat(64);
+  const successor = "b".repeat(64);
+  const expected = _test.expectedTlsa(`${old},${successor}`);
+  assert.doesNotThrow(() => _test.checkTlsaSet([successor, old], expected));
+  for (const records of [[], [old], [successor], [old, successor, "c".repeat(64)]]) {
+    assert.throws(() => _test.checkTlsaSet(records, expected));
+  }
+  for (const invalid of [undefined, "", old, `${old},${old}`, `${old},bad`,
+    `${old.toUpperCase()},${successor}`, `${old},${successor},${"c".repeat(64)}`]) {
+    assert.throws(() => _test.expectedTlsa(invalid));
+  }
+});
+
 test("SMTP verifies SNI, default certificates, and TLSA mismatch", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mailcow-monitor-"));
   const key = path.join(dir, "key.pem");
