@@ -139,7 +139,7 @@ export class MailcowStack extends Stack {
       ),
       timeout: Duration.minutes(3),
       logGroup: monitorLog,
-      environment: { EXPECT_TLSA: "false" },
+      environment: { EXPECT_TLSA: "true" },
       description: "Independent Mailcow DNSSEC and SMTP certificate monitor",
     });
     new events.Rule(this, "DaneMonitorSchedule", {
