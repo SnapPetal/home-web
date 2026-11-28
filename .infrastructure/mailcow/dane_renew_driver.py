@@ -191,7 +191,18 @@ def synchronize_sni_certificate(ssl):
     install_same_key(domain, ssl / "cert.pem", ssl / "cert.pem", ssl / "key.pem")
 
 
-def check_current_key(ssl):
+def tlsa_required(work):
+    marker = work / "tlsa-required"
+    try:
+        info = marker.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise VerificationError("TLSA-required marker must be a private regular file owned by the current user")
+    return True
+
+
+def check_current_key(ssl, require_tlsa=False):
     digest = public_key_digest(ssl / "key.pem")
     for path, is_certificate in (
         (ssl / "cert.pem", True),
@@ -204,6 +215,8 @@ def check_current_key(ssl):
     for resolver in ("1.1.1.1", "8.8.8.8"):
         records = validated_answer("_25._tcp." + HOSTNAME, "TLSA", resolver, allow_absent=True)
         allowed = {record.split()[-1] for record in tlsa_records(records)}
+        if require_tlsa and not allowed:
+            raise VerificationError(f"required TLSA RRset is absent at {resolver}")
         if allowed and digest not in allowed:
             raise VerificationError(f"active key is not in the validated TLSA RRset at {resolver}")
         answers.append(bool(allowed))
@@ -229,7 +242,7 @@ def run(root, work, force=False, token_file=None):
         cert = ssl / "cert.pem"
         key = ssl / "key.pem"
         pending = work / "reload-pending"
-        check_current_key(ssl)
+        check_current_key(ssl, tlsa_required(work))
         if pending.exists():
             synchronize_sni_certificate(ssl)
             reload_and_verify(root, cert)
@@ -254,7 +267,7 @@ def run(root, work, force=False, token_file=None):
             internal_acme_disabled(root / "mailcow.conf")
             no_compose_certificate_writers(root, ssl)
             no_certificate_writers(ssl)
-            check_current_key(ssl)
+            check_current_key(ssl, tlsa_required(work))
             fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
             try:
                 os.fsync(fd)

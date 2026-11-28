@@ -128,6 +128,12 @@ must report absence, or both must include the active key. A DNS failure,
 disagreement about presence, or key mismatch stops the run. These checks do
 not prevent other writers from changing keys or prove that cached TLSA answers
 have expired; they are not a rollover guard.
+The optional root-owned mode-0600 marker `/var/lib/mailcow-dane/tlsa-required`
+changes validated TLSA absence from an accepted pre-DANE state into a renewal
+failure. Before publishing TLSA, the rollout must durably create this marker
+and preserve it in recovery. It must not be removed to work around an outage:
+cached TLSA records can remain effective after DNS deletion. This marker is
+not yet present because TLSA has not been published.
 It requires internal ACME to be disabled and refuses if either the resolved
 Compose configuration or any existing Docker container has a writable mount
 of the SSL directory. The installed Compose override makes the internal ACME

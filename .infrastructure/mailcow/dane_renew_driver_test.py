@@ -116,6 +116,35 @@ class DriverTests(unittest.TestCase):
                 driver.check_current_key(ssl)
             dns.assert_not_called()
 
+    def test_tlsa_required_fails_on_validated_absence_and_bad_marker(self):
+        self.key_guard_patcher.stop()
+        marker = self.work / "tlsa-required"
+        self.assertFalse(driver.tlsa_required(self.work))
+        marker.touch(mode=0o600)
+        self.assertTrue(driver.tlsa_required(self.work))
+        ssl = self.root / "data/assets/ssl"
+        with patch.object(driver, "public_key_digest", return_value="ab" * 32), \
+                patch.object(driver, "validated_answer", return_value=[]), \
+                self.assertRaisesRegex(VerificationError, "required TLSA RRset is absent"):
+            driver.check_current_key(ssl, True)
+        marker.chmod(0o644)
+        with self.assertRaisesRegex(VerificationError, "marker must be"):
+            driver.tlsa_required(self.work)
+        marker.unlink()
+        marker.symlink_to(self.config)
+        with self.assertRaisesRegex(VerificationError, "marker must be"):
+            driver.tlsa_required(self.work)
+
+    def test_tlsa_marker_is_checked_before_reload(self):
+        marker = self.work / "tlsa-required"
+        marker.touch(mode=0o600)
+        (self.work / "reload-pending").touch()
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, b"Certificate will not expire\n")), \
+                patch.object(driver, "reload_and_verify"):
+            self.assertFalse(driver.run(self.root, self.work))
+        self.key_guard.assert_called_once_with(self.root / "data/assets/ssl", True)
+
     def test_guard_failure_prevents_reload_and_install(self):
         pending = self.work / "reload-pending"
         pending.touch()
