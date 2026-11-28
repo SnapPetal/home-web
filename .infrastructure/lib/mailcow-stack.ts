@@ -107,6 +107,13 @@ export class MailcowStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
+    const daneSuccessor = new secretsmanager.CfnSecret(this, "DaneSuccessorKey", {
+      name: "mailcow/dane-successor-key",
+      description:
+        "Offline backup of the staged Mailcow DANE successor private key. No service is granted access.",
+    });
+    daneSuccessor.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
     const runtimeSecret = new secretsmanager.Secret(this, "MailcowRuntime", {
       secretName: CONFIG.mailcow.runtimeSecretName,
       description:

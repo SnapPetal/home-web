@@ -79,6 +79,10 @@ published. The key was staged after the latest automatic snapshot on November
 Do not publish its digest until the key is recoverable and the rollover and
 monitoring safeguards are complete. Never regenerate it after publication
 without retaining the old key and observing DNS cache overlap.
+The retained Secrets Manager secret `mailcow/dane-successor-key` is reserved
+for an independently protected backup; the Mailcow host and deploy role are
+not granted access to it. Secrets Manager charges apply. Creating the secret
+alone does not back up or verify the key.
 
 `dane_candidate.py --cert <leaf.pem> --chain <chain.pem> --key <key.pem>`
 validates a staged certificate against the system trust store, its private key,
