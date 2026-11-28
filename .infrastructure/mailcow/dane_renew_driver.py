@@ -94,6 +94,29 @@ def clear_pending(work, pending):
         os.close(directory)
 
 
+def verify_served_certificate(cert):
+    expected = subprocess.run(
+        ["openssl", "x509", "-in", str(cert), "-outform", "DER"],
+        capture_output=True, timeout=15, check=True,
+    ).stdout
+    for port in (25, 587, 465, 993, 443):
+        for servername in ("mail.thonbecker.biz", None):
+            args = ["openssl", "s_client", "-connect", f"127.0.0.1:{port}"]
+            if port in (25, 587):
+                args.extend(["-starttls", "smtp"])
+            args.extend(["-servername", servername] if servername else ["-noservername"])
+            served = subprocess.run(
+                args, input=b"", capture_output=True, timeout=15, check=True,
+            ).stdout
+            actual = subprocess.run(
+                ["openssl", "x509", "-outform", "DER"],
+                input=served, capture_output=True, timeout=15, check=True,
+            ).stdout
+            if actual != expected:
+                mode = "with SNI" if servername else "without SNI"
+                raise VerificationError(f"port {port} {mode} serves a different certificate")
+
+
 def reload_and_verify(root, cert):
     expected = hashlib.sha256(cert.read_bytes()).hexdigest()
     services = ("postfix-mailcow", "dovecot-mailcow", "nginx-mailcow")
@@ -106,6 +129,7 @@ def reload_and_verify(root, cert):
         )
         if actual.stdout.split()[:1] != [expected]:
             raise VerificationError(f"{service} did not load the current certificate mount")
+    verify_served_certificate(cert)
 
 
 def run(root, work, force=False):

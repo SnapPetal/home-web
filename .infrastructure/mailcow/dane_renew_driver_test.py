@@ -137,12 +137,44 @@ class DriverTests(unittest.TestCase):
         digest = hashlib.sha256(b"test").hexdigest()
         def command(args, **kwargs):
             return subprocess.CompletedProcess(args, 0, f"{digest}  /etc/ssl/mail/cert.pem\n", "")
-        with patch.object(driver.subprocess, "run", side_effect=command) as run:
+        with patch.object(driver.subprocess, "run", side_effect=command) as run, \
+                patch.object(driver, "verify_served_certificate") as verify:
             driver.reload_and_verify(self.root, cert)
         self.assertEqual(run.call_count, 6)
+        verify.assert_called_once_with(cert)
         with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "wrong", "")), \
                 self.assertRaises(VerificationError):
             driver.reload_and_verify(self.root, cert)
+
+    def test_served_certificate_checks_all_protocols_and_sni_modes(self):
+        calls = []
+
+        def command(args, **kwargs):
+            calls.append(args)
+            if args[1] == "s_client":
+                return subprocess.CompletedProcess(args, 0, b"PEM", b"")
+            return subprocess.CompletedProcess(args, 0, b"DER", b"")
+
+        with patch.object(driver.subprocess, "run", side_effect=command):
+            driver.verify_served_certificate(self.root / "cert.pem")
+        clients = [args for args in calls if args[1] == "s_client"]
+        self.assertEqual(len(clients), 10)
+        for port in (25, 587, 465, 993, 443):
+            pair = [args for args in clients if f"127.0.0.1:{port}" in args]
+            self.assertEqual(len(pair), 2)
+            self.assertEqual(sum("-servername" in args for args in pair), 1)
+            self.assertEqual(sum("-noservername" in args for args in pair), 1)
+            self.assertEqual(all("-starttls" in args for args in pair), port in (25, 587))
+
+        calls.clear()
+        def mismatch(args, **kwargs):
+            result = command(args, **kwargs)
+            if args[1] == "x509" and "input" in kwargs:
+                result.stdout = b"different DER"
+            return result
+        with patch.object(driver.subprocess, "run", side_effect=mismatch), \
+                self.assertRaisesRegex(VerificationError, "port 25 with SNI"):
+            driver.verify_served_certificate(self.root / "cert.pem")
 
     def test_writer_guard_rejects_stopped_and_running_writable_mounts(self):
         self.guard.stop()
