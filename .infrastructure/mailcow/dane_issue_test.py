@@ -103,6 +103,28 @@ class IssueTests(unittest.TestCase):
                 self.candidate.rmdir()
                 self.calls.clear()
 
+    def test_failed_issuance_preserves_private_redacted_log(self):
+        self.error = subprocess.CalledProcessError(
+            1, ["docker"], output="rate limited test-token", stderr="retry later"
+        )
+        log = self.root / "last-issuance-error.log"
+        with patch.object(dane_issue, "command", side_effect=self.command), \
+                patch.object(dane_issue, "create_candidate", side_effect=self.create), \
+                self.assertRaisesRegex(VerificationError, "inspect private log"):
+            dane_issue.issue(self.candidate, self.ca, failure_log=log)
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        self.assertIn("rate limited [redacted]", log.read_text())
+        self.assertIn("retry later", log.read_text())
+        self.assertNotIn("test-token", log.read_text())
+        self.assertFalse((self.candidate / "credentials.ini").exists())
+        self.assertEqual(self.calls[-1], ["docker", "rm", "-f", "container-id"])
+
+    def test_failure_log_rejects_nonprivate_directory(self):
+        self.root.chmod(0o755)
+        error = subprocess.TimeoutExpired(["docker"], 600, output=b"timeout")
+        with self.assertRaisesRegex(VerificationError, "private owned directory"):
+            dane_issue.save_failure_log(self.root / "error.log", error, "test-token")
+
     def test_invalid_secret_does_not_create_candidate(self):
         for secret in ("not json", "{}", '{"token":"REPLACE_ME"}', '{"token":"a\\nb"}'):
             with self.subTest(secret=secret), patch.object(dane_issue, "command", return_value=secret), \

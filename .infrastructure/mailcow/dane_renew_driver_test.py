@@ -77,6 +77,7 @@ class DriverTests(unittest.TestCase):
         self.assertTrue(issue.call_args.kwargs["production"])
         self.assertEqual(issue.call_args.kwargs["container_label"], driver.renewal_label(self.work))
         self.assertEqual(issue.call_args.kwargs["token_file"], token_file)
+        self.assertEqual(issue.call_args.kwargs["failure_log"], self.work / "last-issuance-error.log")
         self.assertEqual(install.call_args.args[0], self.root / "data/assets/ssl")
         self.assertEqual(self.key_guard.call_count, 2)
         reload.assert_called_once()

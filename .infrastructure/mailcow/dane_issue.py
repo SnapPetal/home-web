@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from dane_candidate import validate_candidate
@@ -53,7 +54,39 @@ def read_token(token_file):
     return token
 
 
-def issue(directory, ca_file, reuse_key=None, production=False, container_label=None, token_file=None):
+def save_failure_log(path, error, token):
+    path = Path(path)
+    parent = path.parent
+    info = parent.lstat()
+    if (not path.is_absolute() or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.geteuid() or info.st_mode & 0o077):
+        raise VerificationError("issuance failure log must be in a private owned directory")
+    parts = []
+    for output in (error.stdout, error.stderr):
+        if isinstance(output, bytes):
+            output = output.decode("utf-8", errors="replace")
+        if output:
+            parts.append(output.replace(token, "[redacted]"))
+    content = "\n".join(parts)[-1024 * 1024:]
+    fd, temporary = tempfile.mkstemp(prefix=".issuance-error-", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(content or f"{type(error).__name__}: no diagnostic output\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+        directory_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def issue(directory, ca_file, reuse_key=None, production=False, container_label=None,
+          token_file=None, failure_log=None):
     directory = Path(directory)
     if not directory.is_absolute():
         raise VerificationError("candidate directory must be absolute")
@@ -75,7 +108,6 @@ def issue(directory, ca_file, reuse_key=None, production=False, container_label=
         fd = os.open(credential, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as file:
             file.write("dns_cloudflare_api_token = " + token + "\n")
-        del token
         options = [
             "docker", "create", "--user", f"{os.getuid()}:{os.getgid()}",
             "--mount", f"type=bind,src={directory},dst=/work",
@@ -98,7 +130,15 @@ def issue(directory, ca_file, reuse_key=None, production=False, container_label=
         container = command(options).strip()
         if not container:
             raise VerificationError("Docker did not return a container ID")
-        command(["docker", "start", "-a", container], timeout=600)
+        try:
+            command(["docker", "start", "-a", container], timeout=600)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            if failure_log is None:
+                raise
+            save_failure_log(failure_log, error, token)
+            raise VerificationError(
+                f"certificate issuance failed; inspect private log {failure_log}"
+            ) from error
         digest = validate_candidate(
             directory / "cert.pem", directory / "key.pem",
             directory / "chain.pem", ca_file,

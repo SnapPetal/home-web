@@ -69,9 +69,9 @@ only. This permission can edit other records in that zone as well.
 The manual `dane_issue.py` tool reads the secret. The active same-key renewal
 service uses a private copy on the current host; it does not configure TLSA
 records. The active key's `3 1 1` TLSA association is published at
-`_25._tcp.mail.thonbecker.biz` with a 300-second TTL. The cutover is in
-progress: the successor association and a live rollover test are still pending.
-A stale TLSA record can prevent mail delivery.
+`_25._tcp.mail.thonbecker.biz` with a 300-second TTL, alongside the staged
+successor key's association. The cutover is in progress: a live rollover test
+is still pending. A stale TLSA record can prevent mail delivery.
 
 The active private key is also backed up in the retained Secrets Manager
 secret `mailcow/dane-current-key`, independently of the host and its snapshots.
@@ -211,6 +211,13 @@ The renewal unit's failure handler publishes a message to the existing
 `personal-server-alerts` topic, using the Mailcow reader credentials. If
 publishing fails, the alert service itself fails and logs the error in
 `journalctl -u mailcow-dane-renew-alert.service`.
+Issuance failures also leave a root-only, token-redacted diagnostic in
+`/var/lib/mailcow-dane/last-issuance-error.log`. A forced renewal on November
+28, 2026 hit Let's Encrypt's five-certificates-per-exact-name-set limit; the
+CA reported a retry time of November 29 at 09:50:19 UTC. The existing
+certificate expires February 26, 2027. Do not repeatedly force issuance before
+the retry time; the hourly service normally renews only within 30 days of
+expiry. Verify a successful same-key renewal after the rate limit clears.
 
 `cutover-external-acme.sh` is a one-time external-ACME cutover helper for use
 only while DNSSEC confirms production TLSA is absent. It requires the

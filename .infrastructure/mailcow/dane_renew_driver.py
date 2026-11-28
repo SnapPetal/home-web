@@ -263,7 +263,7 @@ def run(root, work, force=False, token_file=None):
             mark_scratch(candidate_parent)
             marked = True
             digest = issue(candidate, None, key, production=True, container_label=renewal_label(work),
-                           token_file=token_file)
+                           token_file=token_file, failure_log=work / "last-issuance-error.log")
             internal_acme_disabled(root / "mailcow.conf")
             no_compose_certificate_writers(root, ssl)
             no_certificate_writers(ssl)
