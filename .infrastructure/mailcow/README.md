@@ -58,7 +58,7 @@ Do not run `update.sh`. Leave `_smtp._tls` in place and monitor TLS reports.
 
 The certificate name is requested only while the policy is active and `mta-sts.thonbecker.biz` resolves to this host. The timer restarts `acme-mailcow` once per policy id after that DNS match, so the name is not left until the daily ACME sleep ends.
 
-### DANE preparation
+### DANE
 
 The retained Secrets Manager secret `mailcow/dane-cloudflare-dns` is reserved
 for a Cloudflare API token. Replace its placeholder with JSON
@@ -68,9 +68,10 @@ only. This permission can edit other records in that zone as well.
 
 The manual `dane_issue.py` tool reads the secret. The active same-key renewal
 service uses a private copy on the current host; it does not configure TLSA
-records. Do not publish a TLSA
-record until certificate renewal, DNSSEC validation, key rollover, and failure alerts have been
-implemented and verified; a stale TLSA record can prevent mail delivery.
+records. The active key's `3 1 1` TLSA association is published at
+`_25._tcp.mail.thonbecker.biz` with a 300-second TTL. The cutover is in
+progress: the successor association and a live rollover test are still pending.
+A stale TLSA record can prevent mail delivery.
 
 The active private key is also backed up in the retained Secrets Manager
 secret `mailcow/dane-current-key`, independently of the host and its snapshots.
@@ -79,8 +80,8 @@ The Mailcow host and deploy role are not granted access to this backup. Secrets
 Manager charges apply. Restoring it to a replacement host has not been tested.
 
 A distinct unused successor key and CSR are staged on the Mailcow host at
-`/var/lib/mailcow-dane/next-key/` (root-only). They are not active or
-published. A trusted certificate for that key is staged separately in
+`/var/lib/mailcow-dane/next-key/` (root-only). The key is not active. A
+trusted certificate for that key is staged separately in
 `/var/lib/mailcow-dane/next-certificate/`; it expires February 26, 2027 and
 must be renewed before use if necessary. Issuing it did not alter the active
 certificate. The key was staged after the latest automatic snapshot on November
@@ -88,8 +89,7 @@ certificate. The key was staged after the latest automatic snapshot on November
 `mailcow/dane-successor-key`; its retrieval and encrypted return to the host
 were checked against the staged key without activating it. The Mailcow host
 and deploy role are not granted access to the secret. Secrets Manager charges
-apply. This verification does not test full host recovery. Do not publish the
-digest until the rollover and monitoring safeguards are complete. Never
+apply. This verification does not test full host recovery. Never
 regenerate the key after publication without retaining the old key and
 observing DNS cache overlap.
 
@@ -154,7 +154,7 @@ changes validated TLSA absence from an accepted pre-DANE state into a renewal
 failure. Before publishing TLSA, the rollout must durably create this marker
 and preserve it in recovery. It must not be removed to work around an outage:
 cached TLSA records can remain effective after DNS deletion. This marker is
-not yet present because TLSA has not been published.
+present on the running host.
 
 `dane_key_switch.py` is a manual key-switch and recovery helper. It never
 changes DNS. Before using it, back up both private keys independently,
@@ -205,8 +205,8 @@ rotates. Automated token rotation is not implemented.
 
 `mailcow-dane-renew.service` and `mailcow-dane-renew.timer` provide hourly
 renewal retries using the private token file. They are installed and the timer
-is active on the current host. TLSA remains absent: writer coordination,
-crash recovery, and independent alerting are not yet sufficient for DANE.
+is active on the current host. Certificate writer checks are point-in-time
+checks; the switch helper coordinates the maintenance timers during a switch.
 The renewal unit's failure handler publishes a message to the existing
 `personal-server-alerts` topic, using the Mailcow reader credentials. If
 publishing fails, the alert service itself fails and logs the error in
@@ -250,7 +250,7 @@ expects a DNSSEC-validated absence of TLSA by default; `--expect-tlsa` instead
 requires TLSA and checks it against SMTP. The Mailcow certificate monitor
 workflow is configured to run from a GitHub runner every 20 minutes and open
 an assigned GitHub issue on failure. Manual success and incident creation
-have been verified, but a scheduled run has not yet been observed. GitHub
+have been verified, and a scheduled run has succeeded. GitHub
 scheduling can be delayed or disabled; the schedule avoids the start of each
 hour to reduce congestion, but does not guarantee execution. Also,
 issue notifications depend on the owner's GitHub notification settings. The
@@ -266,9 +266,8 @@ It trusts those resolvers' authenticated DNSSEC validation results rather than
 validating DNSSEC locally. CloudWatch alarms report probe failures
 or missing invocations to the existing `personal-server-alerts` SNS topic,
 whose email subscription is `thon.becker@gmail.com`. This adds Lambda,
-CloudWatch and SNS usage charges. The Lambda's `EXPECT_TLSA` is currently
-`false`; publishing TLSA requires changing it to `true` as part of the
-coordinated rollout. Neither monitor prevents unsafe key changes.
+CloudWatch and SNS usage charges. The Lambda's `EXPECT_TLSA` is `true`.
+Neither monitor prevents unsafe key changes.
 The SNS topic policy belongs to the separate `PersonalAwsDailyHealth`
 CloudFormation stack. Its `AllowMailcowCertificateAlarms` statement was added
 to that stack's deployed template for the two current Mailcow alarm ARNs.
@@ -277,8 +276,7 @@ are replaced; otherwise CloudWatch cannot send the notifications. A test
 alarm successfully published to the topic on November 28, 2026.
 
 The scheduled job expects no TLSA unless the repository variable
-`MAILCOW_DANE_EXPECT_TLSA` is explicitly `true`. Change that only as part of
-the future controlled TLSA rollout. An unexpected TLSA, a missing expected
+`MAILCOW_DANE_EXPECT_TLSA` is explicitly `true`; it is now `true`. An unexpected TLSA, a missing expected
 TLSA, or any other variable value fails the check. Manually dispatched probes
 do not create incidents unless the `create_test_alert` input is selected.
 
