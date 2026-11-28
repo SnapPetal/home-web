@@ -278,6 +278,13 @@ class DnsTests(unittest.TestCase):
         with patch.object(switch, 'command', return_value=subprocess.CompletedProcess([], 0, response, '')):
             self.assertEqual(switch.validated_overlap(OLD, NEW), 7200)
 
+    def test_signed_answer_ignores_rrsig_at_same_owner(self):
+        response = self.answer([OLD, NEW]) + (
+            f'_25._tcp.{switch.HOSTNAME}. 300 IN RRSIG TLSA 13 5 300 signature\n'
+        )
+        with patch.object(switch, 'command', return_value=subprocess.CompletedProcess([], 0, response, '')):
+            self.assertEqual(switch.validated_overlap(OLD, NEW), 300)
+
 
 class ServiceControlTests(unittest.TestCase):
     def test_disable_condition_and_restore_are_idempotent(self):

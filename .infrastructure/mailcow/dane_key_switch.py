@@ -125,6 +125,8 @@ def validated_overlap(old, new):
         for line in lines:
             fields = line.split()
             if fields and fields[0].lower().rstrip('.') == '_25._tcp.' + HOSTNAME:
+                if fields[2:4] == ['IN', 'RRSIG']:
+                    continue
                 if len(fields) < 8 or not fields[1].isdigit() or fields[2:4] != ['IN', 'TLSA']:
                     raise VerificationError('invalid TLSA answer or TTL')
                 max_ttl = max(max_ttl, int(fields[1]))
