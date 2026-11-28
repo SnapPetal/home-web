@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify Mailcow DANE same-key renewal after the CA rate limit
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+OnFailure=mailcow-dane-renew-alert.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/bin/python3 /usr/local/lib/mailcow-dane/dane_renew_driver.py --token-file /etc/mailcow/dane-cloudflare.json --force
+ExecStartPost=/usr/local/sbin/mailcow-dane-renew-verification-success
+TimeoutStartSec=30min

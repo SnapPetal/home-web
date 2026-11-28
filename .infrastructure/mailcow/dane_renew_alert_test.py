@@ -37,6 +37,7 @@ class RenewalAlertTests(unittest.TestCase):
             arguments = args.read_text().splitlines()
             self.assertEqual(arguments[:2], ["sns", "publish"])
             self.assertIn("arn:aws:sns:us-east-1:664759038511:personal-server-alerts", arguments)
+            self.assertTrue(any("mailcow-dane-verify-renewal.service" in arg for arg in arguments))
             result = subprocess.run(
                 ["bash", "-c", script], env={**env, "AWS_EXIT": "1"}, capture_output=True, text=True
             )

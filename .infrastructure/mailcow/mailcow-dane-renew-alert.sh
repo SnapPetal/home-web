@@ -13,6 +13,6 @@ AWS_ACCESS_KEY_ID=$(cat "$key_id_file")
 AWS_SECRET_ACCESS_KEY=$(cat "$secret_file")
 /usr/local/bin/aws sns publish \
   --topic-arn arn:aws:sns:us-east-1:664759038511:personal-server-alerts \
-  --subject "Mailcow certificate renewal failed" \
-  --message "Mailcow certificate renewal failed. Inspect journalctl -u mailcow-dane-renew.service on the Mailcow host. Do not change certificate keys or delete TLSA records without checking DNS caches." \
+  --subject "Mailcow certificate renewal or verification failed" \
+  --message "Mailcow certificate renewal or the one-time verification failed. Inspect journalctl -u mailcow-dane-renew.service and -u mailcow-dane-verify-renewal.service on the Mailcow host. The verification may have renewed successfully but failed to send its success notification. Do not change certificate keys or delete TLSA records without checking DNS caches." \
   --query MessageId --output text

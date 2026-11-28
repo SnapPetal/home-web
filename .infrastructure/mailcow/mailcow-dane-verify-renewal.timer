@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the one-time Mailcow DANE renewal verification
+
+[Timer]
+OnCalendar=2026-11-29 14:30:00 UTC
+Persistent=true
+Unit=mailcow-dane-verify-renewal.service
+
+[Install]
+WantedBy=timers.target

@@ -70,8 +70,10 @@ The manual `dane_issue.py` tool reads the secret. The active same-key renewal
 service uses a private copy on the current host; it does not configure TLSA
 records. The active key's `3 1 1` TLSA association is published at
 `_25._tcp.mail.thonbecker.biz` with a 300-second TTL, alongside the staged
-successor key's association. The cutover is in progress: a live rollover test
-is still pending. A stale TLSA record can prevent mail delivery.
+successor key's association. A live rollover test completed and rolled back
+to the original key on November 28, 2026; the post-cutover renewal test is
+scheduled after a CA rate limit clears.
+A stale TLSA record can prevent mail delivery.
 
 The active private key is also backed up in the retained Secrets Manager
 secret `mailcow/dane-current-key`, independently of the host and its snapshots.
@@ -177,6 +179,13 @@ delay **all** Docker services if DNS validation fails. The helper sends SNS
 notifications, but a sudden crash does not itself send an immediate alert.
 Tests exercise interruption and rollback with isolated Docker mounts; they do
 not prove host reboot, systemd, DNS, SNS, or full replacement-host recovery.
+The live switch and rollback both succeeded, including real inbound delivery
+with each key and DNSSEC DANE checks before and after rollback. The original
+key is active; `ssl.dane-switch` preserves the successor tree, and
+`key-switch.json` is in the `rolled-back` phase. Both DNS records and both
+independent Secrets Manager backups must remain. The helper will refuse a new
+observation until an operator reviews and archives that completed state and
+the preserved tree; do not delete them merely to start another switch.
 
 It requires internal ACME to be disabled and refuses if either the resolved
 Compose configuration or any existing Docker container has a writable mount
@@ -217,7 +226,12 @@ Issuance failures also leave a root-only, token-redacted diagnostic in
 CA reported a retry time of November 29 at 09:50:19 UTC. The existing
 certificate expires February 26, 2027. Do not repeatedly force issuance before
 the retry time; the hourly service normally renews only within 30 days of
-expiry. Verify a successful same-key renewal after the rate limit clears.
+expiry. A one-time persistent timer `mailcow-dane-verify-renewal.timer` is
+scheduled for November 29 at 14:30 UTC to retry the forced same-key renewal.
+It sends an SNS success notification, or triggers the existing renewal-failure
+alert if renewal or the success notification fails. Check its service journal
+and `/var/lib/mailcow-dane/last-issuance-error.log` if it fails. The timer does
+not replace the hourly renewal timer.
 
 `cutover-external-acme.sh` is a one-time external-ACME cutover helper for use
 only while DNSSEC confirms production TLSA is absent. It requires the
