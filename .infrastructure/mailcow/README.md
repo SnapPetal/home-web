@@ -137,8 +137,10 @@ do not create incidents unless the `create_test_alert` input is selected.
 The hardening installer skips its MTA-STS-triggered ACME restart when
 `SKIP_LETS_ENCRYPT=y` in `mailcow.conf`; it leaves its restart stamp untouched
 so internal ACME can be resumed later. This does not disable ACME or install
-external renewal. Existing hosts do not automatically receive this change:
-user data runs only at first boot, and the installer must be run separately.
+external renewal. The revised installer was run on the existing Mailcow host;
+the previous hardening script is saved at
+`/var/lib/mailcow-dane-prep/mailcow-hardening.before-external-acme`.
+User data still runs only at first boot.
 
 `dane_key_guard.py` is an additional read-only preflight. It requires the
 live DNSSEC-validated TLSA RRset to contain the same public key used by the
