@@ -74,7 +74,10 @@ implemented and verified; a stale TLSA record can prevent mail delivery.
 
 A distinct unused successor key and CSR are staged on the Mailcow host at
 `/var/lib/mailcow-dane/next-key/` (root-only). They are not active or
-published. The key was staged after the latest automatic snapshot on November
+published. A trusted certificate for that key is staged separately in
+`/var/lib/mailcow-dane/next-certificate/`; it expires February 26, 2027 and
+must be renewed before use if necessary. Issuing it did not alter the active
+certificate. The key was staged after the latest automatic snapshot on November
 27, 2026. A copy is stored in the retained Secrets Manager secret
 `mailcow/dane-successor-key`; its retrieval and encrypted return to the host
 were checked against the staged key without activating it. The Mailcow host
