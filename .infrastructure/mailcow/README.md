@@ -72,6 +72,12 @@ records. Do not publish a TLSA
 record until certificate renewal, DNSSEC validation, key rollover, and failure alerts have been
 implemented and verified; a stale TLSA record can prevent mail delivery.
 
+The active private key is also backed up in the retained Secrets Manager
+secret `mailcow/dane-current-key`, independently of the host and its snapshots.
+Its stored bytes were verified against the active key on November 28, 2026.
+The Mailcow host and deploy role are not granted access to this backup. Secrets
+Manager charges apply. Restoring it to a replacement host has not been tested.
+
 A distinct unused successor key and CSR are staged on the Mailcow host at
 `/var/lib/mailcow-dane/next-key/` (root-only). They are not active or
 published. A trusted certificate for that key is staged separately in

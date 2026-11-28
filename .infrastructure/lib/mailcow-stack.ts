@@ -120,6 +120,13 @@ export class MailcowStack extends Stack {
     });
     daneSuccessor.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
+    const daneCurrentKey = new secretsmanager.CfnSecret(this, "DaneCurrentKey", {
+      name: "mailcow/dane-current-key",
+      description:
+        "Offline backup of the current Mailcow DANE private key. No service is granted access.",
+    });
+    daneCurrentKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
     const monitorLog = new logs.LogGroup(this, "DaneMonitorLog", {
       retention: logs.RetentionDays.TWO_WEEKS,
       removalPolicy: RemovalPolicy.DESTROY,
