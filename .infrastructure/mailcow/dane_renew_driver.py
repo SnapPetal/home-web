@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Renew a controlled Mailcow certificate with its existing private key."""
+
+import argparse
+import fcntl
+import hashlib
+import os
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+from dane_issue import issue
+from dane_renewal import install_same_key
+from dane_verify import VerificationError
+
+RENEW_BEFORE = 30 * 24 * 60 * 60
+
+
+def internal_acme_disabled(config):
+    values = []
+    for line in config.read_text(encoding="utf-8").splitlines():
+        name, separator, value = line.partition("=")
+        if separator and name.strip() == "SKIP_LETS_ENCRYPT":
+            values.append(value.strip())
+    if values != ["y"]:
+        raise VerificationError("mailcow.conf must explicitly disable internal ACME")
+
+
+def clear_pending(work, pending):
+    pending.unlink()
+    directory = os.open(work, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def reload_and_verify(root, cert):
+    expected = hashlib.sha256(cert.read_bytes()).hexdigest()
+    services = ("postfix-mailcow", "dovecot-mailcow", "nginx-mailcow")
+    for service in services:
+        subprocess.run(["docker", "compose", "restart", service], cwd=root,
+                       capture_output=True, timeout=180, check=True)
+        actual = subprocess.run(
+            ["docker", "compose", "exec", "-T", service, "sha256sum", "/etc/ssl/mail/cert.pem"],
+            cwd=root, capture_output=True, text=True, timeout=30, check=True,
+        )
+        if actual.stdout.split()[:1] != [expected]:
+            raise VerificationError(f"{service} did not load the current certificate mount")
+
+
+def run(root, work, force=False):
+    root = Path(root)
+    work = Path(work)
+    if not root.is_absolute() or not work.is_absolute() or root.is_symlink() or work.is_symlink():
+        raise VerificationError("Mailcow and work directories must be absolute non-symlinks")
+    if not work.is_dir() or work.stat().st_uid != os.geteuid() or work.stat().st_mode & 0o077:
+        raise VerificationError("work directory must be private and owned by the current user")
+    lock = os.open(work / ".renew.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        internal_acme_disabled(root / "mailcow.conf")
+        ssl = root / "data/assets/ssl"
+        cert = ssl / "cert.pem"
+        key = ssl / "key.pem"
+        pending = work / "reload-pending"
+        if pending.exists():
+            reload_and_verify(root, cert)
+            clear_pending(work, pending)
+        due = subprocess.run(
+            ["openssl", "x509", "-in", str(cert), "-noout", "-checkend", str(RENEW_BEFORE)],
+            capture_output=True, timeout=15, check=False,
+        )
+        expected = {0: b"Certificate will not expire", 1: b"Certificate will expire"}
+        if due.returncode not in expected or expected[due.returncode] not in due.stdout:
+            raise VerificationError("cannot determine certificate expiry")
+        if due.returncode == 0 and not force:
+            return False
+        candidate = work / ("candidate-" + uuid.uuid4().hex)
+        digest = issue(candidate, None, key, production=True)
+        internal_acme_disabled(root / "mailcow.conf")
+        fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        fsync_dir = os.open(work, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fsync_dir)
+        finally:
+            os.close(fsync_dir)
+        installed = install_same_key(ssl, candidate / "cert.pem", candidate / "chain.pem", candidate / "key.pem")
+        if installed != digest:
+            raise VerificationError("installed key digest differs from the issued key")
+        reload_and_verify(root, cert)
+        clear_pending(work, pending)
+        return True
+    finally:
+        os.close(lock)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path("/opt/mailcow-dockerized"))
+    parser.add_argument("--work", type=Path, default=Path("/var/lib/mailcow-dane"))
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+    try:
+        changed = run(args.root, args.work, args.force)
+    except (OSError, VerificationError, subprocess.SubprocessError) as error:
+        print(f"Mailcow renewal failed ({type(error).__name__}): {error}", file=sys.stderr)
+        return 1
+    print("Renewed Mailcow certificate" if changed else "Mailcow certificate is not due")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

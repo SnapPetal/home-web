@@ -111,6 +111,14 @@ then atomically replaces `cert.pem` without changing `key.pem`. It does not
 disable other writers, reload Mailcow, schedule renewal, or recover from a
 failed reload. It is not installed on the host and is not a cutover mechanism.
 
+`dane_renew_driver.py` connects production issuance, same-key installation and
+container restart, with a durable pending marker to retry interrupted restarts.
+It refuses to run unless `mailcow.conf` disables internal ACME. It is not
+installed or scheduled on the host. The config flag alone does not prove that
+the running ACME container is disabled, so the driver must not be used for
+production until a cutover guard verifies the actual container and prevents
+other writers. Renewal failures and DNS cleanup also need independent alerts.
+
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
 and `3 1 1` TLSA RRset, verifies SMTP STARTTLS on every address with SNI, and

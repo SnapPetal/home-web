@@ -1,0 +1,116 @@
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import dane_renew_driver as driver
+from dane_verify import VerificationError
+
+
+class DriverTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "mailcow"
+        self.root.mkdir()
+        self.work = Path(self.temp.name) / "work"
+        self.work.mkdir(mode=0o700)
+        self.config = self.root / "mailcow.conf"
+        self.config.write_text("SKIP_LETS_ENCRYPT=y\n")
+
+    def test_refuses_enabled_missing_duplicate_and_invalid_acme_settings(self):
+        for value in ("SKIP_LETS_ENCRYPT=n\n", "", "SKIP_LETS_ENCRYPT=y\nSKIP_LETS_ENCRYPT=n\n",
+                      "SKIP_LETS_ENCRYPT=invalid\n"):
+            self.config.write_text(value)
+            with self.subTest(value=value), patch.object(driver, "issue") as issue, \
+                    self.assertRaises(VerificationError):
+                driver.run(self.root, self.work, True)
+            issue.assert_not_called()
+
+    def test_not_due_never_issues_or_restarts(self):
+        response = subprocess.CompletedProcess([], 0, b"Certificate will not expire\n")
+        with patch.object(driver.subprocess, "run", return_value=response) as run, \
+                patch.object(driver, "reload_and_verify") as reload, patch.object(driver, "issue") as issue:
+            self.assertFalse(driver.run(self.root, self.work))
+        issue.assert_not_called()
+        reload.assert_not_called()
+        self.assertEqual(run.call_count, 1)
+
+    def test_bad_certificate_is_not_treated_as_due(self):
+        response = subprocess.CompletedProcess([], 1, b"", b"unable to load certificate")
+        with patch.object(driver.subprocess, "run", return_value=response), \
+                patch.object(driver, "issue") as issue, self.assertRaises(VerificationError):
+            driver.run(self.root, self.work)
+        issue.assert_not_called()
+
+    def test_renewal_uses_existing_key_then_restarts_services(self):
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"Certificate will expire\n")), \
+                patch.object(driver, "reload_and_verify") as reload, \
+                patch.object(driver, "issue", return_value="digest") as issue, \
+                patch.object(driver, "install_same_key", return_value="digest") as install:
+            self.assertTrue(driver.run(self.root, self.work))
+        self.assertEqual(issue.call_args.args[2], self.root / "data/assets/ssl/key.pem")
+        self.assertTrue(issue.call_args.kwargs["production"])
+        self.assertEqual(install.call_args.args[0], self.root / "data/assets/ssl")
+        reload.assert_called_once()
+
+    def test_acme_reenabled_during_issuance_prevents_install(self):
+        def issue(*args, **kwargs):
+            self.config.write_text("SKIP_LETS_ENCRYPT=n\n")
+            return "digest"
+
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"Certificate will expire\n")), \
+                patch.object(driver, "reload_and_verify"), \
+                patch.object(driver, "issue", side_effect=issue), \
+                patch.object(driver, "install_same_key") as install, \
+                self.assertRaises(VerificationError):
+            driver.run(self.root, self.work)
+        install.assert_not_called()
+
+    def test_interrupted_reload_is_retried_before_expiry_check(self):
+        pending = self.work / "reload-pending"
+        pending.touch()
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"Certificate will not expire\n")), \
+                patch.object(driver, "reload_and_verify") as reload, \
+                patch.object(driver, "issue") as issue:
+            self.assertFalse(driver.run(self.root, self.work))
+        reload.assert_called_once()
+        issue.assert_not_called()
+        self.assertFalse(pending.exists())
+
+    def test_issuance_and_restart_failures_are_reported(self):
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"Certificate will expire\n")), \
+                patch.object(driver, "reload_and_verify"), \
+                patch.object(driver, "issue", side_effect=VerificationError("issuance failed")), \
+                patch.object(driver, "install_same_key") as install, \
+                self.assertRaises(VerificationError):
+            driver.run(self.root, self.work)
+        install.assert_not_called()
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"Certificate will expire\n")), \
+                patch.object(driver, "reload_and_verify", side_effect=subprocess.CalledProcessError(1, ["docker"])), \
+                patch.object(driver, "issue", return_value="digest"), \
+                patch.object(driver, "install_same_key", return_value="digest"), \
+                self.assertRaises(subprocess.CalledProcessError):
+            driver.run(self.root, self.work)
+        self.assertTrue((self.work / "reload-pending").exists())
+
+    def test_reload_checks_all_container_mounts_and_rejects_mismatch(self):
+        ssl = self.root / "data/assets/ssl"
+        ssl.mkdir(parents=True)
+        cert = ssl / "cert.pem"
+        cert.write_text("test")
+        import hashlib
+        digest = hashlib.sha256(b"test").hexdigest()
+        def command(args, **kwargs):
+            return subprocess.CompletedProcess(args, 0, f"{digest}  /etc/ssl/mail/cert.pem\n", "")
+        with patch.object(driver.subprocess, "run", side_effect=command) as run:
+            driver.reload_and_verify(self.root, cert)
+        self.assertEqual(run.call_count, 6)
+        with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "wrong", "")), \
+                self.assertRaises(VerificationError):
+            driver.reload_and_verify(self.root, cert)
+
+
+if __name__ == "__main__":
+    unittest.main()
