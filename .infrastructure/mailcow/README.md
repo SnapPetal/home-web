@@ -149,6 +149,16 @@ installed on the current host but disabled and inactive. Do not enable them
 until writer coordination, crash recovery, and independent alerting have been
 completed.
 
+`cutover-external-acme.sh` is a one-time external-ACME cutover helper for use
+only while DNSSEC confirms production TLSA is absent. It requires the
+root-only pre-cutover backup and unchanged Mailcow configuration, certificate,
+and key; it refuses an existing Compose override. It pauses the existing
+maintenance timers, installs the read-only ACME mount, forces a same-key
+renewal and enables its timer. On ordinary failure it attempts to restore the
+backup and restarts the maintenance timers; an interrupted host or failed
+rollback still requires manual recovery. This is not a DANE activation or
+rotation guard.
+
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,
 and `3 1 1` TLSA RRset, verifies SMTP STARTTLS on every address with SNI, and
