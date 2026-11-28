@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +23,37 @@ def command(args, timeout=30):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
-def issue(directory, ca_file, reuse_key=None, production=False, container_label=None):
+def read_token(token_file):
+    if token_file is None:
+        secret_text = command([
+            "aws", "secretsmanager", "get-secret-value", "--region", "us-east-1",
+            "--secret-id", "mailcow/dane-cloudflare-dns", "--query", "SecretString",
+            "--output", "text",
+        ])
+    else:
+        fd = os.open(token_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise VerificationError("Cloudflare token file must be private and owned by the current user")
+            with os.fdopen(fd, "rb") as file:
+                fd = None
+                secret_text = file.read(65537)
+            if len(secret_text) > 65536:
+                raise VerificationError("Cloudflare token file is too large")
+        finally:
+            if fd is not None:
+                os.close(fd)
+    try:
+        token = json.loads(secret_text)["token"]
+    except (ValueError, KeyError, TypeError) as error:
+        raise VerificationError("Cloudflare secret is not valid token JSON") from error
+    if not isinstance(token, str) or not token or any(c.isspace() for c in token) or token == "REPLACE_ME":
+        raise VerificationError("Cloudflare token is missing or invalid")
+    return token
+
+
+def issue(directory, ca_file, reuse_key=None, production=False, container_label=None, token_file=None):
     directory = Path(directory)
     if not directory.is_absolute():
         raise VerificationError("candidate directory must be absolute")
@@ -32,18 +63,7 @@ def issue(directory, ca_file, reuse_key=None, production=False, container_label=
     elif ca_file is None or not ca_file.is_file():
         raise VerificationError("staging CA file is missing")
 
-    secret_text = command([
-        "aws", "secretsmanager", "get-secret-value", "--region", "us-east-1",
-        "--secret-id", "mailcow/dane-cloudflare-dns", "--query", "SecretString",
-        "--output", "text",
-    ])
-    try:
-        token = json.loads(secret_text)["token"]
-    except (ValueError, KeyError, TypeError) as error:
-        raise VerificationError("Cloudflare secret is not valid token JSON") from error
-    if not isinstance(token, str) or not token or any(c.isspace() for c in token) or token == "REPLACE_ME":
-        raise VerificationError("Cloudflare token is missing or invalid")
-    del secret_text
+    token = read_token(token_file)
 
     if reuse_key is None:
         create_candidate(directory)
@@ -101,9 +121,11 @@ def main():
     environment.add_argument("--production", action="store_true",
                              help="issue a real certificate, validating with the system trust store")
     parser.add_argument("--reuse-key", type=Path, help="reuse a protected key for staged renewal")
+    parser.add_argument("--token-file", type=Path, help="private JSON token file instead of Secrets Manager")
     args = parser.parse_args()
     try:
-        digest = issue(args.directory, args.staging_ca, args.reuse_key, args.production)
+        digest = issue(args.directory, args.staging_ca, args.reuse_key, args.production,
+                       token_file=args.token_file)
     except (VerificationError, OSError, subprocess.SubprocessError) as error:
         print(f"Certificate issuance failed ({type(error).__name__}); inspect protected logs "
               "and temporary DNS challenge records.", file=sys.stderr)

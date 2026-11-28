@@ -132,6 +132,10 @@ driver first removes its labeled renewal containers and then removes marked
 private scratch directories. An interrupted DNS-01 challenge can still leave
 Cloudflare records, which must be reviewed separately. The cleanup does not
 prove that a Docker API request interrupted during creation cannot race it.
+The optional `--token-file` reads the existing `{"token":"..."}` JSON from a
+private regular file owned by the executing user, avoiding a need to grant the
+instance's current AWS reader access to the DNS secret. Secure token delivery,
+rotation, and service installation are not yet implemented.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,

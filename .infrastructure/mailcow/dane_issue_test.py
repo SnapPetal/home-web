@@ -111,6 +111,38 @@ class IssueTests(unittest.TestCase):
                 dane_issue.issue(self.candidate, self.ca)
             create.assert_not_called()
 
+    def test_private_token_file_avoids_aws_and_rejects_unsafe_files(self):
+        token_file = self.root / "token.json"
+        token_file.write_text('{"token":"test-token"}')
+        token_file.chmod(0o600)
+        with patch.object(dane_issue, "command") as command:
+            self.assertEqual(dane_issue.read_token(token_file), "test-token")
+            command.assert_not_called()
+        token_file.chmod(0o644)
+        with self.assertRaises(VerificationError):
+            dane_issue.read_token(token_file)
+        token_file.chmod(0o600)
+        link = self.root / "link"
+        link.symlink_to(token_file)
+        with self.assertRaises(OSError):
+            dane_issue.read_token(link)
+        token_file.write_text("x" * 65537)
+        with self.assertRaises(VerificationError):
+            dane_issue.read_token(token_file)
+        token_file.write_bytes(b"\xff")
+        with self.assertRaises(VerificationError):
+            dane_issue.read_token(token_file)
+
+    def test_issue_uses_token_file_without_calling_aws(self):
+        token_file = self.root / "token.json"
+        token_file.write_text('{"token":"test-token"}')
+        token_file.chmod(0o600)
+        with patch.object(dane_issue, "command", side_effect=self.command), \
+                patch.object(dane_issue, "create_candidate", side_effect=self.create), \
+                patch.object(dane_issue, "validate_candidate", return_value="digest"):
+            dane_issue.issue(self.candidate, None, production=True, token_file=token_file)
+        self.assertTrue(all(call[0] != "aws" for call in self.calls))
+        self.assertFalse((self.candidate / "credentials.ini").exists())
     def test_invalid_certificate_still_removes_container_and_credentials(self):
         with patch.object(dane_issue, "command", side_effect=self.command), \
                 patch.object(dane_issue, "create_candidate", side_effect=self.create), \

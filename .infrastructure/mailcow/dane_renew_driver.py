@@ -181,7 +181,7 @@ def reload_and_verify(root, cert):
     verify_served_certificate(cert)
 
 
-def run(root, work, force=False):
+def run(root, work, force=False, token_file=None):
     root = Path(root)
     work = Path(work)
     if not root.is_absolute() or not work.is_absolute() or root.is_symlink() or work.is_symlink():
@@ -215,7 +215,8 @@ def run(root, work, force=False):
         candidate = candidate_parent / "issued"
         try:
             mark_scratch(candidate_parent)
-            digest = issue(candidate, None, key, production=True, container_label=renewal_label(work))
+            digest = issue(candidate, None, key, production=True, container_label=renewal_label(work),
+                           token_file=token_file)
             internal_acme_disabled(root / "mailcow.conf")
             no_compose_certificate_writers(root, ssl)
             no_certificate_writers(ssl)
@@ -242,9 +243,10 @@ def main():
     parser.add_argument("--root", type=Path, default=Path("/opt/mailcow-dockerized"))
     parser.add_argument("--work", type=Path, default=Path("/var/lib/mailcow-dane"))
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--token-file", type=Path, help="private JSON token file instead of Secrets Manager")
     args = parser.parse_args()
     try:
-        changed = run(args.root, args.work, args.force)
+        changed = run(args.root, args.work, args.force, args.token_file)
     except (OSError, VerificationError, subprocess.SubprocessError) as error:
         print(f"Mailcow renewal failed ({type(error).__name__}): {error}", file=sys.stderr)
         return 1

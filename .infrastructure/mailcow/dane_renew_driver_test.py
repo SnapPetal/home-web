@@ -57,14 +57,16 @@ class DriverTests(unittest.TestCase):
         issue.assert_not_called()
 
     def test_renewal_uses_existing_key_then_restarts_services(self):
+        token_file = self.root / "token.json"
         with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"Certificate will expire\n")), \
                 patch.object(driver, "reload_and_verify") as reload, \
                 patch.object(driver, "issue", return_value="digest") as issue, \
                 patch.object(driver, "install_same_key", return_value="digest") as install:
-            self.assertTrue(driver.run(self.root, self.work))
+            self.assertTrue(driver.run(self.root, self.work, token_file=token_file))
         self.assertEqual(issue.call_args.args[2], self.root / "data/assets/ssl/key.pem")
         self.assertTrue(issue.call_args.kwargs["production"])
         self.assertEqual(issue.call_args.kwargs["container_label"], driver.renewal_label(self.work))
+        self.assertEqual(issue.call_args.kwargs["token_file"], token_file)
         self.assertEqual(install.call_args.args[0], self.root / "data/assets/ssl")
         reload.assert_called_once()
 
