@@ -33,6 +33,9 @@ class DriverTests(unittest.TestCase):
         self.remove_containers = patch.object(driver, "remove_renewal_containers")
         self.remove_containers.start()
         self.addCleanup(self.remove_containers.stop)
+        sync_sni = patch.object(driver, "synchronize_sni_certificate")
+        self.sync_sni = sync_sni.start()
+        self.addCleanup(sync_sni.stop)
 
     def test_refuses_enabled_missing_duplicate_and_invalid_acme_settings(self):
         for value in ("SKIP_LETS_ENCRYPT=n\n", "", "SKIP_LETS_ENCRYPT=y\nSKIP_LETS_ENCRYPT=n\n",
@@ -72,6 +75,7 @@ class DriverTests(unittest.TestCase):
         self.assertEqual(issue.call_args.kwargs["token_file"], token_file)
         self.assertEqual(install.call_args.args[0], self.root / "data/assets/ssl")
         reload.assert_called_once()
+        self.sync_sni.assert_called_once_with(self.root / "data/assets/ssl")
 
     def test_acme_reenabled_during_issuance_prevents_install(self):
         def issue(*args, **kwargs):
@@ -201,8 +205,18 @@ class DriverTests(unittest.TestCase):
                 patch.object(driver, "issue") as issue:
             self.assertFalse(driver.run(self.root, self.work))
         reload.assert_called_once()
+        self.sync_sni.assert_called_once_with(self.root / "data/assets/ssl")
         issue.assert_not_called()
         self.assertFalse(pending.exists())
+
+    def test_sni_sync_failure_preserves_pending_marker(self):
+        (self.work / "reload-pending").touch()
+        with patch.object(driver, "synchronize_sni_certificate", side_effect=VerificationError("SNI mismatch")), \
+                patch.object(driver, "reload_and_verify") as reload, \
+                self.assertRaises(VerificationError):
+            driver.run(self.root, self.work)
+        reload.assert_not_called()
+        self.assertTrue((self.work / "reload-pending").exists())
 
     def test_issuance_and_restart_failures_are_reported(self):
         with patch.object(driver.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"Certificate will expire\n")), \

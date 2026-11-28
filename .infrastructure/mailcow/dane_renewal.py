@@ -33,7 +33,10 @@ def install_same_key(root, certificate, chain, key, ca_file=None):
             raise VerificationError("candidate key differs from the active key")
         if candidate_digest != public_key_digest(cert_path, certificate=True):
             raise VerificationError("active certificate and key do not match")
-        fullchain = Path(certificate).read_bytes().rstrip() + b"\n" + Path(chain).read_bytes().lstrip()
+        if Path(certificate) == Path(chain):
+            fullchain = Path(certificate).read_bytes()
+        else:
+            fullchain = Path(certificate).read_bytes().rstrip() + b"\n" + Path(chain).read_bytes().lstrip()
         fd, temporary = tempfile.mkstemp(prefix=".dane-cert-", dir=root)
         with os.fdopen(fd, "wb") as target:
             target.write(fullchain)

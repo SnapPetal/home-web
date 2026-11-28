@@ -12,12 +12,17 @@ root=/opt/mailcow-dockerized
 backup=/var/lib/mailcow-dane/pre-external-acme
 ssl=$root/data/assets/ssl
 mkdir -p "$ssl" "$backup" /tmp/stubs
+mkdir -p "$ssl/mail.thonbecker.biz"
 printf 'SKIP_LETS_ENCRYPT=n\n' > "$root/mailcow.conf"
 echo old-certificate > "$ssl/cert.pem"
 echo old-key > "$ssl/key.pem"
+echo old-sni-certificate > "$ssl/mail.thonbecker.biz/cert.pem"
+echo old-key > "$ssl/mail.thonbecker.biz/key.pem"
 cp "$root/mailcow.conf" "$backup/mailcow.conf"
 cp "$ssl/cert.pem" "$backup/cert.pem"
 cp "$ssl/key.pem" "$backup/key.pem"
+cp "$ssl/mail.thonbecker.biz/cert.pem" "$backup/sni-cert.pem"
+cp "$ssl/mail.thonbecker.biz/key.pem" "$backup/sni-key.pem"
 cat > /tmp/stubs/systemctl <<'STUB'
 #!/bin/bash
 echo "$*" >> /tmp/systemctl.log
@@ -38,6 +43,7 @@ cat > /tmp/stubs/python3 <<'STUB'
 #!/bin/bash
 if [[ " $* " == *" --force "* ]]; then
   echo new-certificate > /opt/mailcow-dockerized/data/assets/ssl/cert.pem
+  echo new-sni-certificate > /opt/mailcow-dockerized/data/assets/ssl/mail.thonbecker.biz/cert.pem
   if [ "$SCENARIO" = issue-failure ]; then exit 1; fi
 fi
 STUB
@@ -58,6 +64,7 @@ else
   [ "$rc" -ne 0 ]
   grep -qx 'SKIP_LETS_ENCRYPT=n' "$root/mailcow.conf"
   grep -qx old-certificate "$ssl/cert.pem"
+  grep -qx old-sni-certificate "$ssl/mail.thonbecker.biz/cert.pem"
   if [ "$SCENARIO" = existing-override ]; then
     grep -qx original "$root/compose.override.yaml"
   else

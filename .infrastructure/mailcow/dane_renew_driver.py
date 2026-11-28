@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 from dane_issue import issue
+from dane_key_guard import HOSTNAME
 from dane_renewal import install_same_key
 from dane_verify import VerificationError
 
@@ -185,6 +186,11 @@ def reload_and_verify(root, cert):
     verify_served_certificate(cert)
 
 
+def synchronize_sni_certificate(ssl):
+    domain = ssl / HOSTNAME
+    install_same_key(domain, ssl / "cert.pem", ssl / "cert.pem", ssl / "key.pem")
+
+
 def run(root, work, force=False, token_file=None):
     root = Path(root)
     work = Path(work)
@@ -204,6 +210,7 @@ def run(root, work, force=False, token_file=None):
         key = ssl / "key.pem"
         pending = work / "reload-pending"
         if pending.exists():
+            synchronize_sni_certificate(ssl)
             reload_and_verify(root, cert)
             clear_pending(work, pending)
         due = subprocess.run(
@@ -235,6 +242,7 @@ def run(root, work, force=False, token_file=None):
             installed = install_same_key(ssl, candidate / "cert.pem", candidate / "chain.pem", candidate / "key.pem")
             if installed != digest:
                 raise VerificationError("installed key digest differs from the issued key")
+            synchronize_sni_certificate(ssl)
             reload_and_verify(root, cert)
             clear_pending(work, pending)
             return True

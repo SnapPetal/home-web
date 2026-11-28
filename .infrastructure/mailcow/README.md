@@ -117,6 +117,9 @@ container restart, with a durable pending marker to retry interrupted restarts.
 After restarting, it compares the served leaf certificate to `cert.pem` on
 local SMTP ports 25, 587 and 465, IMAPS port 993 and HTTPS port 443, both with
 mail hostname SNI and without SNI. A failed check leaves the marker for retry.
+Mailcow Postfix uses a separate hostname-specific SNI certificate, so the
+driver synchronizes that same-key certificate before restarting services and
+repeats the synchronization when recovering an interrupted reload.
 It requires internal ACME to be disabled and refuses if either the resolved
 Compose configuration or any existing Docker container has a writable mount
 of the SSL directory. `dane-compose-override.yml` is a proposed Compose

@@ -23,6 +23,8 @@ rollback() {
         rm -f -- "$override" || exit 1
         install -m 644 "$backup/cert.pem" "$ssl/.cert.pem.rollback" || exit 1
         mv -f "$ssl/.cert.pem.rollback" "$ssl/cert.pem" || exit 1
+        install -m 644 "$backup/sni-cert.pem" "$ssl/mail.thonbecker.biz/.cert.pem.rollback" || exit 1
+        mv -f "$ssl/mail.thonbecker.biz/.cert.pem.rollback" "$ssl/mail.thonbecker.biz/cert.pem" || exit 1
         cd "$root" || exit 1
         docker compose up -d --no-deps --force-recreate acme-mailcow || exit 1
         PYTHONPATH=/usr/local/lib/mailcow-dane python3 -c \
@@ -47,9 +49,13 @@ test "$(id -u)" -eq 0
 test -f "$backup/mailcow.conf"
 test -f "$backup/cert.pem"
 test -f "$backup/key.pem"
+test -f "$backup/sni-cert.pem"
+test -f "$backup/sni-key.pem"
 cmp -s "$backup/mailcow.conf" "$root/mailcow.conf"
 cmp -s "$backup/cert.pem" "$ssl/cert.pem"
 cmp -s "$backup/key.pem" "$ssl/key.pem"
+cmp -s "$backup/sni-cert.pem" "$ssl/mail.thonbecker.biz/cert.pem"
+cmp -s "$backup/sni-key.pem" "$ssl/mail.thonbecker.biz/key.pem"
 for file in compose.override.yaml compose.override.yml docker-compose.override.yml docker-compose.override.yaml; do
   if [ -e "$root/$file" ] || [ -L "$root/$file" ]; then
     echo "Existing Compose override: $file" >&2

@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from dane_candidate import HOSTNAMES
+import dane_renew_driver as driver
 from dane_renewal import install_same_key
 from dane_verify import VerificationError
 
@@ -70,6 +71,33 @@ class RenewalTests(unittest.TestCase):
         self.assertEqual(self.old.read_bytes(), original)
         self.assertEqual(list(self.active.glob(".dane-cert-*")), [])
         self.assertEqual(list(self.active.glob(".dane-backup-*")), [])
+
+    def test_sni_sync_installs_active_chain_and_preserves_old_certificate(self):
+        domain = self.active / driver.HOSTNAME
+        domain.mkdir()
+        (domain / "key.pem").write_bytes(self.key.read_bytes())
+        (domain / "cert.pem").write_bytes(self.old.read_bytes())
+        self.old.write_bytes(self.new.read_bytes() + self.ca.read_bytes())
+        from dane_candidate import validate_candidate
+        def validate(cert, key, chain, ca_file=None):
+            return validate_candidate(cert, key, chain, self.ca)
+        with patch("dane_renewal.validate_candidate", side_effect=validate):
+            driver.synchronize_sni_certificate(self.active)
+        self.assertEqual((domain / "cert.pem").read_bytes(),
+                         self.new.read_bytes().rstrip() + b"\n" + self.ca.read_bytes())
+        self.assertNotEqual((domain / "cert.pem.previous").read_bytes(), (domain / "cert.pem").read_bytes())
+
+    def test_sni_sync_rejects_different_domain_key(self):
+        domain = self.active / driver.HOSTNAME
+        domain.mkdir()
+        (domain / "key.pem").write_bytes(self.ca_key.read_bytes())
+        (domain / "cert.pem").write_bytes(self.old.read_bytes())
+        from dane_candidate import validate_candidate
+        def validate(cert, key, chain, ca_file=None):
+            return validate_candidate(cert, key, chain, self.ca)
+        with patch("dane_renewal.validate_candidate", side_effect=validate), \
+                self.assertRaises(VerificationError):
+            driver.synchronize_sni_certificate(self.active)
 
 
 if __name__ == "__main__":
