@@ -299,6 +299,12 @@ to that stack's deployed template for the two current Mailcow alarm ARNs.
 Preserve the statement when updating that stack, and update it if the alarms
 are replaced; otherwise CloudWatch cannot send the notifications. A test
 alarm successfully published to the topic on November 28, 2026.
+The separate daily infrastructure report and its checker alarms are enabled
+in `PersonalAwsDailyHealth`. Its inventory covers vaultwarden, homeassistant,
+personal-web, and mailcow (including their SSM heartbeats), the ente and
+searxng container services, and personal-database. OpenCloud and OnlyOffice
+were removed from that report after their retirement. The status page checks
+service endpoints, but not SMTP, DANE, database privacy, or SSM heartbeats.
 
 The scheduled job expects no TLSA unless the repository variable
 `MAILCOW_DANE_EXPECT_TLSA` is explicitly `true`; it is now `true`. An unexpected TLSA, a missing expected
