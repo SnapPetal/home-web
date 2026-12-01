@@ -59,10 +59,10 @@ export class BudgetStack extends Stack {
     const fn = new nodejs.NodejsFunction(this, "PersonalBudgetFn", {
       entry: path.join(__dirname, "../functions/personal-budget/index.ts"),
       handler: "handler",
-      runtime: lambda.Runtime.NODEJS_24_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.X86_64,
       bundling: {
-        // Same bundling as the other Node.js 24 functions. That runtime has
+        // Same bundling as the other Node.js 26 functions. That runtime has
         // no AWS SDK, so the Budgets client is bundled here.
         forceDockerBundling: true,
         esbuildVersion: "0.28",
