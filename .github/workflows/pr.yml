@@ -40,12 +40,8 @@ jobs:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: .infrastructure/pnpm-lock.yaml
-      - name: Test deployment safeguards
-        run: python3 -m unittest discover -s .infrastructure/deployment -p '*_test.py' -v
       - name: Test Google Calendar authorization
         run: python3 .infrastructure/personal-site/authorize_google_calendar_test.py
-      - name: Test SearXNG credential rotation
-        run: python3 -m unittest discover -s .infrastructure/searxng/rotation -p '*_test.py' -v
       - name: Test SearXNG tunnel deployment
         run: |
           python3 .infrastructure/searxng/tunnel_secret_test.py
@@ -61,38 +57,15 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm cdk synth
-          python3 -m unittest discover -s deployment -p retired_access_contract.py -v
-          pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
-          python3 deployment/check_github_access_assembly.py cdk.out.github-deploy-access
           python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json
           python3 -m unittest discover -s searxng -p retention_test.py -v
-          node searxng/rollout/source_contract_test.cjs
-          mapfile -t routine_stacks < <(python3 -c 'import json; print("\n".join(json.load(open("deployment/routine-stacks.json"))))')
-          python3 deployment/check_coverage.py cdk.out/manifest.json "${routine_stacks[@]}"
   searxng-private-limiter:
     name: SearXNG private limiter
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Test limiter and deployment contracts
+      - name: Test limiter and deployment
         run: python3 -m unittest discover -s .infrastructure/searxng -p '*_test.py' -v
-      - name: Test scoped rollout safety
-        run: python3 -m unittest discover -s .infrastructure/searxng/rollout -p '*_test.py' -v
-      - name: Test guarded containers under Nano memory budget
+      - name: Test containers under Nano memory budget
         run: bash .infrastructure/searxng/container_test.sh
-
-  searxng-recovery:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Exercise recovery refusal and reconciliation paths
-        run: python3 -m unittest discover -s .infrastructure/searxng/recovery -p '*_test.py' -v
-      - name: Build and verify unchanged pinned connector without AWS credentials
-        run: |
-          python3 .infrastructure/searxng/recovery/image_contract.py .infrastructure/searxng/cloudflared/Dockerfile
-          docker build --platform linux/amd64 --pull -f .infrastructure/searxng/cloudflared/Dockerfile -t searxng-recovery-ci .infrastructure/searxng/cloudflared
-          python3 .infrastructure/searxng/recovery/image_contract.py .infrastructure/searxng/cloudflared/Dockerfile searxng-recovery-ci

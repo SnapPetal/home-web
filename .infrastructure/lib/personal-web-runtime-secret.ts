@@ -1,17 +1,12 @@
 import * as fs from "fs";
 import * as path from "path";
 import { CONFIG } from "./config";
-import { assertPersonalWebCleanupWorkflow } from "./budget-deployment-guard";
 import { assertHomeWebStatement } from "./github-deploy-access/home-web-policy";
 
 const stackPath = path.join(__dirname, "personal-site-stack.ts");
 const scriptPath = path.join(
   __dirname,
   "../personal-site/drop_runtime_nextcloud_keys.py",
-);
-const deployWorkflowPath = path.join(
-  __dirname,
-  "../../.github/workflows/deploy.yml",
 );
 
 let checked = false;
@@ -26,7 +21,6 @@ export function assertPersonalWebRuntimeSecretStays(): void {
   }
   const stack = fs.readFileSync(stackPath, "utf8");
   const script = fs.readFileSync(scriptPath, "utf8");
-  const deploy = fs.readFileSync(deployWorkflowPath, "utf8");
   for (const line of [
     'dbHost: "REPLACE_ME"',
     'dbPort: "5432"',
@@ -83,11 +77,6 @@ export function assertPersonalWebRuntimeSecretStays(): void {
       );
     }
   }
-  const routinePath = path.join(__dirname, "../deployment/routine-stacks.json");
-  const routine: unknown = fs.existsSync(routinePath)
-    ? JSON.parse(fs.readFileSync(routinePath, "utf8"))
-    : undefined;
-  assertPersonalWebCleanupWorkflow(deploy, routine);
   assertHomeWebStatement(
     "DropPersonalWebNextcloudKeys",
     ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],

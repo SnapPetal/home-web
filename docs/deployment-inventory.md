@@ -19,35 +19,12 @@ snapshot settings unchanged when reorganizing code.
 | `homeassistant-stack` | Home Assistant Lightsail host; depends on SSM |
 | `personal-database-stack` | Imported, retained Lightsail Postgres; no replacement |
 | `personal-site-stack` | Static site/CDN and Spring Boot Lightsail host; depends on SSM |
-| `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for the imported GitHub roles and provider. Routine deployment gates remain blocked; `deployment/manage_github_access.py` supports individually reviewed changes |
+| `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for imported GitHub roles and provider; excluded from routine deployment |
 | `budget-stack` | Reconcile existing Personal Budget notifications |
 
 ## Routine deployment scope
 
-The routine allowlist is `deployment/routine-stacks.json` (11 stacks). The
-non-routine budget stack remains defined in `manual-stacks.json`.
-Administrative OIDC, budget and historical cleanup are excluded from routine CI.
-Unrelated projects, CDKToolkit and daily-health
-are outside this scope. Resource definitions, physical IDs and retention are unchanged.
-
-Each deployment context is synthesized once, its actual assembly dependency closure
-is checked, and `cdk deploy --app cdk.out` consumes that assembly. Unknown stacks,
-physical stack-name changes, wrong account/region, excluded transitive dependencies,
-unknown dependency IDs and nested assembly dependencies fail closed.
-
-This guard is not IAM isolation. The existing role can still assume shared bootstrap
-roles until a separately reviewed role/policy migration restricts that path.
-The source's existing tunnel/static-IP migration logic is preserved but has NOT been
-approved or executed by this candidate. Do not run deployment merely to test guards.
-Direct Ente and Mailcow publishing, PersonalWeb publishing, and named SSM apply
-operations remain unchanged. SearXNG runtime deployment remains manual-only.
-
-Local tests use fixtures solely as unit tests, never as synth evidence.
-On November 6, 2026, [Docker-backed validation](https://github.com/SnapPetal/home-web/actions/runs/42313382377)
-at commit `c093acd446f4d4a44926106df3c39f74fd11dbe5` synthesized both pinned baseline
-`43c243be9016918cbab176e3b706c73d2a50137d` and candidate in default,
-`preparePersonalWebStaticIpRelease=true` and `personalWebTunnelServing=true` contexts.
-All three pairs matched exactly for templates, assembly/dependency metadata, asset
-manifests and staged asset hashes. The temporary branch-specific validator was
-removed after this evidence was recorded; reusable deployment checks remain.
-This source-only change does not deploy AWS resources or establish live IAM isolation.
+The deployment workflow lists the 11 routine stacks directly. Budget, archive and
+administrative access stacks are excluded. The workflow retains the personal-web
+tunnel/static-IP transition and SSM apply steps. It does not deploy SearXNG
+runtime images.

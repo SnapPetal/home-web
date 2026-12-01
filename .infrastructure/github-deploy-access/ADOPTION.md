@@ -4,9 +4,8 @@ This app is `bin/github-deploy-access.ts`. It synthesizes one stack per live
 role, plus `github-oidc-provider-stack`. Documents are the sanitized read in
 `live/`. Every role and the provider has `DeletionPolicy` and
 `UpdateReplacePolicy` `Retain`. Every stack output `AdoptionGate` is
-`blocked`. `ready.json` is empty, so `deployment/deploy_github_access.py`
-does not call `cdk deploy` and does not create anything. The assembly checker
-also requires these values; changing `ready.json` alone cannot open a gate.
+`blocked`, and `ready.json` is empty. Routine deployment does not deploy this
+separate app.
 
 Do not open a gate in this change. Account `664759038511`, region `us-east-1`.
 
@@ -51,8 +50,7 @@ Around 9:30 PM America/Chicago, every role was imported live into its own
 stack with CloudFormation `IMPORT` change sets. At the time all 13 stacks were
 `IMPORT_COMPLETE`, termination protection is on, drift is `IN_SYNC`, and
 every role kept its `RoleId`. The adoption gates stay `blocked`. `ready.json`
-stays empty. Enabling automated role updates requires a separately reviewed
-change to the CDK outputs, assembly checker, deployment safeguards, and tests.
+stays empty.
 The HomeWeb deploy role can assume the shared CDK bootstrap deployment role,
 which can pass a CloudFormation execution role with `AdministratorAccess`;
 automatic IAM updates must not be enabled without reviewing that authority
@@ -117,35 +115,25 @@ Retain first, then released. They were not deleted. Each now holds only
 
 ## Reviewed access changes
 
-Routine deployments only synthesize and check these stacks. For a deliberate
+Routine deployments do not deploy these stacks. For a deliberate
 role or provider change, update the appropriate snapshot, review the trust and
 permissions with the affected repository owners, and synthesize the access app
 from `.infrastructure/`:
 
 ```bash
 pnpm cdk synth --app "npx ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
-python3 deployment/manage_github_access.py prepare STACK_NAME cdk.out.github-deploy-access
+pnpm cdk diff --app cdk.out.github-deploy-access STACK_NAME
 ```
 
-The prepare command prints the live-to-proposed template diff, creates an
-update change set with the operator's AWS credentials, and prints its changes
-and ARN. Review the complete diff and change set, including permission and
-trust changes, before applying. With the same reviewed assembly:
+Review the complete diff and change set, including permission and trust changes,
+before applying. With the same synthesized assembly:
 
 ```bash
-python3 deployment/manage_github_access.py apply STACK_NAME cdk.out.github-deploy-access --change-set CHANGE_SET_ARN
+pnpm cdk deploy --app cdk.out.github-deploy-access STACK_NAME --exclusively
 ```
 
-The tool checks the account, protected stack and resource identities,
-termination protection, drift, retained resources, template equality and
-replacement flags. It refuses create, delete and replacement changes, then
-checks drift and the role, provider or managed-policy IDs after an update.
-It does not approve permission changes or protect clients from a deliberately
-incorrect policy; review remains essential. It rejects a stack with an existing
-CloudFormation execution role rather than silently using that role. A failed
-CloudFormation update requires investigating the stack status before retrying.
-Remove an abandoned change set with `aws cloudformation delete-change-set`.
-The tool supports all stacks listed in `live/stacks.json`, one at a time.
+A failed CloudFormation update requires investigating the stack status before
+retrying.
 
 For further live inspection:
 
@@ -155,13 +143,10 @@ aws iam list-role-tags --role-name ROLE --output json
 aws iam list-role-policies --role-name ROLE --output json
 aws iam list-attached-role-policies --role-name ROLE --output json
 aws iam get-role-policy --role-name ROLE --policy-name POLICY_NAME --output json > /tmp/role-policy.json
-python3 .infrastructure/deployment/diff_iam_document.py /tmp/role-policy.json LIVE_SNAPSHOT.json
 ```
 
-`diff_iam_document.py` compares one policy document. A snapshot file is the
-whole role, so diff an extracted `InlinePolicies` document, not the snapshot
-itself. `cdk-deploy-change-set-statements.json` is still a statement patch.
-The diff script rejects it.
+Compare the extracted `InlinePolicies` document in the snapshot with the live
+policy document; the snapshot contains the whole role.
 
 For `BibleVerseProviderReadGuard`:
 

@@ -100,15 +100,7 @@ Lightsail container services `searxng` and `ente` (museum) are not full Ubuntu h
 
 `CfnContainer` creates the Lightsail service (Nano, scale 1), the Lightsail certificate, the `searxng/secret`, `searxng/cloudflare-tunnel`, and `searxng/tunnel-serving` secrets, and the private ECR repository `searxng`. It does not set `containerServiceDeployment` or `publicDomainNames`.
 
-The container service registry (`aws lightsail push-container-image`) needs the `lightsailctl` plugin, which GitHub-hosted runners do not have. CI instead builds `linux/amd64` (Lightsail container services are x86_64) and pushes to the private ECR repository. The container service pulls that image with the Lightsail ECR image-puller role granted on the repository.
-
-`.github/workflows/deploy.yml` runs `.infrastructure/searxng/deploy.sh` after `cdk deploy`:
-
-1. Build and push `${repository}:${GITHUB_SHA}`.
-2. Read `SEARXNG_SECRET` from Secrets Manager. It is not in git. The script passes it to `create-container-service-deployment`.
-3. Read `searxng/cloudflare-tunnel`. A placeholder token leaves the connector out. A real token adds a `cloudflared` container. The image is the official `cloudflare/cloudflared` pin in `.infrastructure/searxng/cloudflared/Dockerfile` (`2026.10.3`, stable release, `--no-autoupdate`), built `linux/amd64` and pushed to the same ECR repository as `cloudflared-<version>`. The container runs `tunnel run` with `TUNNEL_TOKEN`. Ingress is the remotely managed tunnel config: `search.thonbecker.biz` -> `http://localhost:8080`.
-4. While `searxng/tunnel-serving` is not `yes`, publish a public endpoint on container port 8080 with health check `/healthz`, and attach `search.thonbecker.biz` once the Lightsail certificate is `ISSUED`.
-5. When `serving` is `yes`, the deployment has no public endpoint and the script clears the Lightsail public domain. It refuses to do that until the tunnel token is set.
+Lightsail container services are x86_64 and pull images from the private ECR repository using the service's image-puller role. The deployment workflow manages the stack but does not deploy SearXNG runtime images.
 
 There is no SearXNG Lightsail instance. `search.thonbecker.biz` stays on the personal-web tunnel until DNS is a proxied CNAME to `<searxng-tunnel-uuid>.cfargotunnel.com`. The container service public endpoint stays up until `searxng/tunnel-serving` is `yes`, which is the rollback path. `.infrastructure/searxng/create-tunnel.sh` creates remotely managed tunnel `searxng` and stores the token. It does not change DNS. The Deploy workflow runs it only on `workflow_dispatch` with `create_searxng_tunnel` set. Removing the `search.thonbecker.biz` hostname from personal-web tunnel `748595ab-d33a-4a87-9196-fe6f42999ecb` is a follow-up after that CNAME answers. Nano stays 512 MB. cloudflared's steady RSS is about 30–50 MB on top of SearXNG. Move the service to Micro only if the node is OOM-killed.
 
@@ -173,4 +165,4 @@ Ente and Vaultwarden use `SesSmtpRuntime` to update only SMTP fields in their ex
 
 ### Prepared private limiter rollout
 
-The isolated SearXNG-only rollout is the `searxng-rollout` job in `.github/workflows/deploy.yml` (manual dispatch, `searxng_task=rollout`). It never runs CDK, changes IAM, touches other servers, or alters DNS/Access/domain mappings. See `.infrastructure/searxng/SCOPED_ROLLOUT.md`. Preserve current rotated credentials on rollback; never replay a pre-rotation deployment wholesale.
+The deployment workflow manages the SearXNG stack but does not deploy its runtime images. Preserve current rotated credentials on rollback; never replay a pre-rotation deployment wholesale.

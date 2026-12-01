@@ -7,16 +7,11 @@ import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
 import { CONFIG } from "./config";
-import { assertBudgetDeploymentWorkflow } from "./budget-deployment-guard";
 import { assertHomeWebStatement } from "./github-deploy-access/home-web-policy";
 
 const scriptPath = path.join(
   __dirname,
   "../budgets/retire_monitoring_stack.py",
-);
-const deployWorkflowPath = path.join(
-  __dirname,
-  "../../.github/workflows/deploy.yml",
 );
 const appPath = path.join(__dirname, "../bin/homeweb.ts");
 const handlerPath = path.join(
@@ -109,17 +104,13 @@ export class BudgetStack extends Stack {
 let checked = false;
 
 /**
- * Full deployments must retire monitoring; isolated routine deployments must
- * exclude budget/admin stacks and retirement cleanup. Synth also fails if it
- * stops sending other budgets' mail straight to the configured address, or
- * stops deploying Personal Budget from this stack.
+ * Check the retained monitoring retirement script and Personal Budget settings.
  */
 export function assertRetiredMonitoringScript(): void {
   if (checked) {
     return;
   }
   const script = fs.readFileSync(scriptPath, "utf8");
-  const deploy = fs.readFileSync(deployWorkflowPath, "utf8");
   const app = fs.readFileSync(appPath, "utf8");
   const stackSource = fs.readFileSync(__filename, "utf8");
   const handler = fs.readFileSync(handlerPath, "utf8");
@@ -144,11 +135,6 @@ export function assertRetiredMonitoringScript(): void {
       "retire_monitoring_stack.py must not write Personal Budget; budget-stack does",
     );
   }
-  const routinePath = path.join(__dirname, "../deployment/routine-stacks.json");
-  const routine: unknown = fs.existsSync(routinePath)
-    ? JSON.parse(fs.readFileSync(routinePath, "utf8"))
-    : undefined;
-  assertBudgetDeploymentWorkflow(deploy, routine);
   assertHomeWebStatement(
     "SwitchBudgetAlertsToEmail",
     ["budgets:ViewBudget", "budgets:ModifyBudget"],

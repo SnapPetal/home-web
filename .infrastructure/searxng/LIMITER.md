@@ -40,10 +40,8 @@ persistence settings and bounded container memory without real search queries.
 The two test containers have a combined 448 MiB cap, leaving 64 MiB of the Nano
 budget for cloudflared; this does not replace live measurements.
 
-The deployment preflight requires the existing active tunnel-only deployment,
-Nano/scale 1, at least six recent memory samples and peak memory below 70% over
-an hour. Failure does not resize anything; investigate before proceeding.
-After rollout check the exact submitted version becomes ACTIVE, the tunnel stays
+The repository does not currently provide a SearXNG runtime deployment workflow.
+After a manual rollout check the exact submitted version becomes ACTIVE, the tunnel stays
 healthy, anonymous browsing redirects to Access, real verified-email searches
 work, forged headers cannot reset limits, and the Lightsail origin stays closed.
 Do not print deployment environment variables or sensitive request logs.
@@ -54,4 +52,3 @@ previous deployment version as the rollback reference. If rollout fails or the
 application cannot be verified, use the existing prior image/deployment through
 the normal authorized deployment flow; do not expose a public origin or disable
 Access to debug. Redeployment can briefly interrupt searches and resets counters.
-

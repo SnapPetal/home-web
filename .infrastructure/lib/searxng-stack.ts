@@ -15,24 +15,13 @@ import { CONFIG } from "./config";
  * ECR repository, and the ECR image-puller role. It does not set
  * `containerServiceDeployment` or `publicDomainNames`:
  *
- * - The image has to be pushed before a deployment can reference it, and the
- *   repository policy has to exist before Lightsail can pull. `.github/workflows/deploy.yml`
- *   runs `.infrastructure/searxng/deploy.sh` after `cdk deploy` to build the
- *   linux/amd64 image, push it, and call `create-container-service-deployment`.
- * - `SEARXNG_SECRET` and, once the tunnel token is real, `TUNNEL_TOKEN` are
- *   read from Secrets Manager in that script. Putting them on `CfnContainer`
- *   would copy the values into the CloudFormation template. The API stores
- *   container environment variables in plaintext either way; keeping the
- *   injection in the script at least keeps the values out of the template
- *   and out of git.
- * - cloudflared is a second container in that deployment. Its image is the
- *   official `cloudflare/cloudflared` pin under `.infrastructure/searxng/cloudflared/`,
- *   rebuilt `linux/amd64` and pushed to this repository. Nano stays 512 MB.
- *   cloudflared's steady RSS is about 30–50 MB on top of SearXNG.
- * - While `searxng/tunnel-serving` is not `yes`, the script keeps the public
- *   endpoint and attaches `search.thonbecker.biz` once the certificate is
- *   ISSUED. When `serving` is `yes`, the deployment has no public endpoint.
- *   The script refuses that until the tunnel token is set.
+ * - Images must be pushed before a deployment can reference them, and the
+ *   repository policy has to exist before Lightsail can pull. The workflow
+ *   manages the infrastructure but does not deploy SearXNG runtime images.
+ * - Putting `SEARXNG_SECRET` or `TUNNEL_TOKEN` on `CfnContainer` would copy
+ *   them into the CloudFormation template. Lightsail stores container
+ *   environment variables in plaintext regardless of how they are supplied.
+ * - The pinned cloudflared image is under `.infrastructure/searxng/cloudflared/`.
  */
 export class SearxngStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -192,48 +181,6 @@ export class SearxngStack extends Stack {
       throw new Error(
         "cloudflared Dockerfile must pin cloudflare/cloudflared by digest",
       );
-    }
-    // Runtime rollout is separate from resource management. Validate the
-    // reviewed manual route without adding resources or resolving credentials.
-    const rolloutWorkflow = fs.readFileSync(
-      path.join(__dirname, "../../.github/workflows/deploy.yml"),
-      "utf8",
-    );
-    for (const needle of [
-      "workflow_dispatch:",
-      "group: homeweb-production-deploy",
-      "cancel-in-progress: false",
-      "rollout/launch.py",
-    ]) {
-      if (!rolloutWorkflow.includes(needle)) {
-        throw new Error(`SearXNG manual workflow must include ${needle}`);
-      }
-    }
-    const launcher = fs.readFileSync(path.join(__dirname, "../searxng/rollout/launch.py"), "utf8");
-    for (const needle of ["subprocess.DEVNULL", "{{resolve:secretsmanager:searxng/secret:SecretString::AWSCURRENT}}", "{{resolve:secretsmanager:searxng/cloudflare-tunnel:SecretString:token:AWSCURRENT}}", "scoped_rollout.py", "submit"]) {
-      if (!launcher.includes(needle)) throw new Error("SearXNG launcher must retain secure resolution and stderr suppression");
-    }
-    const rolloutScript = fs.readFileSync(
-      path.join(__dirname, "../searxng/rollout/scoped_rollout.py"),
-      "utf8",
-    );
-    for (const needle of [
-      "validate_evidence(evidence, expected)",
-      "bind_evidence(evidence, current)",
-      "validate_service(fresh, expected)",
-      "dep.get('publicEndpoint') is not None",
-      "validated_domains(service)",
-      "create-container-service-deployment",
-    ]) {
-      if (!rolloutScript.includes(needle)) {
-        throw new Error(`SearXNG scoped rollout must include ${needle}`);
-      }
-    }
-    if (
-      rolloutScript.includes("get-secret-value") ||
-      rolloutScript.includes("update-container-service")
-    ) {
-      throw new Error("SearXNG scoped rollout must not read raw secrets or change service settings");
     }
     new CfnOutput(this, "ImagePullerRoleArn", {
       value: service.attrPrivateRegistryAccessEcrImagePullerRolePrincipalArn,

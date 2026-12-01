@@ -32,7 +32,7 @@ aws lightsail get-blueprints --region us-east-1 \
   --query "blueprints[?contains(name, 'Ubuntu')].{id:blueprintId,name:name,version:version}"
 ```
 
-Today every host uses `ubuntu_24_04`. Use the 26.04 LTS id that command prints. Do not use an interim release. Change `blueprintId` for one host only. A blueprint change replaces the instance. The deploy workflow's stack policy denies `Update:Replace` and `Update:Delete` on logical ID `Instance` until it is lifted. The steps are in `docs/stack-policies.md`.
+Today every host uses `ubuntu_24_04`. Use the 26.04 LTS id that command prints. Do not use an interim release. Change `blueprintId` for one host only. A blueprint change replaces the instance. Check the existing CloudFormation stack policy and snapshot the instance before a replacement.
 
 User data runs on the new instance only. The host that is about to be replaced does not pick up a new launch script.
 
