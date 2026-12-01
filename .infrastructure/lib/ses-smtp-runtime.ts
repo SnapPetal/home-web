@@ -36,7 +36,7 @@ export class SesSmtpRuntime extends Construct {
     const fn = new nodejs.NodejsFunction(this, "RuntimeWriter", {
       entry: path.join(__dirname, "../functions/ses-smtp-runtime/index.ts"),
       handler: "handler",
-      runtime: lambda.Runtime.NODEJS_24_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.X86_64,
       bundling: {
         forceDockerBundling: true,

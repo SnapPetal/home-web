@@ -132,7 +132,7 @@ export class MailcowStack extends Stack {
       removalPolicy: RemovalPolicy.DESTROY,
     });
     const daneMonitor = new lambda.Function(this, "DaneMonitor", {
-      runtime: lambda.Runtime.NODEJS_24_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       handler: "index.handler",
       code: lambda.Code.fromAsset(
         path.join(__dirname, "../functions/mailcow-dane-monitor"),
@@ -213,12 +213,12 @@ export class MailcowStack extends Stack {
     const filler = new nodejs.NodejsFunction(this, "RuntimeFiller", {
       entry: path.join(__dirname, "../functions/mailcow-runtime/index.ts"),
       handler: "handler",
-      runtime: lambda.Runtime.NODEJS_24_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.X86_64,
       bundling: {
         forceDockerBundling: true,
         esbuildVersion: "0.28",
-        // Node.js 24 Lambda does not include the AWS SDK.
+        // Node.js 26 Lambda does not include the AWS SDK.
         bundleAwsSDK: true,
       },
       timeout: Duration.seconds(60),
