@@ -19,6 +19,15 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: .infrastructure/pnpm-lock.yaml
       - name: Test Mailcow SES apply
         run: python3 -m unittest discover -s .infrastructure/mailcow -p '*_test.py' -v
       - name: Test independent Mailcow monitor
@@ -31,15 +40,6 @@ jobs:
         run: MAILCOW_DOCKER_TESTS=1 python3 .infrastructure/mailcow/dane_renew_driver_test.py DriverTests.test_abandoned_cleanup_stops_real_container_before_removing_mount
       - name: Test Mailcow certificate bind mount behavior
         run: python3 .infrastructure/mailcow/dane_mount_behavior_test.py
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 12
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: pnpm
-          cache-dependency-path: .infrastructure/pnpm-lock.yaml
       - name: Test Google Calendar authorization
         run: python3 .infrastructure/personal-site/authorize_google_calendar_test.py
       - name: Test SearXNG tunnel deployment
