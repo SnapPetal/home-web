@@ -1,0 +1,11 @@
+node_modules/
+cdk.out/
+cdk.out.*/
+.cdk.staging/
+pnpm-lock.yaml
+github-deploy-access/live/
+*.js
+!functions/mailcow-dane-monitor/*.js
+*.d.ts
+*.map
+*.md

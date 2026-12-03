@@ -7,6 +7,7 @@ const applyScriptPath = path.join(
   "../personal-site/personal-web-apply.sh",
 );
 const pushScriptPath = path.join(__dirname, "../personal-site/push-apply.sh");
+const sharedPushScriptPath = path.join(__dirname, "../ssm/push-apply.sh");
 const deployWorkflowPath = path.join(
   __dirname,
   "../../.github/workflows/deploy.yml",
@@ -95,25 +96,42 @@ export function assertPersonalWebApplyDeployWiring(): void {
   }
   const name = CONFIG.personalSite.applyDocumentName;
   const push = fs.readFileSync(pushScriptPath, "utf8");
+  const sharedPush = fs.readFileSync(sharedPushScriptPath, "utf8");
   const deploy = fs.readFileSync(deployWorkflowPath, "utf8");
   if (!push.includes(name) || !deploy.includes(name)) {
     throw new Error(
       "push-apply.sh and deploy.yml must name the personal-web apply document",
     );
   }
+  if (!push.includes("../ssm/push-apply.sh")) {
+    throw new Error(
+      "personal-site/push-apply.sh must delegate to ssm/push-apply.sh",
+    );
+  }
+  if (!push.includes(`"${CONFIG.personalSite.instanceName}"`)) {
+    throw new Error(
+      "personal-site/push-apply.sh must target the personal-web instance",
+    );
+  }
   if (!deploy.includes("personal-site/push-apply.sh")) {
     throw new Error("deploy.yml must run personal-site/push-apply.sh");
   }
-  if (!push.includes('iid.startswith("mi-")')) {
-    throw new Error("push-apply.sh must refuse instance ids other than mi-");
+  if (!sharedPush.includes('iid.startswith("mi-")')) {
+    throw new Error(
+      "ssm/push-apply.sh must refuse instance ids other than mi-",
+    );
   }
-  if (!push.includes("tag:Name,Values=personal-web")) {
-    throw new Error("push-apply.sh must select the personal-web Name tag");
+  if (!sharedPush.includes("tag:Name,Values=${instance_name}")) {
+    throw new Error("ssm/push-apply.sh must select the requested Name tag");
   }
-  if (!push.includes("tag:HomewebSsmHost,Values=yes")) {
-    throw new Error("push-apply.sh must require the HomewebSsmHost tag");
+  if (!sharedPush.includes("tag:HomewebSsmHost,Values=yes")) {
+    throw new Error("ssm/push-apply.sh must require the HomewebSsmHost tag");
   }
-  if (push.includes("StartSession") || deploy.includes("StartSession")) {
+  if (
+    push.includes("StartSession") ||
+    sharedPush.includes("StartSession") ||
+    deploy.includes("StartSession")
+  ) {
     throw new Error("personal-web apply push must not start a session");
   }
   const command = personalWebApplyInstallCommand();

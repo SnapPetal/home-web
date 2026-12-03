@@ -82,9 +82,6 @@ const s3VectorsStack = new S3VectorsStack(app, "s3-vectors-stack", {
   user: iamStack.user,
 });
 
-// Keep existing distribution exports stable after the OIDC role migration.
-enteStack.exportValue(enteStack.photosDistribution.distributionId);
-
 const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
   env,
   terminationProtection: true,
@@ -93,14 +90,12 @@ const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
 personalSiteStack.addStackDependency(iamStack);
 personalSiteStack.addStackDependency(ssmStack);
 
-personalSiteStack.exportValue(personalSiteStack.distribution.distributionId);
-
 // Personal Budget ($135, ACTUAL 60% and 100% email) is its own stack so a
 // reconcile is independent of service deployments.
 new BudgetStack(app, BUDGET_STACK_NAME, { env });
 
-// The retired bot stack remains deployed until its separate account cleanup.
-// Preserve its imports so service deployments cannot remove in-use exports.
+// Preserve existing stack exports imported by the retired bot stack and
+// post-migration OIDC references until separate cleanup completes.
 cdnStack.exportValue(cdnStack.processedMediaBucket.bucketArn);
 s3VectorsStack.exportValue(s3VectorsStack.vectorBucketArn);
 for (const stack of [cdnStack, personalSiteStack]) {

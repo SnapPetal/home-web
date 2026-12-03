@@ -1,5 +1,4 @@
 import {
-  Fn,
   RemovalPolicy,
   Stack,
   StackProps,
@@ -29,15 +28,8 @@ import {
   enforceInstancePublicPorts,
   mailcowInstancePorts,
 } from "./lightsail-public-ports";
-import {
-  assertLightsailUserDataFits,
-  gzipBashForLightsail,
-} from "./lightsail-user-data";
-import {
-  assertSsmUserData,
-  ssmInstanceReaderStatements,
-  ssmRegisterOuterLines,
-} from "./ssm-hybrid";
+import { buildLightsailLaunchUserData } from "./lightsail-user-data";
+import { ssmInstanceReaderStatements } from "./ssm-hybrid";
 
 /**
  * mailcow-dockerized on its own Lightsail instance. This stack does not
@@ -113,18 +105,26 @@ export class MailcowStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
-    const daneSuccessor = new secretsmanager.CfnSecret(this, "DaneSuccessorKey", {
-      name: "mailcow/dane-successor-key",
-      description:
-        "Offline backup of the staged Mailcow DANE successor private key. No service is granted access.",
-    });
+    const daneSuccessor = new secretsmanager.CfnSecret(
+      this,
+      "DaneSuccessorKey",
+      {
+        name: "mailcow/dane-successor-key",
+        description:
+          "Offline backup of the staged Mailcow DANE successor private key. No service is granted access.",
+      },
+    );
     daneSuccessor.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
-    const daneCurrentKey = new secretsmanager.CfnSecret(this, "DaneCurrentKey", {
-      name: "mailcow/dane-current-key",
-      description:
-        "Offline backup of the current Mailcow DANE private key. No service is granted access.",
-    });
+    const daneCurrentKey = new secretsmanager.CfnSecret(
+      this,
+      "DaneCurrentKey",
+      {
+        name: "mailcow/dane-current-key",
+        description:
+          "Offline backup of the current Mailcow DANE private key. No service is granted access.",
+      },
+    );
     daneCurrentKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     const monitorLog = new logs.LogGroup(this, "DaneMonitorLog", {
@@ -141,10 +141,7 @@ export class MailcowStack extends Stack {
       logGroup: monitorLog,
       environment: {
         EXPECT_TLSA: "true",
-        EXPECTED_TLSA_KEYS: [
-          "f23533ccad8d7f5ce5b8014a81b32bbed5a0f2d190c505520c71bb0d922d42b8",
-          "8a8bc91ddbbfb4b7b765578515179d88dab87ea45a36261fd5a0f5ab3635a8af",
-        ].join(","),
+        EXPECTED_TLSA_KEYS: CONFIG.mailcow.daneExpectedTlsaKeys.join(","),
       },
       description: "Independent Mailcow DNSSEC and SMTP certificate monitor",
     });
@@ -155,7 +152,7 @@ export class MailcowStack extends Stack {
     const alertTopic = sns.Topic.fromTopicArn(
       this,
       "ExistingPersonalServerAlertTopic",
-      `arn:aws:sns:${CONFIG.region}:${CONFIG.account}:personal-server-alerts`,
+      `arn:aws:sns:${CONFIG.region}:${CONFIG.account}:${CONFIG.mailcow.alertTopicName}`,
     );
     const monitorErrors = new cloudwatch.Alarm(this, "DaneMonitorErrors", {
       metric: daneMonitor.metricErrors({
@@ -165,7 +162,8 @@ export class MailcowStack extends Stack {
       threshold: 1,
       evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
-      alarmDescription: "Mailcow DNSSEC, TLSA, SMTP or certificate check failed.",
+      alarmDescription:
+        "Mailcow DNSSEC, TLSA, SMTP or certificate check failed.",
     });
     monitorErrors.addAlarmAction(new actions.SnsAction(alertTopic));
     const monitorMissing = new cloudwatch.Alarm(this, "DaneMonitorMissing", {
@@ -210,18 +208,21 @@ export class MailcowStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
+    const fillerLog = new logs.LogGroup(this, "RuntimeFillerLog", {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
     const filler = new nodejs.NodejsFunction(this, "RuntimeFiller", {
       entry: path.join(__dirname, "../functions/mailcow-runtime/index.ts"),
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.X86_64,
       bundling: {
-        forceDockerBundling: true,
-        esbuildVersion: "0.28",
         // Node.js 26 Lambda does not include the AWS SDK.
         bundleAwsSDK: true,
       },
       timeout: Duration.seconds(60),
+      logGroup: fillerLog,
       description:
         "Generate mailcow passwords once and store the derived SES SMTP password.",
     });
@@ -236,8 +237,13 @@ export class MailcowStack extends Stack {
       }),
     );
 
+    const providerLog = new logs.LogGroup(this, "RuntimeFillerProviderLog", {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
     const provider = new cr.Provider(this, "RuntimeFillerProvider", {
       onEventHandler: filler,
+      logGroup: providerLog,
     });
     // Fn::GetAtt passes the IAM secret key to the filler. The Lambda derives
     // the SMTP password, writes it to Secrets Manager, and does not return
@@ -321,32 +327,22 @@ export class MailcowStack extends Stack {
       (script, [token, value]) => script.split(token).join(value),
       fs.readFileSync(path.join(__dirname, "../mailcow/user-data.sh"), "utf8"),
     );
-    const registerOnBoot = ssmRegisterOuterLines(CONFIG.mailcow.instanceName);
-    const bootstrap = gzipBashForLightsail(
-      launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
-      "/tmp/mailcow-user-data.sh",
-    );
-    const userData = [
-      "cat > /root/mailcow-launch.sh <<'MAILCOW_LAUNCH_EOF'\n",
-      bootstrap,
-      `printf '%s' '${"A".repeat(20)}' > /etc/mailcow/reader-access-key-id\n`,
-      `printf '%s' '${"B".repeat(40)}' > /etc/mailcow/reader-secret-access-key\n`,
-      "chmod 600 /etc/mailcow/reader-access-key-id /etc/mailcow/reader-secret-access-key\n",
-      "systemctl start mailcow-apply.service || true\n",
-      "systemctl start mailcow-apply.timer\n",
-      "systemctl start mailcow-hardening.service || true\n",
-      "systemctl start mailcow-hardening.timer\n",
-      `${registerOnBoot}\n`,
-      "MAILCOW_LAUNCH_EOF\n",
-      "chmod 700 /root/mailcow-launch.sh\n",
-      "bash /root/mailcow-launch.sh\n",
-      "rc=$?\n",
-      "shred -u /root/mailcow-launch.sh\n",
-      "rm -f /tmp/mailcow-user-data.sh\n",
-      "exit $rc\n",
-    ].join("");
-    assertSsmUserData("mailcow", userData, CONFIG.mailcow.instanceName);
-    assertLightsailUserDataFits("mailcow", userData);
+    const userData = buildLightsailLaunchUserData({
+      label: "mailcow",
+      instanceName: CONFIG.mailcow.instanceName,
+      launchScript,
+      decodedPath: "/tmp/mailcow-user-data.sh",
+      wrapperPath: "/root/mailcow-launch.sh",
+      heredocDelimiter: "MAILCOW_LAUNCH_EOF",
+      keyDir: "/etc/mailcow",
+      accessKey,
+      postKeyCommands: [
+        "systemctl start mailcow-apply.service || true",
+        "systemctl start mailcow-apply.timer",
+        "systemctl start mailcow-hardening.service || true",
+        "systemctl start mailcow-hardening.timer",
+      ],
+    });
 
     const ports = mailcowInstancePorts();
 
@@ -365,34 +361,7 @@ export class MailcowStack extends Stack {
         },
       ],
       networking: { ports },
-      userData: Fn.join("", [
-        "cat > /root/mailcow-launch.sh <<'MAILCOW_LAUNCH_EOF'\n",
-        bootstrap,
-        Fn.sub(
-          [
-            "printf '%s' '${ReaderAccessKeyId}' > /etc/mailcow/reader-access-key-id",
-            "printf '%s' '${ReaderSecretAccessKey}' > /etc/mailcow/reader-secret-access-key",
-            "chmod 600 /etc/mailcow/reader-access-key-id /etc/mailcow/reader-secret-access-key",
-            "systemctl start mailcow-apply.service || true",
-            "systemctl start mailcow-apply.timer",
-            "systemctl start mailcow-hardening.service || true",
-            "systemctl start mailcow-hardening.timer",
-            registerOnBoot,
-            "",
-          ].join("\n"),
-          {
-            ReaderAccessKeyId: accessKey.ref,
-            ReaderSecretAccessKey: accessKey.attrSecretAccessKey,
-          },
-        ),
-        "MAILCOW_LAUNCH_EOF\n",
-        "chmod 700 /root/mailcow-launch.sh\n",
-        "bash /root/mailcow-launch.sh\n",
-        "rc=$?\n",
-        "shred -u /root/mailcow-launch.sh\n",
-        "rm -f /tmp/mailcow-user-data.sh\n",
-        "exit $rc\n",
-      ]),
+      userData,
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
     enforceInstancePublicPorts(instance, ports);

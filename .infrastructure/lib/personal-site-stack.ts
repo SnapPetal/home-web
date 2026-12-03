@@ -1,6 +1,5 @@
 import {
   Duration,
-  Fn,
   RemovalPolicy,
   Stack,
   StackProps,
@@ -29,20 +28,13 @@ import {
   cloudflareProxiedInstancePorts,
   enforceInstancePublicPorts,
 } from "./lightsail-public-ports";
-import {
-  assertLightsailUserDataFits,
-  gzipBashForLightsail,
-} from "./lightsail-user-data";
-import {
-  assertSsmUserData,
-  ssmInstanceReaderStatements,
-  ssmRegisterOuterLines,
-} from "./ssm-hybrid";
+import { buildLightsailLaunchUserData } from "./lightsail-user-data";
+import { ssmInstanceReaderStatements } from "./ssm-hybrid";
 
 interface PersonalSiteStackProps extends StackProps {
   /**
-   * IAM user behind PERSONAL_AWS_ACCESS_KEY_ID. The jar reads
-   * opencloud/calendar-app-tokens with that key. Created in iam-stack.
+   * IAM user behind PERSONAL_AWS_ACCESS_KEY_ID. The jar reads the Google
+   * Calendar booking secrets with that key. Created in iam-stack.
    */
   servicesUser: iam.IUser;
 }
@@ -72,7 +64,8 @@ interface PersonalSiteStackProps extends StackProps {
  *
  * User data runs only on first boot. A timer reads `personal-web/runtime`
  * and starts the jar once `cutoverReady` is `yes`. The timer keeps the
- * previous jar on disk. It does not roll back automatically.
+ * previous jar on disk and rolls back automatically if a newly installed
+ * jar fails its local startup check.
  * Lightsail caps user data at 16 KB, so the bash script is gzip-encoded.
  * A later user-data change does not re-run and does not replace the instance.
  * The running host needs `.infrastructure/personal-site/install-cloudflared.sh`
@@ -159,6 +152,8 @@ export class PersonalSiteStack extends Stack {
         allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD_OPTIONS,
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+        responseHeadersPolicy:
+          cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
         compress: true,
         functionAssociations: [
           {
@@ -226,24 +221,6 @@ export class PersonalSiteStack extends Stack {
     // The instance reader fetches personal-web/runtime, the tunnel token,
     // and the jar. It does not read the serving flag.
     // Spring Boot calls Secrets Manager with the services user's key.
-    const calendarTokenRead = new iam.Policy(
-      this,
-      "OpencloudCalendarAppTokenRead",
-      {
-        policyName: "personal-web-opencloud-calendar-app-token",
-        statements: [
-          new iam.PolicyStatement({
-            sid: "ReadOpencloudCalendarAppTokens",
-            actions: ["secretsmanager:GetSecretValue"],
-            resources: [
-              `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:opencloud/calendar-app-tokens-*`,
-            ],
-          }),
-        ],
-      },
-    );
-    calendarTokenRead.attachToUser(props.servicesUser);
-
     const googleCalendarRead = new iam.Policy(
       this,
       "GoogleCalendarSecretRead",
@@ -384,10 +361,13 @@ export class PersonalSiteStack extends Stack {
       .replace(/\s+$/, "");
     if (
       !cloudflaredInstall.includes(CONFIG.personalSite.tunnelSecretName) ||
-      !cloudflaredInstall.includes(CONFIG.region)
+      !cloudflaredInstall.includes(CONFIG.region) ||
+      !cloudflaredInstall.includes(
+        `cloudflared_version=${CONFIG.cloudflaredVersion}`,
+      )
     ) {
       throw new Error(
-        "install-cloudflared.sh must reference the tunnel secret name and the stack region",
+        `install-cloudflared.sh must reference the tunnel secret name, the stack region, and cloudflared_version=${CONFIG.cloudflaredVersion}`,
       );
     }
 
@@ -430,40 +410,22 @@ export class PersonalSiteStack extends Stack {
         "personal-web user data apply script drifted from the SSM document",
       );
     }
-    const registerOnBoot = ssmRegisterOuterLines(
-      CONFIG.personalSite.instanceName,
-    );
-    const bootstrap = gzipBashForLightsail(
-      launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
-      "/tmp/personal-web-user-data.sh",
-    );
-    // Resolved reader keys are about 20 and 40 characters. The check includes
-    // the outer shell wrapper Lightsail actually receives.
-    const userData = [
-      "cat > /root/personal-web-launch.sh <<'PERSONAL_LAUNCH_EOF'\n",
-      bootstrap,
-      `printf '%s' '${"A".repeat(20)}' > /etc/personal-web/reader-access-key-id\n`,
-      `printf '%s' '${"B".repeat(40)}' > /etc/personal-web/reader-secret-access-key\n`,
-      "chmod 600 /etc/personal-web/reader-access-key-id /etc/personal-web/reader-secret-access-key\n",
-      "systemctl start personal-web-apply.service || true\n",
-      "systemctl start personal-web-apply.timer\n",
-      "systemctl start personal-web-cloudflared-apply.service || true\n",
-      "systemctl start personal-web-cloudflared-apply.timer\n",
-      `${registerOnBoot}\n`,
-      "PERSONAL_LAUNCH_EOF\n",
-      "chmod 700 /root/personal-web-launch.sh\n",
-      "bash /root/personal-web-launch.sh\n",
-      "rc=$?\n",
-      "shred -u /root/personal-web-launch.sh\n",
-      "rm -f /tmp/personal-web-user-data.sh\n",
-      "exit $rc\n",
-    ].join("");
-    assertSsmUserData(
-      "personal-web",
-      userData,
-      CONFIG.personalSite.instanceName,
-    );
-    assertLightsailUserDataFits("personal-web", userData);
+    const userData = buildLightsailLaunchUserData({
+      label: "personal-web",
+      instanceName: CONFIG.personalSite.instanceName,
+      launchScript,
+      decodedPath: "/tmp/personal-web-user-data.sh",
+      wrapperPath: "/root/personal-web-launch.sh",
+      heredocDelimiter: "PERSONAL_LAUNCH_EOF",
+      keyDir: "/etc/personal-web",
+      accessKey,
+      postKeyCommands: [
+        "systemctl start personal-web-apply.service || true",
+        "systemctl start personal-web-apply.timer",
+        "systemctl start personal-web-cloudflared-apply.service || true",
+        "systemctl start personal-web-cloudflared-apply.timer",
+      ],
+    });
 
     const ports = tunnelServing
       ? browserSshOnlyInstancePorts()
@@ -486,34 +448,7 @@ export class PersonalSiteStack extends Stack {
       // Lightsail prepends its own commands and runs user data with /bin/sh.
       // Write the bash script to disk and run it with bash, then remove it
       // because it contains the reader access key.
-      userData: Fn.join("", [
-        "cat > /root/personal-web-launch.sh <<'PERSONAL_LAUNCH_EOF'\n",
-        bootstrap,
-        Fn.sub(
-          [
-            "printf '%s' '${ReaderAccessKeyId}' > /etc/personal-web/reader-access-key-id",
-            "printf '%s' '${ReaderSecretAccessKey}' > /etc/personal-web/reader-secret-access-key",
-            "chmod 600 /etc/personal-web/reader-access-key-id /etc/personal-web/reader-secret-access-key",
-            "systemctl start personal-web-apply.service || true",
-            "systemctl start personal-web-apply.timer",
-            "systemctl start personal-web-cloudflared-apply.service || true",
-            "systemctl start personal-web-cloudflared-apply.timer",
-            registerOnBoot,
-            "",
-          ].join("\n"),
-          {
-            ReaderAccessKeyId: accessKey.ref,
-            ReaderSecretAccessKey: accessKey.attrSecretAccessKey,
-          },
-        ),
-        "PERSONAL_LAUNCH_EOF\n",
-        "chmod 700 /root/personal-web-launch.sh\n",
-        "bash /root/personal-web-launch.sh\n",
-        "rc=$?\n",
-        "shred -u /root/personal-web-launch.sh\n",
-        "rm -f /tmp/personal-web-user-data.sh\n",
-        "exit $rc\n",
-      ]),
+      userData,
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
     enforceInstancePublicPorts(instance, ports);

@@ -21,8 +21,10 @@ Run these from `.infrastructure/`:
 ```bash
 pnpm install
 pnpm build
+pnpm typecheck
 pnpm watch
 pnpm format
+pnpm format:check
 pnpm cdk
 
 pnpm cdk synth
@@ -31,7 +33,7 @@ pnpm cdk deploy --all
 pnpm cdk deploy StackName
 ```
 
-There are no tests configured in this project.
+There are no CDK stack unit tests. Helper and script tests run in `.github/workflows/pr.yml` (Python `unittest` suites under `.infrastructure/`, `node --test .infrastructure/functions/mailcow-dane-monitor/index.test.js`, and Mailcow bash tests).
 
 Deployment is automated by GitHub Actions on pushes to `main` using `.github/workflows/deploy.yml`. The target AWS account is `664759038511` in `us-east-1`.
 
@@ -146,9 +148,9 @@ The Cloudflare WAF rule on `vault.thonbecker.biz/admin` stays on the proxied hos
 
 `app.thonbecker.biz` and `booking.thonbecker.biz` are Lightsail instance `personal-web` (Ubuntu 24.04, bundle `small_3_0`, 2 GB). It runs the Spring Boot jar with Temurin 25 under systemd. There is no container and no custom JDK build. Nginx terminates a Cloudflare Origin CA certificate and proxies to `127.0.0.1:8080`. `app` redirects `/` to the apex and proxies everything else, including WebSockets. `booking` proxies only booking and shared asset paths. cloudflared (`2026.10.3`, `--no-autoupdate`) reads `personal-web/cloudflare-tunnel` and runs a remotely managed tunnel. Public hostnames are configured in Cloudflare, not in this repo. `search.thonbecker.biz` remains a published hostname on this tunnel until the SearXNG tunnel is serving. Remove that hostname in Cloudflare after `searxng/tunnel-serving` is `yes` and `https://search.thonbecker.biz/healthz` answers through the SearXNG tunnel. This repo does not edit that remote ingress. Until `personal-web/tunnel-serving` is `serving=yes`, ports 80 and 443 still accept Cloudflare ranges and `personal-web-ip` stays attached. After that, the deploy workflow releases the static IP and the firewall is SSH (`lightsail-connect`) only. Do not enable ufw. Do not point `thonbecker.biz`, `www`, or `e.thonbecker.biz` at this tunnel. Mailcow DNS stays as it is.
 
-The database is `dbmaster` on Lightsail Postgres `personal-database`. Public mode stays off. The apply script sets `SPRING_DATASOURCE_URL` with `sslmode=require`. The jar is not on the instance disk until CI uploads it to `personal-site-releases-thonbecker`. The timer pulls that object. Before it replaces the running jar it copies the current file to `/opt/personal-web/personal-web.jar.previous`. It then restarts `personal-web`. A health failure does not restore the previous jar. Port 22 is not open to GitHub Actions, so the deploy does not SSH.
+The database is `dbmaster` on Lightsail Postgres `personal-database`. Public mode stays off. The apply script sets `SPRING_DATASOURCE_URL` with `sslmode=require`. The jar is not on the instance disk until CI uploads it to `personal-site-releases-thonbecker`. The timer pulls that object. Before it replaces the running jar it copies the current file to `/opt/personal-web/personal-web.jar.previous`, restarts `personal-web`, and checks `http://127.0.0.1:8080/booking` for up to 90 seconds. If that startup check fails, `personal-web-apply` automatically restores `personal-web.jar.previous`, restarts `personal-web`, and records the bad SHA in `/var/lib/personal-web-failed.sha` so the timer skips it until a new jar is published. Port 22 is not open to GitHub Actions, so the deploy does not SSH.
 
-Manual rollback of a bad jar: `systemctl stop personal-web-apply.timer`, copy `personal-web.jar.previous` over `personal-web.jar`, and `systemctl restart personal-web`. Leave the timer stopped until the release bucket again holds the jar you want. The next timer tick downloads the current S3 object and installs it again.
+Manual rollback of a healthy jar: `systemctl stop personal-web-apply.timer`, copy `personal-web.jar.previous` over `personal-web.jar`, and `systemctl restart personal-web`. Leave the timer stopped until the release bucket again holds the jar you want. The next timer tick downloads the current S3 object and installs it again.
 
 `.infrastructure/personal-site/user-data.sh` runs on first boot only. Lightsail runs user data with `/bin/sh`, so the stack writes the script and runs it with bash, then shreds it. Ubuntu 24.04 has no `awscli` package; the script installs the `aws-cli` snap. The apply script is `.infrastructure/personal-site/personal-web-apply.sh`. A user-data change does not re-run, so the deploy workflow sends SSM document `Homeweb-PersonalWebApply` to the online `personal-web` hybrid node. That overwrites `/usr/local/sbin/personal-web-apply` and starts `personal-web-apply.service`. It does not open Session Manager. The host has to be registered first (`.infrastructure/ssm/print-paste.sh personal-web`).
 

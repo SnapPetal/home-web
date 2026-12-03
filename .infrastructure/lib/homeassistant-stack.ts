@@ -1,5 +1,4 @@
 import {
-  Fn,
   RemovalPolicy,
   SecretValue,
   Stack,
@@ -17,15 +16,8 @@ import {
   browserSshOnlyInstancePorts,
   enforceInstancePublicPorts,
 } from "./lightsail-public-ports";
-import {
-  assertLightsailUserDataFits,
-  gzipBashForLightsail,
-} from "./lightsail-user-data";
-import {
-  assertSsmUserData,
-  ssmInstanceReaderStatements,
-  ssmRegisterOuterLines,
-} from "./ssm-hybrid";
+import { buildLightsailLaunchUserData } from "./lightsail-user-data";
+import { ssmInstanceReaderStatements } from "./ssm-hybrid";
 
 /**
  * Home Assistant Container on a Lightsail instance, reached only through a
@@ -207,10 +199,13 @@ export class HomeassistantStack extends Stack {
     if (
       !cloudflaredInstall.includes(CONFIG.homeassistant.tunnelSecretName) ||
       !cloudflaredInstall.includes(CONFIG.region) ||
-      !cloudflaredInstall.includes("--no-autoupdate")
+      !cloudflaredInstall.includes("--no-autoupdate") ||
+      !cloudflaredInstall.includes(
+        `cloudflared_version=${CONFIG.cloudflaredVersion}`,
+      )
     ) {
       throw new Error(
-        "install-cloudflared.sh must reference the tunnel secret, the region, and --no-autoupdate",
+        `install-cloudflared.sh must reference the tunnel secret, the region, --no-autoupdate, and cloudflared_version=${CONFIG.cloudflaredVersion}`,
       );
     }
 
@@ -247,39 +242,23 @@ export class HomeassistantStack extends Stack {
     ) {
       throw new Error("homeassistant user data still contains a placeholder");
     }
-    const registerOnBoot = ssmRegisterOuterLines(
-      CONFIG.homeassistant.instanceName,
-    );
-    const bootstrap = gzipBashForLightsail(
-      launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
-      "/tmp/homeassistant-user-data.sh",
-    );
-    const userData = [
-      "cat > /root/homeassistant-launch.sh <<'HOMEASSISTANT_LAUNCH_EOF'\n",
-      bootstrap,
-      `printf '%s' '${"A".repeat(20)}' > /etc/homeassistant/reader-access-key-id\n`,
-      `printf '%s' '${"B".repeat(40)}' > /etc/homeassistant/reader-secret-access-key\n`,
-      "chmod 600 /etc/homeassistant/reader-access-key-id /etc/homeassistant/reader-secret-access-key\n",
-      "systemctl start homeassistant-apply.service || true\n",
-      "systemctl start homeassistant-apply.timer\n",
-      "systemctl start homeassistant-cloudflared-apply.service || true\n",
-      "systemctl start homeassistant-cloudflared-apply.timer\n",
-      `${registerOnBoot}\n`,
-      "systemctl start homeassistant-ssm-register.timer\n",
-      "HOMEASSISTANT_LAUNCH_EOF\n",
-      "chmod 700 /root/homeassistant-launch.sh\n",
-      "bash /root/homeassistant-launch.sh\n",
-      "rc=$?\n",
-      "shred -u /root/homeassistant-launch.sh\n",
-      "rm -f /tmp/homeassistant-user-data.sh\n",
-      "exit $rc\n",
-    ].join("");
-    assertSsmUserData(
-      "homeassistant",
-      userData,
-      CONFIG.homeassistant.instanceName,
-    );
-    assertLightsailUserDataFits("homeassistant", userData);
+    const userData = buildLightsailLaunchUserData({
+      label: "homeassistant",
+      instanceName: CONFIG.homeassistant.instanceName,
+      launchScript,
+      decodedPath: "/tmp/homeassistant-user-data.sh",
+      wrapperPath: "/root/homeassistant-launch.sh",
+      heredocDelimiter: "HOMEASSISTANT_LAUNCH_EOF",
+      keyDir: "/etc/homeassistant",
+      accessKey,
+      postKeyCommands: [
+        "systemctl start homeassistant-apply.service || true",
+        "systemctl start homeassistant-apply.timer",
+        "systemctl start homeassistant-cloudflared-apply.service || true",
+        "systemctl start homeassistant-cloudflared-apply.timer",
+      ],
+      postSsmCommands: ["systemctl start homeassistant-ssm-register.timer"],
+    });
 
     const createTunnel = fs.readFileSync(
       path.join(__dirname, "../homeassistant/create_tunnel.py"),
@@ -322,35 +301,7 @@ export class HomeassistantStack extends Stack {
       // Lightsail prepends its own commands and runs user data with /bin/sh.
       // Write the bash script to disk and run it with bash, then remove it
       // because it contains the reader access key.
-      userData: Fn.join("", [
-        "cat > /root/homeassistant-launch.sh <<'HOMEASSISTANT_LAUNCH_EOF'\n",
-        bootstrap,
-        Fn.sub(
-          [
-            "printf '%s' '${ReaderAccessKeyId}' > /etc/homeassistant/reader-access-key-id",
-            "printf '%s' '${ReaderSecretAccessKey}' > /etc/homeassistant/reader-secret-access-key",
-            "chmod 600 /etc/homeassistant/reader-access-key-id /etc/homeassistant/reader-secret-access-key",
-            "systemctl start homeassistant-apply.service || true",
-            "systemctl start homeassistant-apply.timer",
-            "systemctl start homeassistant-cloudflared-apply.service || true",
-            "systemctl start homeassistant-cloudflared-apply.timer",
-            registerOnBoot,
-            "systemctl start homeassistant-ssm-register.timer",
-            "",
-          ].join("\n"),
-          {
-            ReaderAccessKeyId: accessKey.ref,
-            ReaderSecretAccessKey: accessKey.attrSecretAccessKey,
-          },
-        ),
-        "HOMEASSISTANT_LAUNCH_EOF\n",
-        "chmod 700 /root/homeassistant-launch.sh\n",
-        "bash /root/homeassistant-launch.sh\n",
-        "rc=$?\n",
-        "shred -u /root/homeassistant-launch.sh\n",
-        "rm -f /tmp/homeassistant-user-data.sh\n",
-        "exit $rc\n",
-      ]),
+      userData,
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
     enforceInstancePublicPorts(instance, ports);

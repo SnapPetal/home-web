@@ -1,9 +1,10 @@
-import { Duration, CustomResource, Stack } from "aws-cdk-lib";
+import { Duration, CustomResource, RemovalPolicy, Stack } from "aws-cdk-lib";
 import * as path from "path";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
+import * as logs from "aws-cdk-lib/aws-logs";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { CLOUDFLARE_IPV4, CLOUDFLARE_IPV6 } from "./cloudflare-cidrs";
 
@@ -106,20 +107,22 @@ export function enforceInstancePublicPorts(
     throw new Error("Lightsail instanceName is required to set public ports");
   }
   const stack = Stack.of(instance);
+  const fnLog = new logs.LogGroup(stack, "InstancePublicPortsFnLog", {
+    retention: logs.RetentionDays.TWO_WEEKS,
+    removalPolicy: RemovalPolicy.DESTROY,
+  });
   const fn = new nodejs.NodejsFunction(stack, "InstancePublicPortsFn", {
     entry: path.join(__dirname, "../functions/lightsail-public-ports/index.ts"),
     handler: "handler",
     runtime: lambda.Runtime.NODEJS_26_X,
     architecture: lambda.Architecture.X86_64,
     bundling: {
-      // Same bundling as the other Node.js 26 functions. That runtime has
-      // no AWS SDK, so the Lightsail client is bundled here.
-      forceDockerBundling: true,
-      esbuildVersion: "0.28",
+      // Node.js 26 Lambda does not include the AWS SDK.
       bundleAwsSDK: true,
     },
     timeout: Duration.seconds(60),
     memorySize: 256,
+    logGroup: fnLog,
     description: `Replace the ${instanceName} Lightsail firewall with the rules in this stack.`,
   });
   // Lightsail authorizes this call on the instance ARN, which is
@@ -133,8 +136,17 @@ export function enforceInstancePublicPorts(
     }),
   );
 
+  const providerLog = new logs.LogGroup(
+    stack,
+    "InstancePublicPortsProviderLog",
+    {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    },
+  );
   const provider = new cr.Provider(stack, "InstancePublicPortsProvider", {
     onEventHandler: fn,
+    logGroup: providerLog,
   });
   const resource = new CustomResource(stack, "InstancePublicPorts", {
     serviceToken: provider.serviceToken,

@@ -1,9 +1,16 @@
 import * as fs from "fs";
 import * as path from "path";
-import { CustomResource, Duration, Stack, type StackProps } from "aws-cdk-lib";
+import {
+  CustomResource,
+  Duration,
+  RemovalPolicy,
+  Stack,
+  type StackProps,
+} from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
+import * as logs from "aws-cdk-lib/aws-logs";
 import * as cr from "aws-cdk-lib/custom-resources";
 import { Construct } from "constructs";
 import { CONFIG } from "./config";
@@ -56,20 +63,22 @@ export class BudgetStack extends Stack {
         "Personal Budget at $135 a month, with ACTUAL email alerts at 60% and 100%.",
     });
 
+    const fnLog = new logs.LogGroup(this, "PersonalBudgetFnLog", {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
     const fn = new nodejs.NodejsFunction(this, "PersonalBudgetFn", {
       entry: path.join(__dirname, "../functions/personal-budget/index.ts"),
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.X86_64,
       bundling: {
-        // Same bundling as the other Node.js 26 functions. That runtime has
-        // no AWS SDK, so the Budgets client is bundled here.
-        forceDockerBundling: true,
-        esbuildVersion: "0.28",
+        // Node.js 26 Lambda does not include the AWS SDK.
         bundleAwsSDK: true,
       },
       timeout: Duration.minutes(2),
       memorySize: 256,
+      logGroup: fnLog,
       description:
         "Set Personal Budget to $135 and ensure ACTUAL 60% and 100% email notifications.",
     });
@@ -83,8 +92,13 @@ export class BudgetStack extends Stack {
       }),
     );
 
+    const providerLog = new logs.LogGroup(this, "PersonalBudgetProviderLog", {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
     const provider = new cr.Provider(this, "PersonalBudgetProvider", {
       onEventHandler: fn,
+      logGroup: providerLog,
     });
     new CustomResource(this, "PersonalBudget", {
       serviceToken: provider.serviceToken,

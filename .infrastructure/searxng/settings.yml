@@ -29,4 +29,3 @@ server:
 # Disposable local counters only. Personal PostgreSQL is not involved.
 valkey:
   url: valkey://127.0.0.1:6379/0?socket_connect_timeout=1&socket_timeout=1
-

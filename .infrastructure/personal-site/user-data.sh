@@ -3,8 +3,8 @@
 # nginx. A timer reads personal-web/runtime and starts the Spring Boot jar
 # only after cutoverReady=yes. There is no container. Before a new jar
 # replaces the current one, the current jar is copied to
-# personal-web.jar.previous. A failed health check does not roll that jar
-# back.
+# personal-web.jar.previous. If the new jar fails its local startup health
+# check, personal-web-apply rolls back to personal-web.jar.previous.
 #
 # Lightsail prepends its own commands and runs user data with /bin/sh, so the
 # stack writes this file out and runs it with bash. The reader access key is

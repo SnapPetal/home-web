@@ -3,10 +3,14 @@
  * Centralized to avoid duplication and make updates easier.
  */
 import * as path from "path";
-import { readPinnedImage } from "./image-pin";
+import { readPinnedImage, readPinnedImageTag } from "./image-pin";
 
 const account = "664759038511";
 const imageDir = path.join(__dirname, "../images");
+const cloudflaredDockerfile = path.join(
+  __dirname,
+  "../searxng/cloudflared/Dockerfile",
+);
 const mediaConvertRoleName = "homeweb-skatetricks-mediaconvert-role";
 
 export const CONFIG = {
@@ -15,6 +19,9 @@ export const CONFIG = {
 
   /** Primary AWS region */
   region: "us-east-1" as const,
+
+  /** Pinned cloudflared version from searxng/cloudflared/Dockerfile. */
+  cloudflaredVersion: readPinnedImageTag(cloudflaredDockerfile),
 
   /**
    * Direct AWS Budgets email. budget-stack subscribes Personal Budget's
@@ -181,8 +188,8 @@ export const CONFIG = {
     sesSmtpHost: "email-smtp.us-east-1.amazonaws.com",
     /**
      * Pinned mailcow-dockerized release tag, including any revision letter.
-     * .github/workflows/mailcow-update-check.yml opens a PR when this is not
-     * the latest release. That PR does not run update.sh.
+     * The `mailcow-update-check` job in `.github/workflows/deploy.yml` opens a
+     * PR when this is not the latest release. That PR does not run update.sh.
      */
     gitRef: "2026-10",
     mailboxes: ["thon@thonbecker.biz", "wendy@thonbecker.biz"],
@@ -197,6 +204,13 @@ export const CONFIG = {
     mtaStsMaxAge: "604800",
     /** Local part aliased to thon@ by mailcow-hardening. TLS-RPT reports land there. */
     tlsRptLocalPart: "tlsrpt",
+    /** Existing SNS topic name for Mailcow DANE monitor alarms and renewal alerts. */
+    alertTopicName: "personal-server-alerts",
+    /** Active and recovery DANE 3 1 1 SPKI SHA-256 digests monitored on _25._tcp.mail.thonbecker.biz. */
+    daneExpectedTlsaKeys: [
+      "f23533ccad8d7f5ce5b8014a81b32bbed5a0f2d190c505520c71bb0d922d42b8",
+      "8a8bc91ddbbfb4b7b765578515179d88dab87ea45a36261fd5a0f5ab3635a8af",
+    ] as const,
   },
 
   /**

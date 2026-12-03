@@ -1,8 +1,9 @@
-import { Duration, Stack, StackProps } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, Stack, StackProps } from "aws-cdk-lib";
 import { Construct } from "constructs";
 import * as path from "path";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
 import * as scheduler from "aws-cdk-lib/aws-scheduler";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 
@@ -14,12 +15,17 @@ export class OpencloudArchiveStack extends Stack {
     const queue = new sqs.Queue(this, "FailureQueue", {
       retentionPeriod: Duration.days(14),
     });
+    const cleanupLog = new logs.LogGroup(this, "SetExpiryLog", {
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: RemovalPolicy.DESTROY,
+    });
     const cleanup = new lambda.Function(this, "SetExpiry", {
       runtime: lambda.Runtime.PYTHON_3_13,
       handler: "index.handler",
       timeout: Duration.minutes(1),
       deadLetterQueue: queue,
       retryAttempts: 2,
+      logGroup: cleanupLog,
       code: lambda.Code.fromAsset(
         path.join(__dirname, "../functions/opencloud-archive"),
         { exclude: ["*_test.py", "__pycache__"] },

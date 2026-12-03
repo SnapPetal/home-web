@@ -1,5 +1,4 @@
 import {
-  Fn,
   RemovalPolicy,
   SecretValue,
   Stack,
@@ -23,15 +22,8 @@ import {
   cloudflareProxiedInstancePorts,
   enforceInstancePublicPorts,
 } from "./lightsail-public-ports";
-import {
-  assertLightsailUserDataFits,
-  gzipBashForLightsail,
-} from "./lightsail-user-data";
-import {
-  assertSsmUserData,
-  ssmInstanceReaderStatements,
-  ssmRegisterOuterLines,
-} from "./ssm-hybrid";
+import { buildLightsailLaunchUserData } from "./lightsail-user-data";
+import { ssmInstanceReaderStatements } from "./ssm-hybrid";
 
 /**
  * Vaultwarden on a Lightsail instance, official image, local disk.
@@ -183,36 +175,22 @@ export class VaultwardenStack extends Stack {
         "utf8",
       ),
     );
-    const registerOnBoot = ssmRegisterOuterLines(
-      CONFIG.vaultwarden.instanceName,
-    );
-    const bootstrap = gzipBashForLightsail(
-      launchScript.endsWith("\n") ? launchScript : `${launchScript}\n`,
-      "/tmp/vaultwarden-user-data.sh",
-    );
-    // Resolved reader keys are about 20 and 40 characters. The check includes
-    // the outer shell wrapper Lightsail actually receives.
-    const userData = [
-      "cat > /root/vaultwarden-launch.sh <<'VAULTWARDEN_LAUNCH_EOF'\n",
-      bootstrap,
-      `printf '%s' '${"A".repeat(20)}' > /etc/vaultwarden/reader-access-key-id\n`,
-      `printf '%s' '${"B".repeat(40)}' > /etc/vaultwarden/reader-secret-access-key\n`,
-      "chmod 600 /etc/vaultwarden/reader-access-key-id /etc/vaultwarden/reader-secret-access-key\n",
-      "systemctl start vaultwarden-apply.service || true\n",
-      "systemctl start vaultwarden-apply.timer\n",
-      "systemctl start vaultwarden-image-apply.service || true\n",
-      "systemctl start vaultwarden-image-apply.timer\n",
-      `${registerOnBoot}\n`,
-      "VAULTWARDEN_LAUNCH_EOF\n",
-      "chmod 700 /root/vaultwarden-launch.sh\n",
-      "bash /root/vaultwarden-launch.sh\n",
-      "rc=$?\n",
-      "shred -u /root/vaultwarden-launch.sh\n",
-      "rm -f /tmp/vaultwarden-user-data.sh\n",
-      "exit $rc\n",
-    ].join("");
-    assertSsmUserData("vaultwarden", userData, CONFIG.vaultwarden.instanceName);
-    assertLightsailUserDataFits("vaultwarden", userData);
+    const userData = buildLightsailLaunchUserData({
+      label: "vaultwarden",
+      instanceName: CONFIG.vaultwarden.instanceName,
+      launchScript,
+      decodedPath: "/tmp/vaultwarden-user-data.sh",
+      wrapperPath: "/root/vaultwarden-launch.sh",
+      heredocDelimiter: "VAULTWARDEN_LAUNCH_EOF",
+      keyDir: "/etc/vaultwarden",
+      accessKey,
+      postKeyCommands: [
+        "systemctl start vaultwarden-apply.service || true",
+        "systemctl start vaultwarden-apply.timer",
+        "systemctl start vaultwarden-image-apply.service || true",
+        "systemctl start vaultwarden-image-apply.timer",
+      ],
+    });
 
     const ports = cloudflareProxiedInstancePorts();
 
@@ -233,34 +211,7 @@ export class VaultwardenStack extends Stack {
       // Lightsail prepends its own commands and runs user data with /bin/sh.
       // Write the bash script to disk and run it with bash, then remove it
       // because it contains the reader access key.
-      userData: Fn.join("", [
-        "cat > /root/vaultwarden-launch.sh <<'VAULTWARDEN_LAUNCH_EOF'\n",
-        bootstrap,
-        Fn.sub(
-          [
-            "printf '%s' '${ReaderAccessKeyId}' > /etc/vaultwarden/reader-access-key-id",
-            "printf '%s' '${ReaderSecretAccessKey}' > /etc/vaultwarden/reader-secret-access-key",
-            "chmod 600 /etc/vaultwarden/reader-access-key-id /etc/vaultwarden/reader-secret-access-key",
-            "systemctl start vaultwarden-apply.service || true",
-            "systemctl start vaultwarden-apply.timer",
-            "systemctl start vaultwarden-image-apply.service || true",
-            "systemctl start vaultwarden-image-apply.timer",
-            registerOnBoot,
-            "",
-          ].join("\n"),
-          {
-            ReaderAccessKeyId: accessKey.ref,
-            ReaderSecretAccessKey: accessKey.attrSecretAccessKey,
-          },
-        ),
-        "VAULTWARDEN_LAUNCH_EOF\n",
-        "chmod 700 /root/vaultwarden-launch.sh\n",
-        "bash /root/vaultwarden-launch.sh\n",
-        "rc=$?\n",
-        "shred -u /root/vaultwarden-launch.sh\n",
-        "rm -f /tmp/vaultwarden-user-data.sh\n",
-        "exit $rc\n",
-      ]),
+      userData,
     });
     instance.applyRemovalPolicy(RemovalPolicy.RETAIN);
     enforceInstancePublicPorts(instance, ports);

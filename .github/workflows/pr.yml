@@ -42,6 +42,27 @@ jobs:
         run: python3 .infrastructure/mailcow/dane_mount_behavior_test.py
       - name: Test Google Calendar authorization
         run: python3 .infrastructure/personal-site/authorize_google_calendar_test.py
+      - name: Test OpenCloud archive expiration
+        run: python3 .infrastructure/functions/opencloud-archive/index_test.py
+      - name: Lint shell scripts
+        run: |
+          sh_scripts=()
+          bash_scripts=()
+          while IFS= read -r -d '' script; do
+            shebang=$(head -n 1 "$script")
+            if [ "$shebang" = "#!/bin/sh" ]; then
+              sh_scripts+=("$script")
+            else
+              bash_scripts+=("$script")
+            fi
+          done < <(find .infrastructure -name '*.sh' -not -path '*/node_modules/*' -print0)
+          if [ "${#sh_scripts[@]}" -gt 0 ]; then
+            sh -n "${sh_scripts[@]}"
+          fi
+          if [ "${#bash_scripts[@]}" -gt 0 ]; then
+            bash -n "${bash_scripts[@]}"
+          fi
+          shellcheck --severity=error "${sh_scripts[@]}" "${bash_scripts[@]}"
       - name: Test SearXNG tunnel deployment
         run: |
           python3 .infrastructure/searxng/tunnel_secret_test.py
@@ -56,7 +77,10 @@ jobs:
         working-directory: .infrastructure
         run: |
           pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm format:check
           pnpm cdk synth
+          pnpm cdk synth --app "pnpm exec ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
           python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json
           python3 -m unittest discover -s searxng -p retention_test.py -v
   searxng-private-limiter:

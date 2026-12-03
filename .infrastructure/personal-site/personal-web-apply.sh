@@ -90,6 +90,9 @@ rm -f /run/personal-web-cutover
 export AWS_ACCESS_KEY_ID=$(cat "$key_id_file")
 export AWS_SECRET_ACCESS_KEY=$(cat "$secret_file")
 export AWS_DEFAULT_REGION=$region
+failed_sha_file=/var/lib/personal-web-failed.sha
+jar_updated=0
+new_jar_sha=""
 sync_jar() {
   if ! aws s3api head-object --bucket "$bucket" --key personal-web.sha256 >/dev/null 2>&1; then
     return 2
@@ -100,6 +103,10 @@ sync_jar() {
   old=""
   [ -f /opt/personal-web/personal-web.sha256 ] && old=$(awk '{print $1; exit}' /opt/personal-web/personal-web.sha256)
   if [ "$new" = "$old" ] && [ -s /opt/personal-web/personal-web.jar ]; then
+    return 0
+  fi
+  if [ -f "$failed_sha_file" ] && [ "$(cat "$failed_sha_file")" = "$new" ] && [ -s /opt/personal-web/personal-web.jar ]; then
+    echo "Skipping jar ${new}; previous startup check failed and rolled back"
     return 0
   fi
   aws s3 cp "s3://${bucket}/personal-web.jar" /opt/personal-web/personal-web.jar.tmp --only-show-errors
@@ -114,6 +121,8 @@ sync_jar() {
   mv /opt/personal-web/personal-web.jar.tmp /opt/personal-web/personal-web.jar
   printf '%s\n' "$new" > /opt/personal-web/personal-web.sha256
   rm -f /var/lib/personal-web-applied.sha
+  jar_updated=1
+  new_jar_sha="$new"
 }
 if [ "$ready" != "yes" ]; then
   sync_jar || true
@@ -142,6 +151,45 @@ if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$current" ] && systemctl is-active 
   exit 0
 fi
 systemctl restart personal-web
+if [ "$jar_updated" -eq 1 ] && [ -s /opt/personal-web/personal-web.jar.previous ]; then
+  healthy=0
+  http_code=""
+  attempt=0
+  while [ "$attempt" -lt 45 ]; do
+    attempt=$((attempt + 1))
+    if systemctl is-active --quiet personal-web; then
+      http_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:8080/booking 2>/dev/null || true)
+      case "$http_code" in
+        2??|3??|4??)
+          healthy=1
+          break
+          ;;
+      esac
+    fi
+    sleep 2
+  done
+  if [ "$healthy" -ne 1 ]; then
+    echo "personal-web failed local health check for jar ${new_jar_sha}; rolling back to personal-web.jar.previous" >&2
+    printf '%s\n' "$new_jar_sha" > "$failed_sha_file"
+    cp -a /opt/personal-web/personal-web.jar.previous /opt/personal-web/personal-web.jar
+    if [ -f /opt/personal-web/personal-web.sha256.previous ]; then
+      cp -a /opt/personal-web/personal-web.sha256.previous /opt/personal-web/personal-web.sha256
+    else
+      rm -f /opt/personal-web/personal-web.sha256
+    fi
+    systemctl restart personal-web
+    rolled_back=$(sha256sum /etc/personal-web/env /etc/ssl/personal-web/origin.pem /etc/ssl/personal-web/origin.key /opt/personal-web/personal-web.jar | sha256sum | awk '{print $1}')
+    printf '%s\n' "$rolled_back" > "$stamp"
+    exit 1
+  fi
+  rm -f "$failed_sha_file"
+  printf '%s\n' "$current" > "$stamp"
+  echo "personal-web restarted and passed local health check (HTTP ${http_code}). Previous jar: /opt/personal-web/personal-web.jar.previous"
+  exit 0
+fi
+if [ "$jar_updated" -eq 1 ]; then
+  rm -f "$failed_sha_file"
+fi
 printf '%s\n' "$current" > "$stamp"
 echo "personal-web restarted. Previous jar: /opt/personal-web/personal-web.jar.previous"
 exit 0

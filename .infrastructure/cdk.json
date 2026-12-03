@@ -1,5 +1,5 @@
 {
-  "app": "npx ts-node --prefer-ts-exts bin/homeweb.ts",
+  "app": "pnpm exec ts-node --prefer-ts-exts bin/homeweb.ts",
   "watch": {
     "include": ["**"],
     "exclude": [

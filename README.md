@@ -98,7 +98,7 @@ The retained `personal-web/google-calendar-oauth-client` secret holds the downlo
 
 The OAuth app is in Production. Its previous refresh token was rejected, so the existing client was reauthorized on November 29, 2026; the new token and writable Booking calendar access were verified, and a test booking worked. A new client ID and secret were not needed. External apps in Testing generally receive refresh tokens that expire after seven days when requesting Calendar scopes. Production refresh tokens can still be revoked or otherwise expire; if authorization fails again, reauthorize with the existing client. The application verifies authorization every five minutes and reports failures to the server error tracker. The Google Calendar integration is deployed from the PersonalWeb repository.
 
-SnapPetal/personal-web publishes `static-site/`, the portrait and favicon, and `build/tankgame/` to `personal-site-thonbecker`, invalidates the distribution, and uploads the jar to `personal-site-releases-thonbecker`. The instance pulls the jar within about a minute. Before replacing the jar it copies the current file to `/opt/personal-web/personal-web.jar.previous`, then restarts the service. It does not roll back on a failed health check. To roll back by hand, stop `personal-web-apply.timer`, copy the previous jar back, and restart `personal-web`. Leave the timer stopped until the release bucket holds the jar you want, or it installs the current S3 object again.
+SnapPetal/personal-web publishes `static-site/`, the portrait and favicon, and `build/tankgame/` to `personal-site-thonbecker`, invalidates the distribution, and uploads the jar to `personal-site-releases-thonbecker`. The instance pulls the jar within about a minute. Before replacing the jar it copies the current file to `/opt/personal-web/personal-web.jar.previous`, restarts the service, and checks `http://127.0.0.1:8080/booking` for up to 90 seconds. If the new jar fails that startup check, `personal-web-apply` automatically restores `personal-web.jar.previous`, restarts `personal-web`, and records the bad SHA in `/var/lib/personal-web-failed.sha` so the timer does not reinstall it until a new jar is published. To roll back a healthy jar by hand, stop `personal-web-apply.timer`, copy the previous jar back, and restart `personal-web`. Leave the timer stopped until the release bucket holds the jar you want, or it installs the current S3 object again.
 
 ## Home Assistant
 
@@ -108,7 +108,7 @@ The hostname is `ha.thonbecker.biz`, published only by a remotely managed Cloudf
 
 The image pin is the `FROM` line in `.infrastructure/images/homeassistant/Dockerfile` (`ghcr.io/home-assistant/home-assistant:2026.10.4`, a stable release, not beta, dev, or rc). `homeassistant/images` holds that pin. The apply timer on the instance reads it. A new instance installs the timer at first boot.
 
-Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). `/ha/config` is on that disk, so the snapshots are the backup. The hourly Lightsail monitor restarts this instance after failed status checks. An off-instance copy of `/ha/config` is a follow-up.
+Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of stored snapshot data). `/ha/config` is on that disk, so the snapshots are the backup. An off-instance copy of `/ha/config` is a follow-up.
 
 Honeywell Total Connect Comfort, Ring, and Schlage (Wi-Fi Encode) are added in the Home Assistant UI after onboarding. They are not in `configuration.yaml`.
 

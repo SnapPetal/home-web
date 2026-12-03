@@ -12,9 +12,15 @@ const { _test } = require("./index");
 
 test("TLSA parsing accepts both resolver formats and rejects unsupported records", () => {
   const digest = "aB".repeat(32);
-  assert.deepEqual(_test.tlsa([`3 1 1 ${digest}`, `3 1 1 ( ${digest} )`]),
-    [digest.toLowerCase(), digest.toLowerCase()]);
-  for (const invalid of ["2 1 1 " + digest, "3 1 1 1234", "3 1 1 " + "z".repeat(64)]) {
+  assert.deepEqual(_test.tlsa([`3 1 1 ${digest}`, `3 1 1 ( ${digest} )`]), [
+    digest.toLowerCase(),
+    digest.toLowerCase(),
+  ]);
+  for (const invalid of [
+    "2 1 1 " + digest,
+    "3 1 1 1234",
+    "3 1 1 " + "z".repeat(64),
+  ]) {
     assert.throws(() => _test.tlsa([invalid]));
   }
 });
@@ -24,11 +30,23 @@ test("monitor requires both configured TLSA keys and rejects unexpected associat
   const successor = "b".repeat(64);
   const expected = _test.expectedTlsa(`${old},${successor}`);
   assert.doesNotThrow(() => _test.checkTlsaSet([successor, old], expected));
-  for (const records of [[], [old], [successor], [old, successor, "c".repeat(64)]]) {
+  for (const records of [
+    [],
+    [old],
+    [successor],
+    [old, successor, "c".repeat(64)],
+  ]) {
     assert.throws(() => _test.checkTlsaSet(records, expected));
   }
-  for (const invalid of [undefined, "", old, `${old},${old}`, `${old},bad`,
-    `${old.toUpperCase()},${successor}`, `${old},${successor},${"c".repeat(64)}`]) {
+  for (const invalid of [
+    undefined,
+    "",
+    old,
+    `${old},${old}`,
+    `${old},bad`,
+    `${old.toUpperCase()},${successor}`,
+    `${old},${successor},${"c".repeat(64)}`,
+  ]) {
     assert.throws(() => _test.expectedTlsa(invalid));
   }
 });
@@ -37,12 +55,31 @@ test("SMTP verifies SNI, default certificates, and TLSA mismatch", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mailcow-monitor-"));
   const key = path.join(dir, "key.pem");
   const cert = path.join(dir, "cert.pem");
-  execFileSync("openssl", [
-    "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30",
-    "-keyout", key, "-out", cert, "-subj", "/CN=mail.thonbecker.biz",
-    "-addext", "subjectAltName=DNS:mail.thonbecker.biz",
-  ], { stdio: "ignore" });
-  const context = tls.createSecureContext({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) });
+  execFileSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-days",
+      "30",
+      "-keyout",
+      key,
+      "-out",
+      cert,
+      "-subj",
+      "/CN=mail.thonbecker.biz",
+      "-addext",
+      "subjectAltName=DNS:mail.thonbecker.biz",
+    ],
+    { stdio: "ignore" },
+  );
+  const context = tls.createSecureContext({
+    key: fs.readFileSync(key),
+    cert: fs.readFileSync(cert),
+  });
   const server = net.createServer((socket) => {
     socket.write("220 test ESMTP\r\n");
     let buffer = "";
@@ -51,11 +88,15 @@ test("SMTP verifies SNI, default certificates, and TLSA mismatch", async () => {
       if (!buffer.includes("\r\n")) return;
       const command = buffer.trim();
       buffer = "";
-      if (command.startsWith("EHLO")) socket.write("250-test\r\n250 STARTTLS\r\n");
+      if (command.startsWith("EHLO"))
+        socket.write("250-test\r\n250 STARTTLS\r\n");
       else if (command === "STARTTLS") {
         socket.removeListener("data", receive);
         socket.write("220 ready\r\n", () => {
-          const secure = new tls.TLSSocket(socket, { isServer: true, secureContext: context });
+          const secure = new tls.TLSSocket(socket, {
+            isServer: true,
+            secureContext: context,
+          });
           secure.on("error", () => {});
           secure.resume();
         });
@@ -75,10 +116,13 @@ test("SMTP verifies SNI, default certificates, and TLSA mismatch", async () => {
         throw new Error("TLSA mismatch was accepted");
       })().catch(error => { console.error(error); process.exitCode = 1; });`;
     const child = spawn(process.execPath, ["-e", code], {
-      env: { ...process.env, NODE_EXTRA_CA_CERTS: cert }, stdio: ["ignore", "ignore", "pipe"],
+      env: { ...process.env, NODE_EXTRA_CA_CERTS: cert },
+      stdio: ["ignore", "ignore", "pipe"],
     });
     let errors = "";
-    child.stderr.on("data", (chunk) => { errors += chunk; });
+    child.stderr.on("data", (chunk) => {
+      errors += chunk;
+    });
     const exit = await new Promise((resolve) => child.on("close", resolve));
     assert.equal(exit, 0, errors);
   } finally {

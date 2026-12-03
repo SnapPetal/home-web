@@ -1,15 +1,15 @@
 {
   "compilerOptions": {
-    "target": "ES2018",
+    "target": "ES2023",
     "module": "commonjs",
     "rootDir": ".",
-    "lib": ["es2018"],
-    "declaration": true,
+    "lib": ["ES2023"],
+    "noEmit": true,
     "strict": true,
-    "noUnusedLocals": false,
-    "noUnusedParameters": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": false,
+    "noFallthroughCasesInSwitch": true,
     "inlineSourceMap": true,
     "inlineSources": true,
     "experimentalDecorators": true,
@@ -18,5 +18,5 @@
     "typeRoots": ["./node_modules/@types"],
     "types": ["node"]
   },
-  "exclude": ["node_modules", "cdk.out", "**/*.test.ts"]
+  "exclude": ["node_modules", "cdk.out", "cdk.out.*", "**/*.test.ts"]
 }

@@ -5,8 +5,10 @@
   "scripts": {
     "build": "tsc",
     "watch": "tsc -w",
+    "typecheck": "tsc --noEmit",
     "cdk": "cdk",
-    "format": "prettier . --write"
+    "format": "prettier . --write",
+    "format:check": "prettier . --check"
   },
   "devDependencies": {
     "@aws-sdk/client-budgets": "3.1178.0",
@@ -14,6 +16,7 @@
     "@aws-sdk/client-secrets-manager": "3.1178.0",
     "@types/node": "^26",
     "aws-cdk": "2.1149.0",
+    "esbuild": "^0.28.2",
     "prettier": "3.10.1",
     "ts-node": "^10.9.2",
     "typescript": "5.9.3"
