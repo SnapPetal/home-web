@@ -102,7 +102,7 @@ Lightsail container services `searxng` and `ente` (museum) are not full Ubuntu h
 
 `CfnContainer` creates the Lightsail service (Nano, scale 1), the Lightsail certificate, the `searxng/secret`, `searxng/cloudflare-tunnel`, and `searxng/tunnel-serving` secrets, and the private ECR repository `searxng`. It does not set `containerServiceDeployment` or `publicDomainNames`.
 
-Lightsail container services are x86_64 and pull images from the private ECR repository using the service's image-puller role. The deployment workflow manages the stack but does not deploy SearXNG runtime images.
+Lightsail container services are x86_64 and pull images from the private ECR repository using the service's image-puller role. `.infrastructure/searxng/deploy.sh` builds and pushes the image (and `cloudflared` when `searxng/cloudflare-tunnel` holds a real token) and creates the Lightsail container deployment.
 
 There is no SearXNG Lightsail instance. `search.thonbecker.biz` stays on the personal-web tunnel until DNS is a proxied CNAME to `<searxng-tunnel-uuid>.cfargotunnel.com`. The container service public endpoint stays up until `searxng/tunnel-serving` is `yes`, which is the rollback path. `.infrastructure/searxng/create-tunnel.sh` creates remotely managed tunnel `searxng` and stores the token. It does not change DNS. The Deploy workflow runs it only on `workflow_dispatch` with `create_searxng_tunnel` set. Removing the `search.thonbecker.biz` hostname from personal-web tunnel `748595ab-d33a-4a87-9196-fe6f42999ecb` is a follow-up after that CNAME answers. Nano stays 512 MB. cloudflared's steady RSS is about 30–50 MB on top of SearXNG. Move the service to Micro only if the node is OOM-killed.
 
@@ -163,8 +163,3 @@ The GitHub role `GitHubActionsPersonalWebProdDeploy` can publish the web bucket,
 ### Application SES mail
 
 Ente and Vaultwarden use `SesSmtpRuntime` to update only SMTP fields in their existing runtime secrets. Each has a dedicated SES SMTP IAM user, limited to its From address (`photos@thonbecker.biz` and `vault@thonbecker.biz`). Do not modify their `GenerateSecretString` templates or regenerate database passwords, Ente crypto keys, or Vaultwarden's admin token/RSA key. `Homeweb-VaultwardenApply` updates the running server's apply script through SSM; user data still runs only on first boot. No instance replacement is needed.
-
-
-### Prepared private limiter rollout
-
-The deployment workflow manages the SearXNG stack but does not deploy its runtime images. Preserve current rotated credentials on rollback; never replay a pre-rotation deployment wholesale.

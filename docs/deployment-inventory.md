@@ -26,5 +26,5 @@ snapshot settings unchanged when reorganizing code.
 
 The deployment workflow lists the 11 routine stacks directly. Budget, archive and
 administrative access stacks are excluded. The workflow retains the personal-web
-tunnel/static-IP transition and SSM apply steps. It does not deploy SearXNG
-runtime images.
+tunnel/static-IP transition, SSM apply steps, and SearXNG/Ente container
+deployments.

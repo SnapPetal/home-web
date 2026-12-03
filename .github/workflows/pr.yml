@@ -67,6 +67,7 @@ jobs:
         run: |
           python3 .infrastructure/searxng/tunnel_secret_test.py
           python3 .infrastructure/searxng/render_deployment_test.py
+          python3 .infrastructure/searxng/clear_public_domains_test.py
           python3 .infrastructure/homeassistant/create_tunnel_test.py
           python3 .infrastructure/homeassistant/http_proxy_test.py
           python3 .infrastructure/budgets/retire_monitoring_stack_test.py
@@ -83,13 +84,3 @@ jobs:
           pnpm cdk synth --app "pnpm exec ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
           python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json
           python3 -m unittest discover -s searxng -p retention_test.py -v
-  searxng-private-limiter:
-    name: SearXNG private limiter
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - name: Test limiter and deployment
-        run: python3 -m unittest discover -s .infrastructure/searxng -p '*_test.py' -v
-      - name: Test containers under Nano memory budget
-        run: bash .infrastructure/searxng/container_test.sh

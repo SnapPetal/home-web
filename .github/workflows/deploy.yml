@@ -197,8 +197,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: .infrastructure/homeassistant/create-tunnel.sh
-      - name: Report SearXNG runtime deployment
-        run: echo '::notice::SearXNG runtime images are not deployed by this workflow.'
+      # Image push and the Lightsail deployment run after the stack exists.
+      # See .infrastructure/searxng/deploy.sh. The container service is x86_64;
+      # the script builds --platform linux/amd64. A real tunnel token adds
+      # cloudflared. searxng/tunnel-serving must be yes before the public
+      # endpoint is omitted.
+      - name: Deploy SearXNG container
+        run: .infrastructure/searxng/deploy.sh
       # Museum image, Lightsail deployment, and the static photos web publish.
       # See .infrastructure/ente/deploy.sh. Refuses to roll museum while
       # ente/runtime still contains placeholders.

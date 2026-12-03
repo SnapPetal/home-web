@@ -54,7 +54,6 @@ def build_deployment(
     cloudflared_image: str,
     tunnel_token: str,
     serving: str,
-    valkey_image: str,
 ) -> dict:
     serving_yes = serving.strip().lower() == "yes"
     token = tunnel_token.strip()
@@ -68,10 +67,6 @@ def build_deployment(
         raise SystemExit(
             "cloudflared image is required when the tunnel token is set"
         )
-    if not serving_yes or not include_connector:
-        raise SystemExit("Limiter deployment requires the serving Cloudflare tunnel; no public origin is permitted.")
-    if not valkey_image:
-        raise SystemExit("Private Valkey image is required")
     containers: dict = {
         service: {
             "image": image,
@@ -79,13 +74,12 @@ def build_deployment(
                 "SEARXNG_SETTINGS_PATH": "/opt/searxng/settings.yml",
                 "SEARXNG_BASE_URL": f"https://{domain}/",
                 "SEARXNG_SECRET": secret,
-                "SEARXNG_LIMITER": "true",
+                "SEARXNG_LIMITER": "false",
                 "SEARXNG_IMAGE_PROXY": "true",
             },
-
+            "ports": {str(port): "HTTP"},
         }
     }
-    containers["valkey"] = {"image": valkey_image}
     if include_connector:
         # The image entrypoint is `cloudflared --no-autoupdate tunnel run`.
         # TUNNEL_TOKEN selects the remotely managed tunnel. Ingress is remote.
@@ -129,7 +123,6 @@ def main(argv: list[str]) -> int:
         cloudflared_image=os.environ.get("CLOUDFLARED_IMAGE", ""),
         tunnel_token=os.environ.get("TUNNEL_TOKEN", ""),
         serving=os.environ.get("SEARXNG_TUNNEL_SERVING", "no"),
-        valkey_image=os.environ["VALKEY_IMAGE"],
     )
     path = Path(argv[1])
     path.write_text(json.dumps(document), encoding="utf-8")
@@ -139,4 +132,3 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
-

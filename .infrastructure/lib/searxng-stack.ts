@@ -16,8 +16,8 @@ import { CONFIG } from "./config";
  * `containerServiceDeployment` or `publicDomainNames`:
  *
  * - Images must be pushed before a deployment can reference them, and the
- *   repository policy has to exist before Lightsail can pull. The workflow
- *   manages the infrastructure but does not deploy SearXNG runtime images.
+ *   repository policy has to exist before Lightsail can pull.
+ *   `.infrastructure/searxng/deploy.sh` handles the push and deployment.
  * - Putting `SEARXNG_SECRET` or `TUNNEL_TOKEN` on `CfnContainer` would copy
  *   them into the CloudFormation template. Lightsail stores container
  *   environment variables in plaintext regardless of how they are supplied.
