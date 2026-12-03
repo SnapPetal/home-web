@@ -20,31 +20,74 @@ IMAGE = (
 )
 
 
+READER_KEY_ID_PATH = Path("/etc/mailcow/reader-access-key-id")
+READER_SECRET_KEY_PATH = Path("/etc/mailcow/reader-secret-access-key")
+
+
 def command(args, timeout=30):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=True).stdout
 
 
+def _read_private_bytes(path, label):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise VerificationError(f"{label} must be private and owned by the current user")
+        with os.fdopen(fd, "rb") as file:
+            fd = None
+            data = file.read(65537)
+        if len(data) > 65536:
+            raise VerificationError(f"{label} is too large")
+        return data
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _read_reader_credentials():
+    if "AWS_ACCESS_KEY_ID" in os.environ or "AWS_SECRET_ACCESS_KEY" in os.environ:
+        return None
+    if not READER_KEY_ID_PATH.exists() and not READER_SECRET_KEY_PATH.exists():
+        return None
+    if not READER_KEY_ID_PATH.exists() or not READER_SECRET_KEY_PATH.exists():
+        raise VerificationError("Mailcow AWS reader credentials are incomplete")
+    try:
+        key_id = _read_private_bytes(READER_KEY_ID_PATH, "Mailcow AWS reader key file").decode("utf-8").strip()
+        secret = _read_private_bytes(READER_SECRET_KEY_PATH, "Mailcow AWS reader secret file").decode("utf-8").strip()
+    except UnicodeDecodeError as error:
+        raise VerificationError("Mailcow AWS reader credentials are not valid UTF-8") from error
+    if not key_id or not secret or any(c.isspace() for c in key_id) or any(c.isspace() for c in secret):
+        raise VerificationError("Mailcow AWS reader credentials are empty or invalid")
+    return key_id, secret
+
+
 def read_token(token_file):
     if token_file is None:
-        secret_text = command([
-            "aws", "secretsmanager", "get-secret-value", "--region", "us-east-1",
-            "--secret-id", "mailcow/dane-cloudflare-dns", "--query", "SecretString",
-            "--output", "text",
-        ])
-    else:
-        fd = os.open(token_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        creds = _read_reader_credentials()
+        saved = {}
         try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-                raise VerificationError("Cloudflare token file must be private and owned by the current user")
-            with os.fdopen(fd, "rb") as file:
-                fd = None
-                secret_text = file.read(65537)
-            if len(secret_text) > 65536:
-                raise VerificationError("Cloudflare token file is too large")
+            if creds is not None:
+                for key, value in (
+                    ("AWS_ACCESS_KEY_ID", creds[0]),
+                    ("AWS_SECRET_ACCESS_KEY", creds[1]),
+                    ("AWS_DEFAULT_REGION", os.environ.get("AWS_DEFAULT_REGION", "us-east-1")),
+                ):
+                    saved[key] = os.environ.get(key)
+                    os.environ[key] = value
+            secret_text = command([
+                "aws", "secretsmanager", "get-secret-value", "--region", "us-east-1",
+                "--secret-id", "mailcow/dane-cloudflare-dns", "--query", "SecretString",
+                "--output", "text",
+            ])
         finally:
-            if fd is not None:
-                os.close(fd)
+            for key, previous in saved.items():
+                if previous is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = previous
+    else:
+        secret_text = _read_private_bytes(token_file, "Cloudflare token file")
     try:
         token = json.loads(secret_text)["token"]
     except (ValueError, KeyError, TypeError) as error:

@@ -40,6 +40,52 @@ class ApplyGuardTests(unittest.TestCase):
             conf.write_text("SKIP_LETS_ENCRYPT=y\nAPI_KEY=test\n", encoding="utf-8")
             self.assertEqual(execute().returncode, 0)
 
+    def test_bootstrap_refuses_when_tlsa_exists_or_dnssec_unverified(self):
+        import io
+        import json
+        import urllib.request
+        from unittest.mock import patch
+
+        source = (Path(__file__).parent / "user-data.sh").read_text(encoding="utf-8")
+        marker = "python3 - <<'PY_TLSA'\n"
+        start = source.index(marker) + len(marker)
+        end = source.index("\nPY_TLSA\n", start)
+        code = compile(source[start:end], "bootstrap-tlsa-guard", "exec")
+
+        def run_guard(responses):
+            remaining = list(responses)
+
+            def fake_urlopen(req, timeout=10):
+                item = remaining.pop(0)
+                if isinstance(item, Exception):
+                    raise item
+                return io.BytesIO(json.dumps(item).encode("utf-8"))
+
+            with patch.dict(os.environ, {"MAIL_HOSTNAME": "mail.thonbecker.biz"}), \
+                    patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
+                exec(code, {})
+
+        # Validated absence on both resolvers allows bootstrap
+        run_guard([{"Status": 3, "AD": True}, {"Status": 0, "AD": True, "Answer": []}])
+
+        # Published TLSA on either resolver refuses bootstrap
+        for responses in (
+            [{"Status": 0, "AD": True, "Answer": [{"type": 52, "data": "3 1 1 abc"}]}],
+            [{"Status": 3, "AD": True}, {"Status": 0, "AD": True, "Answer": [{"type": 52, "data": "3 1 1 abc"}]}],
+        ):
+            with self.assertRaises(SystemExit) as error:
+                run_guard(responses)
+            self.assertIn("TLSA records exist", str(error.exception))
+
+        # Unverified DNSSEC (AD=False), SERVFAIL, or network error fails closed
+        for responses in (
+            [{"Status": 3, "AD": False}],
+            [{"Status": 2, "AD": True}],
+            [OSError("network unreachable")],
+        ):
+            with self.assertRaises(SystemExit):
+                run_guard(responses)
+
 
 if __name__ == "__main__":
     unittest.main()

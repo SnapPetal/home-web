@@ -283,6 +283,15 @@ export class MailcowStack extends Stack {
     );
     reader.addToPolicy(
       new iam.PolicyStatement({
+        sid: "ReadMailcowDaneCloudflareDns",
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: [
+          `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:mailcow/dane-cloudflare-dns-*`,
+        ],
+      }),
+    );
+    reader.addToPolicy(
+      new iam.PolicyStatement({
         sid: "AlertOnCertificateRenewalFailure",
         actions: ["sns:Publish"],
         resources: [alertTopic.topicArn],

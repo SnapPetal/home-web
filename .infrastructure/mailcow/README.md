@@ -66,13 +66,14 @@ for a Cloudflare API token. Replace its placeholder with JSON
 token in Git. Give the token DNS edit permission for the `thonbecker.biz` zone
 only. This permission can edit other records in that zone as well.
 
-The manual `dane_issue.py` tool reads the secret. The active same-key renewal
-service uses a private copy on the current host; it does not configure TLSA
-records. The active key's `3 1 1` TLSA association is published at
-`_25._tcp.mail.thonbecker.biz` with a 300-second TTL, alongside the staged
-successor key's association. A live rollover test completed and rolled back
-to the original key on November 28, 2026; the post-cutover renewal test is
-scheduled after a CA rate limit clears.
+The `dane_issue.py` tool and the active same-key renewal service read the
+`mailcow/dane-cloudflare-dns` secret directly from Secrets Manager using the
+`mailcow-instance` reader credentials (`/etc/mailcow/reader-*`); they do not
+configure TLSA records. The active key's `3 1 1` TLSA association is published
+at `_25._tcp.mail.thonbecker.biz` with a 300-second TTL, alongside the staged
+successor key's association. A live rollover test completed and rolled back to
+the original key on November 28, 2026, and the post-cutover forced renewal test
+succeeded on November 29, 2026 (certificate valid through February 27, 2027).
 A stale TLSA record can prevent mail delivery.
 
 The active private key is also backed up in the retained Secrets Manager
@@ -204,34 +205,29 @@ scratch directory for a later retry instead of deleting a live container mount.
 An interrupted DNS-01 challenge can still leave
 Cloudflare records, which must be reviewed separately. The cleanup does not
 prove that a Docker API request interrupted during creation cannot race it.
-The optional `--token-file` reads the existing `{"token":"..."}` JSON from a
-private regular file owned by the executing user, avoiding a need to grant the
-instance's current AWS reader access to the DNS secret. A copy was delivered
-to `/etc/mailcow/dane-cloudflare.json` over SSM encrypted to a temporary
-host-generated key, and zone read access was verified. The file is root-owned
-mode 0600. It is not refreshed automatically when the Secrets Manager token
-rotates. Automated token rotation is not implemented.
+The optional `--token-file` reads a `{"token":"..."}` JSON from a private
+regular file owned by the executing user (used for offline testing or manual
+overrides). By default, `dane_issue.py` and `mailcow-dane-renew.service` read
+`mailcow/dane-cloudflare-dns` directly from Secrets Manager using the
+`mailcow-instance` reader credentials in `/etc/mailcow/reader-*` (and restore
+the process environment before invoking Certbot), so rotating the token in
+Secrets Manager takes effect on the next renewal without copying a static file
+to the host.
 
 `mailcow-dane-renew.service` and `mailcow-dane-renew.timer` provide hourly
-renewal retries using the private token file. They are installed and the timer
-is active on the current host. Certificate writer checks are point-in-time
-checks; the switch helper coordinates the maintenance timers during a switch.
+renewal checks reading `mailcow/dane-cloudflare-dns` from Secrets Manager. They
+are installed and the timer is active on the current host. Certificate writer
+checks are point-in-time checks; the switch helper coordinates the maintenance
+timers during a switch.
 The renewal unit's failure handler publishes a message to the existing
 `personal-server-alerts` topic, using the Mailcow reader credentials. If
 publishing fails, the alert service itself fails and logs the error in
 `journalctl -u mailcow-dane-renew-alert.service`.
 Issuance failures also leave a root-only, token-redacted diagnostic in
-`/var/lib/mailcow-dane/last-issuance-error.log`. A forced renewal on November
-28, 2026 hit Let's Encrypt's five-certificates-per-exact-name-set limit; the
-CA reported a retry time of November 29 at 09:50:19 UTC. The existing
-certificate expires February 26, 2027. Do not repeatedly force issuance before
-the retry time; the hourly service normally renews only within 30 days of
-expiry. A one-time persistent timer `mailcow-dane-verify-renewal.timer` is
-scheduled for November 29 at 14:30 UTC to retry the forced same-key renewal.
-It sends an SNS success notification, or triggers the existing renewal-failure
-alert if renewal or the success notification fails. Check its service journal
-and `/var/lib/mailcow-dane/last-issuance-error.log` if it fails. The timer does
-not replace the hourly renewal timer.
+`/var/lib/mailcow-dane/last-issuance-error.log`. The one-time post-cutover
+forced renewal timer (`mailcow-dane-verify-renewal.timer`) completed on
+November 29, 2026, renewing the certificate through February 27, 2027. The
+hourly renewal timer renews automatically within 30 days of expiry.
 
 `cutover-external-acme.sh` is a one-time external-ACME cutover helper for use
 only while DNSSEC confirms production TLSA is absent. It requires the
@@ -245,15 +241,22 @@ rotation guard.
 
 The cutover succeeded on November 28, 2026 after an initial attempt rolled
 back because Postfix served its separate SNI certificate. The active
-certificate expires February 26, 2027. Local SNI and non-SNI certificate
-checks passed on all five ports, and public SMTP checks passed through two
-DNSSEC resolvers. One subsequent check of port 587 timed out; a repeat passed.
-Investigate recurring timeouts rather than treating a failed check as success.
+certificate was subsequently renewed on November 29, 2026 and expires February
+27, 2027. Local SNI and non-SNI certificate checks passed on all five ports,
+and public SMTP checks passed through two DNSSEC resolvers. One subsequent
+check of port 587 timed out; a repeat passed. Investigate recurring timeouts
+rather than treating a failed check as success.
 The root-only `/var/lib/mailcow-dane/external-acme-enabled` marker makes
 `mailcow-apply` refuse to bootstrap or rewrite a missing or unsafe
-`mailcow.conf` while external ACME is in use. The marker must remain in place
-across reboots and restores; removing it is a deliberate recovery operation,
-not an automated rollback. It is not a guard against other host-side writers.
+`mailcow.conf` while external ACME is in use. In addition, a fresh-host
+bootstrap in `user-data.sh` checks DNSSEC-validated DoH resolvers (Cloudflare
+and Google) for `_25._tcp.mail.thonbecker.biz` `TLSA` and refuses to create a
+new `SKIP_LETS_ENCRYPT=n` configuration if any TLSA record is published or
+cannot be verified absent. That prevents a replacement host from generating an
+unpinned key while live TLSA records exist in DNS. The marker must remain in
+place across reboots and restores; removing it is a deliberate recovery
+operation, not an automated rollback. It is not a guard against other host-side
+writers.
 
 `python3 .infrastructure/mailcow/dane_verify.py` performs a read-only check
 using `delv` and `openssl`: it requires a DNSSEC-validated MX, address records,

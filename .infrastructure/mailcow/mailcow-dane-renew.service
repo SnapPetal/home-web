@@ -11,5 +11,5 @@ User=root
 UMask=0077
 StateDirectory=mailcow-dane
 StateDirectoryMode=0700
-ExecStart=/usr/bin/python3 /usr/local/lib/mailcow-dane/dane_renew_driver.py --token-file /etc/mailcow/dane-cloudflare.json
+ExecStart=/usr/bin/python3 /usr/local/lib/mailcow-dane/dane_renew_driver.py
 TimeoutStartSec=30min

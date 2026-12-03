@@ -83,14 +83,7 @@ unset runtime_json AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
 set +e
 python3 - <<'PY'
-import hashlib
-import json
-import os
-import subprocess
-import sys
-import time
-import urllib.error
-import urllib.request
+import hashlib, json, os, sys
 from pathlib import Path
 
 runtime = json.loads(os.environ["RUNTIME_JSON"])
@@ -129,85 +122,12 @@ ses_host = os.environ["SES_HOST"]
 ses_port = str(runtime["sesPort"]).strip()
 nexthop = f"[{ses_host}]:{ses_port}"
 
-conf_lines = [
-    f"MAILCOW_HOSTNAME={hostname}",
-    "MAILCOW_PASS_SCHEME=BLF-CRYPT",
-    "DBNAME=mailcow",
-    "DBUSER=mailcow",
-    f"DBPASS={runtime['dbPass'].strip()}",
-    f"DBROOT={runtime['dbRoot'].strip()}",
-    f"REDISPASS={runtime['redisPass'].strip()}",
-    "HTTP_PORT=80",
-    "HTTP_BIND=",
-    "HTTPS_PORT=443",
-    "HTTPS_BIND=",
-    "HTTP_REDIRECT=y",
-    "SMTP_PORT=25",
-    "SMTPS_PORT=465",
-    "SUBMISSION_PORT=587",
-    "IMAP_PORT=143",
-    "IMAPS_PORT=993",
-    "POP_PORT=110",
-    "POPS_PORT=995",
-    "SIEVE_PORT=4190",
-    "DOVEADM_PORT=127.0.0.1:19991",
-    "SQL_PORT=127.0.0.1:13306",
-    "REDIS_PORT=127.0.0.1:7654",
-    "TZ=America/Chicago",
-    "COMPOSE_PROJECT_NAME=mailcowdockerized",
-    "DOCKER_COMPOSE_VERSION=native",
-    "ACL_ANYONE=disallow",
-    "MAILDIR_GC_TIME=7200",
-    "ADDITIONAL_SAN=",
-    "AUTODISCOVER_SAN=y",
-    "ADDITIONAL_SERVER_NAMES=",
-    "SKIP_LETS_ENCRYPT=n",
-    "ACME_DNS_CHALLENGE=n",
-    "ENABLE_SSL_SNI=n",
-    "SKIP_IP_CHECK=n",
-    "SKIP_HTTP_VERIFICATION=n",
-    "SKIP_UNBOUND_HEALTHCHECK=n",
-    "SKIP_CLAMD=n",
-    "SKIP_OLEFY=n",
-    "SKIP_SOGO=n",
-    "SKIP_FTS=n",
-    "FTS_HEAP=128",
-    "FTS_PROCS=1",
-    "ALLOW_ADMIN_EMAIL_LOGIN=n",
-    "USE_WATCHDOG=y",
-    "WATCHDOG_NOTIFY_BAN=n",
-    "WATCHDOG_NOTIFY_START=n",
-    "WATCHDOG_EXTERNAL_CHECKS=n",
-    "WATCHDOG_VERBOSE=n",
-    "LOG_LINES=9999",
-    "IPV4_NETWORK=172.22.1",
-    "IPV6_NETWORK=fd4d:6169:6c63:6f77::/64",
-    f"API_KEY={api_key}",
-    "API_ALLOW_FROM=127.0.0.1,::1,172.22.1.0/24,172.17.0.0/16",
-    "MAILDIR_SUB=Maildir",
-    "SOGO_EXPIRE_SESSION=480",
-    f"SOGO_URL_ENCRYPTION_KEY={sogo_key}",
-    "DOVECOT_MASTER_USER=",
-    "DOVECOT_MASTER_PASS=",
-    "WEBAUTHN_ONLY_TRUSTED_VENDORS=n",
-    "SPAMHAUS_DQS_KEY=",
-    "ENABLE_IPV6=false",
-    "DISABLE_NETFILTER_ISOLATION_RULE=n",
-    "",
-]
 conf_path = root / "mailcow.conf"
-if not conf_path.exists():
+if not conf_path.exists() or "API_KEY=" not in conf_path.read_text(encoding="utf-8"):
     if Path("/var/lib/mailcow-dane/external-acme-enabled").exists():
-        sys.exit("External ACME is enabled; refusing to recreate mailcow.conf")
-    print("mailcow.conf is not on disk yet", file=sys.stderr)
+        sys.exit("External ACME is enabled; refusing to recreate or overwrite mailcow.conf")
+    print("mailcow.conf is not ready on disk yet", file=sys.stderr)
     sys.exit(2)
-# Database passwords are fixed once mailcow has started. Do not rewrite them.
-existing = conf_path.read_text(encoding="utf-8")
-if "API_KEY=" not in existing:
-    if Path("/var/lib/mailcow-dane/external-acme-enabled").exists():
-        sys.exit("External ACME is enabled; refusing to overwrite mailcow.conf")
-    conf_path.write_text("\n".join(conf_lines), encoding="utf-8")
-    conf_path.chmod(0o600)
 
 extra = "\n".join(
     [
@@ -247,6 +167,20 @@ case $? in
       echo "External ACME is enabled; refusing Mailcow bootstrap" >&2
       exit 1
     fi
+    python3 - <<'PY_TLSA'
+import json, os, sys, urllib.request
+q = f"_25._tcp.{os.environ['MAIL_HOSTNAME']}"
+for base in ("https://cloudflare-dns.com/dns-query", "https://dns.google/resolve"):
+    try:
+        r = urllib.request.Request(f"{base}?name={q}&type=TLSA&do=1", headers={"Accept": "application/dns-json"})
+        d = json.loads(urllib.request.urlopen(r, timeout=10).read())
+    except Exception as e:
+        sys.exit(f"TLSA check failed for {q}: {e}")
+    if d.get("Status") not in (0, 3) or not d.get("AD"):
+        sys.exit(f"Unverified TLSA DNSSEC for {q}")
+    if any(a.get("type") == 52 for a in d.get("Answer", [])):
+        sys.exit(f"TLSA records exist for {q}; refusing bootstrap")
+PY_TLSA
     if [ ! -d "$root/.git" ]; then
       git clone --branch "$git_ref" --depth 1 \
         https://github.com/mailcow/mailcow-dockerized.git "$root"

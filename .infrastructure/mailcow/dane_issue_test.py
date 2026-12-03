@@ -196,6 +196,75 @@ class IssueTests(unittest.TestCase):
                 dane_issue.issue(self.candidate, self.root / "missing")
             command.assert_not_called()
 
+    def test_read_token_loads_mailcow_reader_credentials_and_restores_env(self):
+        key_file = self.root / "reader-access-key-id"
+        secret_file = self.root / "reader-secret-access-key"
+        key_file.write_text("AKIAEXAMPLE\n")
+        secret_file.write_text("secret-example\n")
+        key_file.chmod(0o600)
+        secret_file.chmod(0o600)
+        seen = {}
+
+        def fake_aws(args, timeout=30):
+            seen["key"] = dane_issue.os.environ.get("AWS_ACCESS_KEY_ID")
+            seen["secret"] = dane_issue.os.environ.get("AWS_SECRET_ACCESS_KEY")
+            seen["region"] = dane_issue.os.environ.get("AWS_DEFAULT_REGION")
+            return json.dumps({"token": "live-token"})
+
+        clean_env = {
+            k: v for k, v in dane_issue.os.environ.items()
+            if k not in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION")
+        }
+        with patch.dict(dane_issue.os.environ, clean_env, clear=True), \
+                patch.object(dane_issue, "READER_KEY_ID_PATH", key_file), \
+                patch.object(dane_issue, "READER_SECRET_KEY_PATH", secret_file), \
+                patch.object(dane_issue, "command", side_effect=fake_aws):
+            self.assertEqual(dane_issue.read_token(None), "live-token")
+            self.assertEqual(seen, {"key": "AKIAEXAMPLE", "secret": "secret-example", "region": "us-east-1"})
+            self.assertNotIn("AWS_ACCESS_KEY_ID", dane_issue.os.environ)
+            self.assertNotIn("AWS_SECRET_ACCESS_KEY", dane_issue.os.environ)
+            self.assertNotIn("AWS_DEFAULT_REGION", dane_issue.os.environ)
+
+    def test_read_token_preserves_explicit_aws_env_and_rejects_unsafe_reader_files(self):
+        key_file = self.root / "reader-access-key-id"
+        secret_file = self.root / "reader-secret-access-key"
+        key_file.write_text("AKIAFILE\n")
+        secret_file.write_text("file-secret\n")
+        key_file.chmod(0o644)
+        secret_file.chmod(0o600)
+
+        with patch.dict(
+            dane_issue.os.environ,
+            {"AWS_ACCESS_KEY_ID": "AKIAENV", "AWS_SECRET_ACCESS_KEY": "env-secret"},
+            clear=False,
+        ), patch.object(dane_issue, "READER_KEY_ID_PATH", key_file), \
+                patch.object(dane_issue, "READER_SECRET_KEY_PATH", secret_file), \
+                patch.object(dane_issue, "command", return_value=json.dumps({"token": "env-token"})):
+            self.assertEqual(dane_issue.read_token(None), "env-token")
+            self.assertEqual(dane_issue.os.environ["AWS_ACCESS_KEY_ID"], "AKIAENV")
+
+        clean_env = {
+            k: v for k, v in dane_issue.os.environ.items()
+            if k not in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+        }
+        with patch.dict(dane_issue.os.environ, clean_env, clear=True), \
+                patch.object(dane_issue, "READER_KEY_ID_PATH", key_file), \
+                patch.object(dane_issue, "READER_SECRET_KEY_PATH", secret_file), \
+                patch.object(dane_issue, "command") as command:
+            with self.assertRaises(VerificationError):
+                dane_issue.read_token(None)
+            command.assert_not_called()
+
+        key_file.chmod(0o600)
+        secret_file.unlink()
+        with patch.dict(dane_issue.os.environ, clean_env, clear=True), \
+                patch.object(dane_issue, "READER_KEY_ID_PATH", key_file), \
+                patch.object(dane_issue, "READER_SECRET_KEY_PATH", secret_file), \
+                patch.object(dane_issue, "command") as command:
+            with self.assertRaises(VerificationError):
+                dane_issue.read_token(None)
+            command.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
