@@ -39,13 +39,24 @@ Deployment is automated by GitHub Actions on pushes to `main` using `.github/wor
 
 ## AWS Credentials
 
-Use the default AWS credential chain for local AWS and CDK access:
+Local AWS CLI defaults to the read-only IAM user `homeweb-cli-readonly` (`[default]` profile, `ReadOnlyAccess`) and switches to the assumable `homeweb-agent-operator` role (`PowerUserAccess`, profile `homeweb-agent`) only when mutating, secret-reading, or CDK operations are needed:
+
+- **Default (read-only)**: Use the default credential chain (no `--profile`) for inspection and diagnostics (`aws sts get-caller-identity`, `aws cloudformation describe-stacks`, `aws lightsail get-*`, `aws ssm describe-*`, `aws logs ...`).
+- **Elevated agent work (`homeweb-agent`)**: Pass `--profile homeweb-agent` (or `AWS_PROFILE=homeweb-agent`) only when the task requires writes, SSM Run Command, Lightsail actions, Secrets Manager values, or CDK operations that assume bootstrap roles (`pnpm cdk diff`, `pnpm cdk deploy`). Do not leave `AWS_PROFILE=homeweb-agent` set for purely read-only checks.
+- **IAM/Organizations changes**: `homeweb-agent-operator` has `PowerUserAccess` (no IAM/Organizations admin); IAM mutations are deployed via GitHub Actions or `thonbecker` with MFA.
 
 ```bash
+# Read-only inspection (default profile: homeweb-cli-readonly)
 aws sts get-caller-identity
-pnpm cdk deploy
 aws cloudformation describe-stacks
+
+# Elevated operations (assumes arn:aws:iam::664759038511:role/homeweb-agent-operator)
+aws sts get-caller-identity --profile homeweb-agent
+pnpm cdk diff --profile homeweb-agent
+pnpm cdk deploy StackName --profile homeweb-agent
 ```
+
+See `.infrastructure/user-access/README.md` for the `~/.aws/credentials` and `~/.aws/config` profile setup.
 
 ## Architecture
 
@@ -71,6 +82,7 @@ The retired Server Bot stack is no longer in the CDK app. Its existing account a
 - `MailcowStack`: separate Lightsail instance `mailcow` (Ubuntu 24.04, `large_3_0`: 2 vCPU, 8 GB, 160 GB SSD) at `mail.thonbecker.biz` for `thon@thonbecker.biz` and `wendy@thonbecker.biz`, plus the aliases `bookings@thonbecker.biz` and `tlsrpt@thonbecker.biz`, both delivered to `thon@thonbecker.biz`. `mail.thonbecker.biz` is the SMTP hostname. The SES identity of that same name is left alone. Inbound mail hits this host. All outbound mail relays through SES. DNS is not created in code; see `.infrastructure/mailcow/README.md`. Launch script: `.infrastructure/mailcow/user-data.sh`. `mailcow-hardening.timer` adds the low-false-positive Sanesecurity databases Mailcow does not already rsync, the `tlsrpt@` alias, and the MTA-STS enforce policy. The running host needs `.infrastructure/mailcow/install-hardening.sh` once. Lightsail ports 143 and 4190 stay closed. PTR is not a CloudFormation property. DNS is not created in code. Do not replace the instance.
 - `HomeassistantStack`: Lightsail instance `homeassistant` (Ubuntu 24.04, `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month, 1 GB swap) at `ha.thonbecker.biz`. Official stable image pin `.infrastructure/images/homeassistant/Dockerfile` (`ghcr.io/home-assistant/home-assistant`, not beta, dev, or rc). Config stays on `/ha/config`, covered by automatic snapshots. No static IP. Public firewall is SSH (`lightsail-connect`) only. cloudflared on the host reads `homeassistant/cloudflare-tunnel` and stays stopped until that token is real. Do not put an `http` block in `configuration.yaml`. Home Assistant 2026.10 ignores it and 2027.2.0 will stop loading it. `homeassistant-http-proxy.py` removes that block and writes trusted proxies into `.storage/http`. Launch script: `.infrastructure/homeassistant/user-data.sh`. The running host picks up that script from `.infrastructure/homeassistant/ensure-http-proxy.sh` because user data does not re-run. DNS is not created in code. The tunnel script is `.infrastructure/homeassistant/create-tunnel.sh` and does not change DNS.
 - `PersonalSiteStack`: Static site and Godot export on bucket `personal-site-thonbecker` and CloudFront for `thonbecker.biz` and `www.thonbecker.biz`. Spring Boot runs as a systemd service on Lightsail instance `personal-web` (Ubuntu 24.04, `small_3_0`, Temurin 25, no container) for `app.thonbecker.biz` and `booking.thonbecker.biz`. Those two names are published by a remotely managed Cloudflare Tunnel whose connector runs on this instance. `search.thonbecker.biz` stays on that tunnel until its CNAME points at the SearXNG tunnel; remove that ingress only after `searxng/tunnel-serving` is `yes`. `thonbecker.biz` and `www` stay on CloudFront. The static IP `personal-web-ip` stays until `personal-web/tunnel-serving` is `serving=yes`; the deploy workflow then releases it and closes public 80/443. Database `dbmaster` on `personal-database`. Launch script: `.infrastructure/personal-site/user-data.sh`. The running host needs `.infrastructure/personal-site/install-cloudflared.sh` once.
+- `UserAccessStack`: Retained IAM users and assumable CLI role in account `664759038511`. `thonbecker` (`homeweb-admins`) has `AdministratorAccess` with MFA enforced. `jadenbecker` (`homeweb-server-operators`) manages Lightsail servers/containers/database operations, SSM Run Command on `HomewebSsmHost=yes` hosts, weekly patch logs, and read-only status/observability, with MFA enforced and explicit denies on destructive Lightsail deletions, SSM Session Manager/tier changes, and IAM/Organizations admin. `homeweb-cli-readonly` has `ReadOnlyAccess` (no MFA requirement) and can assume `homeweb-agent-operator` (`PowerUserAccess`, trusted only by `homeweb-cli-readonly`). Console passwords, MFA devices, and CLI access keys are created out-of-band in the AWS Console and never stored in CloudFormation or git. See `.infrastructure/user-access/README.md`.
 
 ### Patterns
 

@@ -314,4 +314,21 @@ export const CONFIG = {
     preferredBackupWindow: "03:42-04:12",
     preferredMaintenanceWindow: "thu:08:59-thu:09:29",
   },
+
+  /**
+   * Human and CLI IAM identities in account 664759038511.
+   * Console passwords, MFA devices, and CLI access keys are created out-of-band
+   * in the AWS Console so no credentials are stored in CloudFormation or git.
+   */
+  userAccess: {
+    adminUserName: "thonbecker",
+    adminGroupName: "homeweb-admins",
+    serverOperatorUserName: "jadenbecker",
+    serverOperatorGroupName: "homeweb-server-operators",
+    cliReadOnlyUserName: "homeweb-cli-readonly",
+    agentRoleName: "homeweb-agent-operator",
+    enforceMfaPolicyName: "homeweb-enforce-mfa-policy",
+    serverOperatorPolicyName: "homeweb-server-operator-policy",
+    cliAssumeAgentRolePolicyName: "homeweb-cli-assume-agent-role-policy",
+  },
 } as const;

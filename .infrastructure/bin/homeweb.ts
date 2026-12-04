@@ -15,6 +15,10 @@ import {
 } from "../lib/personal-database-stack";
 import { SsmStack } from "../lib/ssm-stack";
 import { HomeassistantStack } from "../lib/homeassistant-stack";
+import {
+  USER_ACCESS_STACK_NAME,
+  UserAccessStack,
+} from "../lib/user-access-stack";
 import { CONFIG } from "../lib/config";
 import {
   BUDGET_STACK_NAME,
@@ -89,6 +93,13 @@ const personalSiteStack = new PersonalSiteStack(app, "personal-site-stack", {
 });
 personalSiteStack.addStackDependency(iamStack);
 personalSiteStack.addStackDependency(ssmStack);
+
+// Human and CLI IAM access (thonbecker admin, jadenbecker server operator,
+// and CLI readonly user with assumable agent operator role).
+new UserAccessStack(app, USER_ACCESS_STACK_NAME, {
+  env,
+  terminationProtection: true,
+});
 
 // Personal Budget ($135, ACTUAL 60% and 100% email) is its own stack so a
 // reconcile is independent of service deployments.

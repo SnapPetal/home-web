@@ -19,12 +19,13 @@ snapshot settings unchanged when reorganizing code.
 | `homeassistant-stack` | Home Assistant Lightsail host; depends on SSM |
 | `personal-database-stack` | Imported, retained Lightsail Postgres; no replacement |
 | `personal-site-stack` | Static site/CDN and Spring Boot Lightsail host; depends on SSM |
+| `user-access-stack` | Human IAM users (`thonbecker`, `jadenbecker`) with MFA enforcement, CLI readonly user, and assumable agent operator role |
 | `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for imported GitHub roles and provider; excluded from routine deployment |
 | `budget-stack` | Reconcile existing Personal Budget notifications |
 
 ## Routine deployment scope
 
-The deployment workflow lists the 11 routine stacks directly. Budget, archive and
+The deployment workflow lists the 12 routine stacks directly. Budget, archive and
 administrative access stacks are excluded. The workflow retains the personal-web
 tunnel/static-IP transition, SSM apply steps, and SearXNG/Ente container
 deployments.

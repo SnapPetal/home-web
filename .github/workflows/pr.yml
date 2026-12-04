@@ -84,3 +84,5 @@ jobs:
           pnpm cdk synth --app "pnpm exec ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
           python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json
           python3 -m unittest discover -s searxng -p retention_test.py -v
+          python3 user-access/validate_user_access.py cdk.out/user-access-stack.template.json
+          python3 -m unittest discover -s user-access -p '*_test.py' -v

@@ -160,7 +160,8 @@ jobs:
           fi
           routine_stacks=(cdn-page-stack iam-stack ente-stack s3-vectors-stack
             searxng-stack ssm-stack vaultwarden-stack mailcow-stack
-            homeassistant-stack personal-database-stack personal-site-stack)
+            homeassistant-stack personal-database-stack personal-site-stack
+            user-access-stack)
           pnpm cdk deploy "${deploy_context[@]}" --require-approval never "${routine_stacks[@]}"
       # User data does not re-run. This sends Homeweb-PersonalWebApply to the
       # online personal-web hybrid node and replaces /usr/local/sbin/personal-web-apply.
