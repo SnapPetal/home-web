@@ -7,30 +7,71 @@ import ipaddress
 import re
 import subprocess
 import sys
+import time
+
+DELV_RETRY_DELAYS = (2, 5)
 
 
 class VerificationError(Exception):
     pass
 
 
-def validated_answer(name, record_type, resolver, allow_absent=False):
-    result = subprocess.run(
-        ["delv", "@" + resolver, name, record_type],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
+def _delv_error_detail(result):
+    stderr_lines = [line.strip() for line in (result.stderr or "").splitlines() if line.strip()]
+    if stderr_lines:
+        return stderr_lines[-1][:200]
+    stdout_lines = [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]
     if result.returncode:
-        raise VerificationError(f"{name} {record_type} is not DNSSEC validated")
-    if "; negative response, fully validated" in result.stdout.splitlines():
+        if stdout_lines:
+            return stdout_lines[-1][:200]
+        return f"exit status {result.returncode}"
+    comment_lines = [line for line in stdout_lines if line.startswith(";")]
+    if comment_lines:
+        return comment_lines[-1][:200]
+    return "missing DNSSEC validation"
+
+
+def validated_answer(name, record_type, resolver, allow_absent=False):
+    total_attempts = len(DELV_RETRY_DELAYS) + 1
+    last_detail = None
+    for attempt in range(total_attempts):
+        command = ["delv", "@" + resolver]
+        if attempt > 0:
+            command.append("+tcp")
+        command.extend([name, record_type])
+        try:
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            last_detail = "delv timed out after 30s"
+        else:
+            if not result.returncode:
+                break
+            last_detail = _delv_error_detail(result)
+        if attempt < len(DELV_RETRY_DELAYS):
+            time.sleep(DELV_RETRY_DELAYS[attempt])
+    else:
+        raise VerificationError(
+            f"{name} {record_type} is not DNSSEC validated at {resolver} ({last_detail})"
+        )
+
+    lines = result.stdout.splitlines()
+    if "; negative response, fully validated" in lines:
         if allow_absent:
             return []
-        raise VerificationError(f"{name} has no validated {record_type} records")
-    if "; fully validated" not in result.stdout.splitlines():
-        raise VerificationError(f"{name} {record_type} is not DNSSEC validated")
+        raise VerificationError(f"{name} has no validated {record_type} records at {resolver}")
+    if "; fully validated" not in lines:
+        detail = _delv_error_detail(result)
+        raise VerificationError(
+            f"{name} {record_type} is not DNSSEC validated at {resolver} ({detail})"
+        )
     answers = []
-    for line in result.stdout.splitlines():
+    for line in lines:
         if line.startswith(";"):
             continue
         fields = line.split()
@@ -41,7 +82,7 @@ def validated_answer(name, record_type, resolver, allow_absent=False):
             if fields[2:4] == ["IN", record_type]:
                 answers.append(fields[4:])
     if not answers:
-        raise VerificationError(f"{name} has no validated {record_type} records")
+        raise VerificationError(f"{name} has no validated {record_type} records at {resolver}")
     return answers
 
 

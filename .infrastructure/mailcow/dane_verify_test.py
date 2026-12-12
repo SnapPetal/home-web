@@ -81,9 +81,59 @@ class DaneVerificationTests(unittest.TestCase):
         response = subprocess.CompletedProcess(
             [], 1, "; negative response, fully validated\n", "resolution failed"
         )
-        with patch.object(dane.subprocess, "run", return_value=response):
-            with self.assertRaises(dane.VerificationError):
+        with patch.object(dane.subprocess, "run", return_value=response) as run, patch.object(
+            dane.time, "sleep"
+        ) as sleep:
+            with self.assertRaises(dane.VerificationError) as ctx:
                 dane.validated_answer("mail.example.com", "AAAA", "1.1.1.1", True)
+        self.assertIn("1.1.1.1", str(ctx.exception))
+        self.assertIn("resolution failed", str(ctx.exception))
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 5])
+
+    def test_transient_resolver_failure_retries_with_tcp(self):
+        timeout = subprocess.TimeoutExpired(["delv"], 30)
+        transient = subprocess.CompletedProcess([], 1, "", ";; resolution failed: timed out\n")
+        ok = subprocess.CompletedProcess(
+            [], 0, "; fully validated\n_25._tcp.mail.example.com. 300 IN TLSA 3 1 1 " + "ab" * 32 + "\n", ""
+        )
+        with patch.object(dane.subprocess, "run", side_effect=[timeout, transient, ok]) as run, patch.object(
+            dane.time, "sleep"
+        ) as sleep:
+            answers = dane.validated_answer("_25._tcp.mail.example.com", "TLSA", "8.8.8.8")
+        self.assertEqual(answers, [["3", "1", "1", "ab" * 32]])
+        self.assertEqual(run.call_args_list[0].args[0], ["delv", "@8.8.8.8", "_25._tcp.mail.example.com", "TLSA"])
+        self.assertEqual(
+            run.call_args_list[1].args[0], ["delv", "@8.8.8.8", "+tcp", "_25._tcp.mail.example.com", "TLSA"]
+        )
+        self.assertEqual(
+            run.call_args_list[2].args[0], ["delv", "@8.8.8.8", "+tcp", "_25._tcp.mail.example.com", "TLSA"]
+        )
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [2, 5])
+
+    def test_persistent_timeout_reports_resolver_and_reason(self):
+        timeout = subprocess.TimeoutExpired(["delv"], 30)
+        with patch.object(dane.subprocess, "run", side_effect=[timeout, timeout, timeout]), patch.object(
+            dane.time, "sleep"
+        ):
+            with self.assertRaises(dane.VerificationError) as ctx:
+                dane.validated_answer("_25._tcp.mail.example.com", "TLSA", "1.1.1.1")
+        self.assertIn("1.1.1.1", str(ctx.exception))
+        self.assertIn("timed out", str(ctx.exception))
+
+    def test_unsigned_answer_fails_immediately_without_retry(self):
+        unsigned = subprocess.CompletedProcess(
+            [], 0, "; unsigned answer\nexample.com. 300 IN MX 10 mail.example.com.\n", ""
+        )
+        with patch.object(dane.subprocess, "run", return_value=unsigned) as run, patch.object(
+            dane.time, "sleep"
+        ) as sleep:
+            with self.assertRaises(dane.VerificationError) as ctx:
+                dane.validated_answer("example.com", "MX", "1.1.1.1")
+        self.assertEqual(run.call_count, 1)
+        sleep.assert_not_called()
+        self.assertIn("1.1.1.1", str(ctx.exception))
+        self.assertIn("; unsigned answer", str(ctx.exception))
 
     def test_smtp_failure_is_not_accepted(self):
         for code, output in ((1, "Verification: OK"), (0, "Verify return code: 0 (ok)")):
