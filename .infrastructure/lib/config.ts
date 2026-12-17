@@ -226,9 +226,10 @@ export const CONFIG = {
   },
 
   /**
-   * Personal site, phase 2. Static files and the Godot export are on S3 and
-   * CloudFront. The Spring Boot jar runs on a Lightsail instance. Bucket
-   * names match the personal-web CI jobs.
+   * Personal site. Static files and the Godot export are on S3 and CloudFront.
+   * The Spring Boot jar runs under systemd on a Lightsail instance reached only
+   * through a remotely managed Cloudflare Tunnel. Bucket names match the
+   * personal-web CI jobs.
    */
   personalSite: {
     apexDomainName: "thonbecker.biz",
@@ -236,7 +237,6 @@ export const CONFIG = {
     appDomainName: "app.thonbecker.biz",
     bookingDomainName: "booking.thonbecker.biz",
     instanceName: "personal-web",
-    staticIpName: "personal-web-ip",
     blueprintId: "ubuntu_24_04",
     bundleId: "small_3_0",
     availabilityZone: "us-east-1a",
@@ -247,15 +247,6 @@ export const CONFIG = {
      * token is filled. That replaces the live JSON.
      */
     tunnelSecretName: "personal-web/cloudflare-tunnel",
-    /**
-     * `serving` stays `no` until app and booking answer through the tunnel.
-     * The deploy workflow reads this secret and nothing else in it.
-     * The tunnel token is not in this secret. The name is not a prefix of
-     * `tunnelSecretName`, so the instance reader's `cloudflare-tunnel-*`
-     * grant does not cover it. `.github/workflows/deploy.yml` hardcodes it.
-     * search.thonbecker.biz is the SearXNG tunnel, not this one.
-     */
-    tunnelServingSecretName: "personal-web/tunnel-serving",
     readerUserName: "personal-web-instance",
     webBucketName: "personal-site-thonbecker",
     releaseBucketName: "personal-site-releases-thonbecker",
@@ -266,11 +257,18 @@ export const CONFIG = {
     mediaConvertRoleName,
     mediaConvertRoleArn: `arn:aws:iam::${account}:role/${mediaConvertRoleName}`,
     /**
-     * SSM command that copies personal-web-apply.sh onto the running host.
-     * User data does not re-run. The deploy workflow and
-     * `.infrastructure/personal-site/push-apply.sh` hardcode this name.
+     * SSM command that reconciles personal-web host packages/config, cloudflared,
+     * and personal-web-apply.sh onto the running host. User data does not re-run.
+     * The deploy workflow and `.infrastructure/personal-site/push-apply.sh`
+     * hardcode this name.
      */
     applyDocumentName: "Homeweb-PersonalWebApply",
+    /**
+     * Lightweight SSM command triggered by SnapPetal/personal-web CI after
+     * uploading a new release jar to run personal-web-apply synchronously and
+     * report startup/rollback status back to CI.
+     */
+    deployDocumentName: "Homeweb-PersonalWebDeploy",
     /** Existing Lightsail managed Postgres. This stack does not create it. */
     databaseName: "personal-database",
     databaseDbName: "dbmaster",
