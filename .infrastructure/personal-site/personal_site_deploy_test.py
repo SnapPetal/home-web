@@ -87,6 +87,14 @@ class PersonalSiteScriptTests(unittest.TestCase):
             set(by_sid["ReadPersonalWebDeployCommand"]["Action"]),
             {"ssm:DescribeInstanceInformation", "ssm:GetCommandInvocation"},
         )
+        self.assertIn("PruneOldPersonalSiteReleases", by_sid)
+        self.assertEqual(
+            by_sid["PruneOldPersonalSiteReleases"]["Action"], "s3:DeleteObject"
+        )
+        self.assertEqual(
+            by_sid["PruneOldPersonalSiteReleases"]["Resource"],
+            "arn:aws:s3:::personal-site-releases-thonbecker/releases/*",
+        )
         # App CI must not be able to run the host-modifying apply document or Session Manager.
         raw = json.dumps(snapshot)
         self.assertNotIn("Homeweb-PersonalWebApply", raw)
