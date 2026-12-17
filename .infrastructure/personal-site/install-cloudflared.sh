@@ -27,6 +27,7 @@ if [ "$arch" != "amd64" ]; then
   exit 1
 fi
 
+cloudflared_upgraded=0
 installed=$(/usr/bin/cloudflared --version 2>/dev/null || true)
 case "$installed" in
   "cloudflared version ${cloudflared_version} "*) ;;
@@ -39,6 +40,7 @@ case "$installed" in
     dpkg -i "$tmp"
     rm -f "$tmp"
     trap - EXIT
+    cloudflared_upgraded=1
     ;;
 esac
 
@@ -137,11 +139,11 @@ ExecStart=/usr/local/sbin/personal-web-cloudflared-apply
 EOF
 cat >/etc/systemd/system/personal-web-cloudflared-apply.timer <<'EOF'
 [Unit]
-Description=Retry the personal-web tunnel until the token is set
+Description=Reconcile the personal-web Cloudflare Tunnel token
 [Timer]
 OnBootSec=30s
-OnUnitInactiveSec=60s
-AccuracySec=10s
+OnUnitInactiveSec=15m
+AccuracySec=30s
 [Install]
 WantedBy=timers.target
 EOF
@@ -156,5 +158,8 @@ fi
 
 systemctl daemon-reload
 systemctl enable personal-web-cloudflared-apply.timer
+if [ "$cloudflared_upgraded" -eq 1 ] && systemctl is-active --quiet personal-web-cloudflared.service; then
+  systemctl restart personal-web-cloudflared.service
+fi
 systemctl start personal-web-cloudflared-apply.service || true
-systemctl start personal-web-cloudflared-apply.timer
+systemctl restart personal-web-cloudflared-apply.timer

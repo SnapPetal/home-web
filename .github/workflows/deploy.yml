@@ -25,6 +25,11 @@ on:
         required: false
         default: false
         type: boolean
+      push_personal_web_apply:
+        description: "Force-send Homeweb-PersonalWebApply to personal-web even if personal-site files did not change"
+        required: false
+        default: false
+        type: boolean
   schedule:
     - cron: "0 15 * * 1"
 
@@ -50,6 +55,8 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
         with:
@@ -65,129 +72,65 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           role-session-name: github-actions-homeweb-deploy
           aws-region: "us-east-1"
+      - name: Detect personal-site changes
+        id: personal_site_changes
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ "${{ inputs.push_personal_web_apply }}" = "true" ]; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${before}^{commit}" 2>/dev/null; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$before" HEAD -- \
+            .infrastructure/personal-site/ \
+            .infrastructure/lib/personal-site-stack.ts \
+            .infrastructure/lib/personal-web-apply.ts \
+            .infrastructure/lib/config.ts \
+            .infrastructure/searxng/cloudflared/Dockerfile \
+            .infrastructure/ssm/push-apply.sh | grep -q .; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Deploy cdk
         working-directory: .infrastructure
         run: |
           pnpm install --frozen-lockfile
-          # personal-web-ip stays until personal-web/tunnel-serving
-          # says serving=yes. That field is set by hand after app and booking
-          # answer through the tunnel. This secret has no token.
-          # The first deploy creates it with serving=no, so a missing secret
-          # keeps the address and ports 80/443. DeletionPolicy on the live
-          # StaticIp is Retain, and the stack policy denies Update:Delete.
-          # Drop the static-IP deny, set DeletionPolicy to Delete while
-          # StaticIp is still in the template, then the deploy below omits
-          # it and closes public 80/443.
-          tunnel_serving=no
-          tunnel_raw=""
-          for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            set +e
-            tunnel_raw=$(aws secretsmanager get-secret-value \
-              --secret-id personal-web/tunnel-serving \
-              --query SecretString \
-              --output text 2>&1)
-            tunnel_rc=$?
-            set -e
-            if [ "$tunnel_rc" -eq 0 ]; then
-              break
-            fi
-            if echo "$tunnel_raw" | grep -q "ResourceNotFoundException"; then
-              echo "personal-web/tunnel-serving does not exist yet. Keeping personal-web-ip."
-              tunnel_raw=""
-              break
-            fi
-            echo "Attempt ${attempt}: cannot read personal-web/tunnel-serving yet."
-            echo "$tunnel_raw"
-            if [ "$attempt" -eq 10 ]; then
-              echo "Refusing to deploy without a tunnel serving check."
-              exit 1
-            fi
-            sleep 15
-          done
-          if [ -n "$tunnel_raw" ]; then
-            tunnel_serving=$(printf '%s' "$tunnel_raw" | python3 personal-site/read-tunnel-serving.py)
-            unset tunnel_raw
-          fi
-          if [ "$tunnel_serving" != "yes" ]; then
-            tunnel_serving=no
-          fi
-          echo "personal-web tunnel serving=${tunnel_serving}"
-          echo "PERSONAL_WEB_TUNNEL_SERVING=${tunnel_serving}" >> "$GITHUB_ENV"
-
-          if [ "$tunnel_serving" = "yes" ]; then
-            personal_web_ip_status=""
-            for attempt in 1 2 3 4 5 6 7 8 9 10; do
-              set +e
-              personal_web_ip_status=$(aws cloudformation describe-stack-resource \
-                --stack-name personal-site-stack \
-                --logical-resource-id StaticIp \
-                --query "StackResourceDetail.ResourceStatus" \
-                --output text 2>&1)
-              personal_web_ip_rc=$?
-              set -e
-              if [ "$personal_web_ip_rc" -eq 0 ]; then
-                break
-              fi
-              if echo "$personal_web_ip_status" | grep -q "StaticIp does not exist"; then
-                personal_web_ip_status="ABSENT"
-                break
-              fi
-              echo "Attempt ${attempt}: cannot read personal-site StaticIp yet."
-              echo "$personal_web_ip_status"
-              if [ "$attempt" -eq 10 ]; then
-                exit 1
-              fi
-              sleep 15
-            done
-            # The live policy denies Update:Delete on StaticIp. Drop that
-            # deny before the template changes the deletion policy or removes
-            # the address. Instance replace and delete stay denied.
-            personal_web_instance_only='{"Statement":[
-              {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
-              {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-            aws cloudformation set-stack-policy \
-              --stack-name personal-site-stack \
-              --stack-policy-body "$personal_web_instance_only"
-            case "$personal_web_ip_status" in
-              ABSENT|DELETE_COMPLETE)
-                echo "personal-web StaticIp is already gone (${personal_web_ip_status})."
-                ;;
-              CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE)
-                echo "personal-web StaticIp is ${personal_web_ip_status}. Will set DeletionPolicy to Delete before removing it."
-                pnpm cdk synth -c preparePersonalWebStaticIpRelease=true
-                pnpm cdk deploy --app cdk.out personal-site-stack --exclusively --require-approval never
-                ;;
-              *)
-                echo "Refusing to continue while personal-web StaticIp is ${personal_web_ip_status}."
-                exit 1
-                ;;
-            esac
-          fi
-
-          deploy_context=()
-          if [ "$tunnel_serving" = "yes" ]; then
-            deploy_context+=(-c personalWebTunnelServing=true)
-          fi
           routine_stacks=(cdn-page-stack iam-stack ente-stack s3-vectors-stack
             searxng-stack ssm-stack vaultwarden-stack mailcow-stack
             homeassistant-stack personal-database-stack personal-site-stack
             user-access-stack)
-          pnpm cdk deploy "${deploy_context[@]}" --require-approval never "${routine_stacks[@]}"
-      # User data does not re-run. This sends Homeweb-PersonalWebApply to the
-      # online personal-web hybrid node and replaces /usr/local/sbin/personal-web-apply.
-      # It does not open Session Manager. A missing registration fails this step.
+          pnpm cdk deploy --require-approval never "${routine_stacks[@]}"
+      # User data does not re-run. When personal-site files change (or when
+      # forced via workflow_dispatch), send Homeweb-PersonalWebApply to the
+      # online personal-web hybrid node to reconcile swap, JRE, nginx, systemd,
+      # cloudflared, and /usr/local/sbin/personal-web-apply. Does not open
+      # Session Manager.
       - name: Push personal-web apply script
+        if: steps.personal_site_changes.outputs.changed == 'true'
         run: .infrastructure/personal-site/push-apply.sh
       - name: Push Vaultwarden apply script
         run: .infrastructure/vaultwarden/push-apply.sh
-      # Same deny for the imported Lightsail database. In-place updates still
-      # apply. To replace it on purpose, check its existing CloudFormation stack policy.
-      - name: Protect the Lightsail database from replacement
+      # Keep replace/delete denied on the personal-web Lightsail instance and
+      # the imported Lightsail database. In-place updates still apply.
+      - name: Protect personal-web instance and Lightsail database from replacement
         run: |
-          policy='{"Statement":[
+          personal_web_policy='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          aws cloudformation set-stack-policy --stack-name personal-site-stack --stack-policy-body "$personal_web_policy"
+          db_policy='{"Statement":[
             {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Database"},
             {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          aws cloudformation set-stack-policy --stack-name personal-database-stack --stack-policy-body "$policy"
+          aws cloudformation set-stack-policy --stack-name personal-database-stack --stack-policy-body "$db_policy"
       # Opt-in. A push to main does not call Cloudflare. The script is
       # idempotent, stores the token in searxng/cloudflare-tunnel, and does
       # not change DNS. Needs production secrets CLOUDFLARE_API_TOKEN
@@ -248,6 +191,8 @@ jobs:
           private-key: ${{ secrets.MAILCOW_BOT_PRIVATE_KEY }}
       - name: Checkout repo
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
         with:
           token: ${{ steps.mailcow-bot.outputs.token }}
       - name: Open a pull request when the release moved

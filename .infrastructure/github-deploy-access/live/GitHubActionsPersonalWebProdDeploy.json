@@ -89,6 +89,33 @@
           "Resource": "arn:aws:cloudfront::664759038511:distribution/EIGIJWMOZIYVW",
           "Effect": "Allow",
           "Sid": "InvalidatePersonalSite"
+        },
+        {
+          "Action": "ssm:SendCommand",
+          "Resource": "arn:aws:ssm:us-east-1:664759038511:document/Homeweb-PersonalWebDeploy",
+          "Effect": "Allow",
+          "Sid": "SendPersonalWebDeployDocument"
+        },
+        {
+          "Condition": {
+            "StringEquals": {
+              "ssm:resourceTag/Name": "personal-web",
+              "ssm:resourceTag/HomewebSsmHost": "yes"
+            }
+          },
+          "Action": "ssm:SendCommand",
+          "Resource": "arn:aws:ssm:us-east-1:664759038511:managed-instance/*",
+          "Effect": "Allow",
+          "Sid": "SendPersonalWebDeployToPersonalWeb"
+        },
+        {
+          "Action": [
+            "ssm:DescribeInstanceInformation",
+            "ssm:GetCommandInvocation"
+          ],
+          "Resource": "*",
+          "Effect": "Allow",
+          "Sid": "ReadPersonalWebDeployCommand"
         }
       ]
     }
