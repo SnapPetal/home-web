@@ -59,8 +59,7 @@ if ready != "yes":
     sys.exit(0)
 required = (
     "dbHost", "dbUser", "dbPassword", "awsAccessKeyId", "awsSecretAccessKey",
-    "cfAccessIssuer", "cfAccessAudience", "perenualApiKey", "originCert",
-    "originKey",
+    "cfAccessIssuer", "cfAccessAudience", "perenualApiKey",
 )
 for key in required:
     value = str(secret.get(key, "")).strip()
@@ -71,13 +70,6 @@ host = str(secret["dbHost"]).strip()
 if host in {"localhost", "127.0.0.1", "postgres"}:
     print(f"dbHost {host} is not the Lightsail database endpoint", file=sys.stderr)
     sys.exit(1)
-cert = str(secret["originCert"]).strip() + "\n"
-key = str(secret["originKey"]).strip() + "\n"
-if "BEGIN CERTIFICATE" not in cert or "PRIVATE KEY" not in key:
-    print("originCert and originKey must be PEM", file=sys.stderr)
-    sys.exit(1)
-write_atomic(Path("/etc/ssl/personal-web/origin.pem"), cert, 0o644)
-write_atomic(Path("/etc/ssl/personal-web/origin.key"), key, 0o600)
 port = str(secret.get("dbPort") or "5432").strip()
 db = str(secret.get("dbName") or "dbmaster").strip()
 def line(name, value):
@@ -242,17 +234,12 @@ elif [ "$sync_rc" -ne 0 ]; then
   exit "$sync_rc"
 fi
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-# Restarting nginx every tick drops open WebSockets. Reload only when the cert changes.
-tls_stamp=/var/lib/personal-web-tls.sha
-tls=$(cat /etc/ssl/personal-web/origin.pem /etc/ssl/personal-web/origin.key | sha256sum | awk '{print $1}')
+# Start nginx if it is stopped. Do not restart/reload on every tick because
+# that drops open WebSockets; reconcile-host.sh reloads nginx on config changes.
 if ! systemctl is-active --quiet nginx; then
   nginx -t
   systemctl start nginx
-elif [ ! -f "$tls_stamp" ] || [ "$(cat "$tls_stamp")" != "$tls" ]; then
-  nginx -t
-  systemctl reload nginx
 fi
-printf '%s\n' "$tls" > "$tls_stamp"
 stamp=/var/lib/personal-web-applied.sha
 current=$(compute_app_stamp)
 if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$current" ] && systemctl is-active --quiet personal-web; then
