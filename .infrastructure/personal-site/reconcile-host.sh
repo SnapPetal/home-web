@@ -57,7 +57,7 @@ apt-get install -y temurin-25-jre
 
 id personalweb >/dev/null 2>&1 || useradd --system --home /opt/personal-web --shell /usr/sbin/nologin personalweb
 install -d -o personalweb -g personalweb -m 750 /opt/personal-web
-install -d -m 700 /etc/personal-web /etc/ssl/personal-web
+install -d -m 700 /etc/personal-web
 
 write_if_changed() {
   local dest="$1"
@@ -103,19 +103,14 @@ then
   nginx_changed=1
 fi
 
-# Keeps 443 TLS for existing tunnel ingress and also exposes loopback HTTP on
-# 127.0.0.1:8088 so tunnel ingress can optionally drop Origin CA TLS later.
+# Loopback HTTP only: Cloudflare Tunnel terminates public TLS and forwards to
+# 127.0.0.1:8088, so Origin CA certs are no longer required on this host.
 if write_if_changed /etc/nginx/sites-available/personal-web 644 <<'NGINX_SITE_EOF'
 server {
-    listen 80;
-    server_name __APP_DOMAIN__ __BOOKING_DOMAIN__;
-    return 301 https://$host$request_uri;
-}
-server {
-    listen 443 ssl;
+    listen 127.0.0.1:8088;
     server_name __APP_DOMAIN__;
-    ssl_certificate     /etc/ssl/personal-web/origin.pem;
-    ssl_certificate_key /etc/ssl/personal-web/origin.key;
+    absolute_redirect off;
+    port_in_redirect off;
     client_max_body_size 500M;
     location = / { return 302 https://__APEX_DOMAIN__; }
     location / {
@@ -132,43 +127,11 @@ server {
 }
 server {
     listen 127.0.0.1:8088;
-    server_name __APP_DOMAIN__;
-    client_max_body_size 500M;
-    location = / { return 302 https://__APEX_DOMAIN__; }
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_read_timeout 3600s;
-    }
-}
-server {
-    listen 443 ssl;
     server_name __BOOKING_DOMAIN__;
-    ssl_certificate     /etc/ssl/personal-web/origin.pem;
-    ssl_certificate_key /etc/ssl/personal-web/origin.key;
+    absolute_redirect off;
+    port_in_redirect off;
     client_max_body_size 10M;
-    location = / { return 302 /booking; }
-    location ~ ^/(booking(?:/|$)|css/|js/|images/|webjars/|error$) {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-    }
-    location / { return 404; }
-}
-server {
-    listen 127.0.0.1:8088;
-    server_name __BOOKING_DOMAIN__;
-    client_max_body_size 10M;
-    location = / { return 302 /booking; }
+    location = / { return 302 https://__BOOKING_DOMAIN__/booking; }
     location ~ ^/(booking(?:/|$)|css/|js/|images/|webjars/|error$) {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
@@ -189,6 +152,9 @@ if [ "$nginx_changed" -eq 1 ] && systemctl is-active --quiet nginx; then
   nginx -t
   systemctl reload nginx
 fi
+# Remove retired Origin CA files once nginx no longer references them.
+rm -f /etc/ssl/personal-web/origin.pem /etc/ssl/personal-web/origin.key /var/lib/personal-web-tls.sha
+rmdir /etc/ssl/personal-web 2>/dev/null || true
 
 units_changed=0
 timer_changed=0

@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-import re
 import unittest
 
 INFRA = Path(__file__).resolve().parents[1]
@@ -24,12 +23,11 @@ class PersonalSiteScriptTests(unittest.TestCase):
         # Health check accepts 2xx/3xx only (never 4xx).
         self.assertIn("2??|3??)", text)
         self.assertNotIn("4??", text)
-        # TLS cert rotation must not restart Spring Boot.
-        match = re.search(r"compute_app_stamp\(\)\s*\{(.*?)\n\}", text, re.S)
-        self.assertIsNotNone(match)
-        assert match is not None
-        self.assertNotIn("origin.pem", match.group(1))
-        self.assertNotIn("origin.key", match.group(1))
+        # Origin CA TLS is retired; personal-web-apply must not require or write Origin CA certs.
+        self.assertNotIn("originCert", text)
+        self.assertNotIn("originKey", text)
+        self.assertNotIn("origin.pem", text)
+        self.assertNotIn("origin.key", text)
         # Supports versioned current.json manifest with fallback to personal-web.sha256.
         self.assertIn("--key current.json", text)
         self.assertIn("--key personal-web.sha256", text)
@@ -46,6 +44,10 @@ class PersonalSiteScriptTests(unittest.TestCase):
         self.assertIn("temurin-25-jre", reconcile)
         self.assertIn("/usr/lib/jvm/temurin-25-jre-amd64/bin/java", reconcile)
         self.assertIn("listen 127.0.0.1:8088;", reconcile)
+        self.assertIn("absolute_redirect off;", reconcile)
+        self.assertIn("port_in_redirect off;", reconcile)
+        self.assertNotIn("listen 443 ssl;", reconcile)
+        self.assertNotIn("ssl_certificate", reconcile)
         self.assertIn("NoNewPrivileges=true", reconcile)
         self.assertIn("ProtectSystem=strict", reconcile)
         self.assertIn("OnUnitInactiveSec=15m", reconcile)
