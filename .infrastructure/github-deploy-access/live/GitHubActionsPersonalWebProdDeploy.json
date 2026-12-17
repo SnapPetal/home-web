@@ -85,6 +85,12 @@
           "Sid": "UploadPersonalSiteJar"
         },
         {
+          "Action": "s3:DeleteObject",
+          "Resource": "arn:aws:s3:::personal-site-releases-thonbecker/releases/*",
+          "Effect": "Allow",
+          "Sid": "PruneOldPersonalSiteReleases"
+        },
+        {
           "Action": "cloudfront:CreateInvalidation",
           "Resource": "arn:aws:cloudfront::664759038511:distribution/EIGIJWMOZIYVW",
           "Effect": "Allow",
