@@ -1,3 +1,5 @@
+import * as fs from "fs";
+import * as path from "path";
 import {
   Duration,
   Stack,
@@ -167,6 +169,71 @@ export class EnteStack extends Stack {
       runtime: runtimeSecret,
     });
 
+    const deployRolePrincipal = new iam.ArnPrincipal(
+      `arn:aws:iam::${CONFIG.account}:role/GitHubActionsHomeWebProdDeploy`,
+    );
+
+    // Applied only when the secret is created. create_tunnel.py fills `token`
+    // from the Cloudflare tunnel. Do not change this template after that:
+    // a new secret version would replace the live token.
+    const tunnelSecret = new secretsmanager.Secret(this, "CloudflareTunnel", {
+      secretName: CONFIG.ente.tunnelSecretName,
+      description:
+        "Remotely managed Cloudflare Tunnel token for ente. The deploy script injects it as TUNNEL_TOKEN. Not stored in git. Lightsail stores container environment variables in plaintext.",
+      generateSecretString: {
+        secretStringTemplate: JSON.stringify({
+          token: "REPLACE_ME",
+          tunnelId: "REPLACE_ME",
+        }),
+        generateStringKey: "generatedUnused",
+        excludePunctuation: true,
+        passwordLength: 32,
+      },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    tunnelSecret.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "AllowGitHubDeployTunnelToken",
+        principals: [deployRolePrincipal],
+        actions: [
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:GetSecretValue",
+          "secretsmanager:PutSecretValue",
+        ],
+        resources: ["*"],
+      }),
+    );
+
+    // The deploy role reads this and does not write it. `serving` stays "no"
+    // until photos-api.thonbecker.biz answers through this tunnel. The next
+    // container deploy then omits the public endpoint.
+    const tunnelServingSecret = new secretsmanager.Secret(
+      this,
+      "CloudflareTunnelServing",
+      {
+        secretName: CONFIG.ente.tunnelServingSecretName,
+        description:
+          "Set serving to yes only after photos-api.thonbecker.biz answers through the ente tunnel. The deploy script then omits the Lightsail public endpoint.",
+        generateSecretString: {
+          secretStringTemplate: JSON.stringify({
+            serving: "no",
+          }),
+          generateStringKey: "generatedUnused",
+          excludePunctuation: true,
+          passwordLength: 32,
+        },
+        removalPolicy: RemovalPolicy.RETAIN,
+      },
+    );
+    tunnelServingSecret.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "AllowGitHubDeployReadTunnelServing",
+        principals: [deployRolePrincipal],
+        actions: ["secretsmanager:GetSecretValue"],
+        resources: ["*"],
+      }),
+    );
+
     const apiCertificate = new lightsail.CfnCertificate(
       this,
       "ApiCertificate",
@@ -194,7 +261,9 @@ export class EnteStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
       lifecycleRules: [
         {
-          description: "Keep the last 10 museum images",
+          // Preserve tagged museum and cloudflared sidecar images across builds.
+          description: "Keep tagged runtime images; retain 10 untagged images",
+          tagStatus: ecr.TagStatus.UNTAGGED,
           maxImageCount: 10,
         },
       ],
@@ -318,6 +387,14 @@ export class EnteStack extends Stack {
     new CfnOutput(this, "RuntimeSecretName", {
       value: runtimeSecret.secretName,
     });
+    new CfnOutput(this, "TunnelSecretName", {
+      value: tunnelSecret.secretName,
+    });
+    new CfnOutput(this, "TunnelServingSecretName", {
+      value: tunnelServingSecret.secretName,
+      description:
+        "Set serving to yes after photos-api.thonbecker.biz answers through the ente tunnel. The next container deploy then omits the public endpoint.",
+    });
     new CfnOutput(this, "S3SecretName", {
       value: CONFIG.ente.s3SecretName,
     });
@@ -339,5 +416,38 @@ export class EnteStack extends Stack {
       description:
         "Cloudflare CNAME target for photos. Hostname only, proxied, after the ACM certificate is issued.",
     });
+
+    const createTunnel = fs.readFileSync(
+      path.join(__dirname, "../ente/create_tunnel.py"),
+      "utf8",
+    );
+    for (const needle of [
+      CONFIG.ente.tunnelSecretName,
+      CONFIG.ente.apiDomainName,
+      `http://localhost:${CONFIG.ente.containerPort}`,
+      CONFIG.region,
+      '"config_src": "cloudflare"',
+    ]) {
+      if (!createTunnel.includes(needle)) {
+        throw new Error(`ente/create_tunnel.py must include ${needle}`);
+      }
+    }
+    if (createTunnel.includes("dns_records")) {
+      throw new Error(
+        "ente/create_tunnel.py must not call the Cloudflare DNS API",
+      );
+    }
+    const cloudflaredDockerfile = fs.readFileSync(
+      path.join(__dirname, "../searxng/cloudflared/Dockerfile"),
+      "utf8",
+    );
+    if (
+      !cloudflaredDockerfile.includes("cloudflare/cloudflared:") ||
+      !cloudflaredDockerfile.includes("@sha256:")
+    ) {
+      throw new Error(
+        "cloudflared Dockerfile must pin cloudflare/cloudflared by digest",
+      );
+    }
   }
 }

@@ -101,8 +101,10 @@ def _sanitize_container(container: dict[str, Any]) -> dict[str, Any]:
     cleaned: dict[str, Any] = {
         "image": container["image"],
         "environment": dict(container.get("environment") or {}),
-        "ports": dict(container.get("ports") or {}),
     }
+    ports = container.get("ports")
+    if ports:
+        cleaned["ports"] = dict(ports)
     command = container.get("command")
     if command:
         cleaned["command"] = list(command)

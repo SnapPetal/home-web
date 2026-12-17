@@ -127,6 +127,31 @@ class RegistrationHelperTests(unittest.TestCase):
         )
         self.assertFalse(changed)
 
+    def test_build_toggled_deployment_preserves_cloudflared_and_no_public_endpoint(
+        self,
+    ) -> None:
+        service = _make_service()
+        service["currentDeployment"]["containers"]["cloudflared"] = {
+            "image": "664759038511.dkr.ecr.us-east-1.amazonaws.com/ente-museum:cloudflared-2026.10.3",
+            "command": [],
+            "environment": {"TUNNEL_TOKEN": "a" * 40},
+            "ports": {},
+        }
+        service["currentDeployment"].pop("publicEndpoint")
+
+        payload, changed = registration.build_toggled_deployment(
+            service, "ente", allow_registration=True
+        )
+        self.assertTrue(changed)
+        self.assertNotIn("publicEndpoint", payload)
+        self.assertEqual(
+            payload["containers"]["cloudflared"],
+            {
+                "image": "664759038511.dkr.ecr.us-east-1.amazonaws.com/ente-museum:cloudflared-2026.10.3",
+                "environment": {"TUNNEL_TOKEN": "a" * 40},
+            },
+        )
+
     def test_inspect_service_registration_omits_secrets(self) -> None:
         service = _make_service()
         info = registration.inspect_service_registration(service, "ente")

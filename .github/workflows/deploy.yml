@@ -15,6 +15,11 @@ on:
         required: false
         default: false
         type: boolean
+      create_ente_tunnel:
+        description: "Create the ente Cloudflare Tunnel and store its token"
+        required: false
+        default: false
+        type: boolean
       allow_ente_registration:
         description: "Temporarily allow new Ente account registrations (re-run unchecked to disable)"
         required: false
@@ -203,6 +208,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: .infrastructure/homeassistant/create-tunnel.sh
+      # Opt-in. A push to main does not call Cloudflare. The script is
+      # idempotent, stores the token in ente/cloudflare-tunnel, and does
+      # not change DNS. Needs the same production secrets as SearXNG.
+      - name: Create Ente Cloudflare Tunnel
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_ente_tunnel == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: .infrastructure/ente/create-tunnel.sh
       # Image push and the Lightsail deployment run after the stack exists.
       # See .infrastructure/searxng/deploy.sh. The container service is x86_64;
       # the script builds --platform linux/amd64. A real tunnel token adds
