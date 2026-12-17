@@ -204,6 +204,22 @@ export class PersonalSiteStack extends Stack {
             modeBlock: true,
             override: true,
           },
+          contentSecurityPolicy: {
+            contentSecurityPolicy: [
+              "default-src 'self'",
+              "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://e.thonbecker.biz",
+              "style-src 'self' 'unsafe-inline'",
+              `img-src 'self' data: blob: https://${CONFIG.cdnDomain}`,
+              `media-src 'self' data: blob: https://${CONFIG.cdnDomain}`,
+              "font-src 'self' data:",
+              "worker-src 'self' blob:",
+              `connect-src 'self' blob: https://e.thonbecker.biz https://${CONFIG.personalSite.appDomainName} wss://${CONFIG.personalSite.appDomainName} https://${CONFIG.personalSite.bookingDomainName} https://${CONFIG.cdnDomain}`,
+              "frame-ancestors 'none'",
+              "base-uri 'self'",
+              "form-action 'self'",
+            ].join("; "),
+            override: true,
+          },
         },
         customHeadersBehavior: {
           customHeaders: [
@@ -211,23 +227,6 @@ export class PersonalSiteStack extends Stack {
               header: "Permissions-Policy",
               value:
                 "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
-              override: true,
-            },
-            {
-              header: "Content-Security-Policy",
-              value: [
-                "default-src 'self'",
-                "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://e.thonbecker.biz",
-                "style-src 'self' 'unsafe-inline'",
-                `img-src 'self' data: blob: https://${CONFIG.cdnDomain}`,
-                `media-src 'self' data: blob: https://${CONFIG.cdnDomain}`,
-                "font-src 'self' data:",
-                "worker-src 'self' blob:",
-                `connect-src 'self' blob: https://e.thonbecker.biz https://${CONFIG.personalSite.appDomainName} wss://${CONFIG.personalSite.appDomainName} https://${CONFIG.personalSite.bookingDomainName} https://${CONFIG.cdnDomain}`,
-                "frame-ancestors 'none'",
-                "base-uri 'self'",
-                "form-action 'self'",
-              ].join("; "),
               override: true,
             },
           ],
