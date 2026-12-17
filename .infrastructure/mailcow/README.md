@@ -39,11 +39,11 @@ Do not publish `_imap._tcp` (port 143) or `_sieve._tcp` (port 4190). The Lightsa
 
 ### MTA-STS and TLS-RPT
 
-Mailcow serves the policy. `mailcow-hardening` writes mode `enforce`, MX `mail.thonbecker.biz`, and max age 604800, then pins the policy id to `20261127202000`. That id is `mtaStsId` in `.infrastructure/lib/config.ts`. The policy URL is `https://mta-sts.thonbecker.biz/.well-known/mta-sts.txt`. The `_mta-sts` TXT must be updated to match after the policy is verified. `mta-sts` stays DNS only so Let's Encrypt HTTP-01 reaches the instance. Do not proxy it.
+Mailcow serves the policy. `mailcow-hardening` writes mode `enforce`, MX `mail.thonbecker.biz`, and max age 604800, then pins the policy id to `20261127203411`. That id is `mtaStsId` in `.infrastructure/lib/config.ts`. The policy URL is `https://mta-sts.thonbecker.biz/.well-known/mta-sts.txt`. The `_mta-sts` TXT must be updated to match after the policy is verified. `mta-sts` stays DNS only so Let's Encrypt HTTP-01 reaches the instance. Do not proxy it.
 
 | Name | Type | Value | Proxy |
 | --- | --- | --- | --- |
-| `_mta-sts` | TXT | `v=STSv1; id=20261127202000;` | n/a |
+| `_mta-sts` | TXT | `v=STSv1; id=20261127203411;` | n/a |
 | `mta-sts` | CNAME | `mail.thonbecker.biz` | DNS only |
 | `_smtp._tls` | TXT | `v=TLSRPTv1; rua=mailto:tlsrpt@thonbecker.biz` | n/a |
 
