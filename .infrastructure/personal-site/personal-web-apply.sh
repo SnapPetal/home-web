@@ -124,16 +124,24 @@ compute_app_stamp() {
 
 wait_for_health() {
   local attempt=0
+  local health_body=""
+  local health_code=""
   http_code=""
   while [ "$attempt" -lt 45 ]; do
     attempt=$((attempt + 1))
     if systemctl is-active --quiet personal-web; then
-      http_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:8080/booking 2>/dev/null || true)
-      case "$http_code" in
-        2??|3??)
-          return 0
-          ;;
-      esac
+      health_body=$(curl -sS --max-time 2 -w '\n%{http_code}' http://127.0.0.1:8080/actuator/health 2>/dev/null || true)
+      health_code=$(printf '%s\n' "$health_body" | tail -n 1)
+      if [ "$health_code" = "200" ] && printf '%s' "$health_body" | grep -q '"status"[[:space:]]*:[[:space:]]*"UP"'; then
+        http_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:8080/booking 2>/dev/null || true)
+        case "$http_code" in
+          2??|3??)
+            return 0
+            ;;
+        esac
+      else
+        http_code="actuator:${health_code:-none}"
+      fi
     fi
     sleep 2
   done

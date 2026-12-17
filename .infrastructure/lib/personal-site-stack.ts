@@ -181,7 +181,7 @@ export class PersonalSiteStack extends Stack {
       "WebResponseHeaders",
       {
         comment:
-          "Security headers for thonbecker.biz (HSTS preload, X-Frame-Options DENY, Permissions-Policy, CSP Report-Only)",
+          "Security headers for thonbecker.biz (HSTS preload, X-Frame-Options DENY, Permissions-Policy, enforced CSP)",
         securityHeadersBehavior: {
           strictTransportSecurity: {
             accessControlMaxAge: Duration.days(365),
@@ -214,7 +214,7 @@ export class PersonalSiteStack extends Stack {
               override: true,
             },
             {
-              header: "Content-Security-Policy-Report-Only",
+              header: "Content-Security-Policy",
               value: [
                 "default-src 'self'",
                 "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://e.thonbecker.biz",
@@ -223,7 +223,7 @@ export class PersonalSiteStack extends Stack {
                 `media-src 'self' data: blob: https://${CONFIG.cdnDomain}`,
                 "font-src 'self' data:",
                 "worker-src 'self' blob:",
-                `connect-src 'self' blob: https://e.thonbecker.biz https://${CONFIG.personalSite.appDomainName} https://${CONFIG.personalSite.bookingDomainName} https://${CONFIG.cdnDomain}`,
+                `connect-src 'self' blob: https://e.thonbecker.biz https://${CONFIG.personalSite.appDomainName} wss://${CONFIG.personalSite.appDomainName} https://${CONFIG.personalSite.bookingDomainName} https://${CONFIG.cdnDomain}`,
                 "frame-ancestors 'none'",
                 "base-uri 'self'",
                 "form-action 'self'",
