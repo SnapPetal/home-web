@@ -129,6 +129,18 @@ export const CONFIG = {
     certificateName: "photos-api-thonbecker-biz",
     repositoryName: "ente-museum",
     runtimeSecretName: "ente/runtime",
+    /**
+     * Remotely managed tunnel token. `.infrastructure/ente/create_tunnel.py`
+     * writes it. The deploy script injects it as TUNNEL_TOKEN. Do not change
+     * the generate template once the token is filled.
+     */
+    tunnelSecretName: "ente/cloudflare-tunnel",
+    /**
+     * `serving` stays `no` until photos-api answers through this tunnel. The
+     * deploy script reads this and then omits the public endpoint. The token
+     * is not in this secret. The name is not a prefix of `tunnelSecretName`.
+     */
+    tunnelServingSecretName: "ente/tunnel-serving",
     s3SecretName: "ente-s3-user-secret-key",
     photosBucketName: "ente-photos-thonbecker",
     webBucketName: "ente-photos-web-thonbecker",
