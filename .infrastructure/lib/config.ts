@@ -212,7 +212,7 @@ export const CONFIG = {
      * mode or the MX host changes, and publish that same id on _mta-sts.
      */
     mtaStsMode: "enforce",
-    mtaStsId: "20261127202000",
+    mtaStsId: "20261127203411",
     mtaStsMaxAge: "604800",
     /** Local part aliased to thon@ by mailcow-hardening. TLS-RPT reports land there. */
     tlsRptLocalPart: "tlsrpt",

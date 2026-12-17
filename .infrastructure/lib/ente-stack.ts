@@ -324,6 +324,60 @@ export class EnteStack extends Stack {
     this.webCertificate = webCertificate;
     this.webRewrite = webRewrite;
 
+    const photosBucketOrigin = `https://${CONFIG.ente.photosBucketName}.s3.${CONFIG.region}.amazonaws.com`;
+    const webResponseHeaders = new cloudfront.ResponseHeadersPolicy(
+      this,
+      "PhotosWebResponseHeaders",
+      {
+        comment:
+          "Security headers for photos.thonbecker.biz (HSTS preload, X-Frame-Options DENY, CSP Report-Only)",
+        securityHeadersBehavior: {
+          strictTransportSecurity: {
+            accessControlMaxAge: Duration.days(365),
+            includeSubdomains: true,
+            preload: true,
+            override: true,
+          },
+          contentTypeOptions: { override: true },
+          frameOptions: {
+            frameOption: cloudfront.HeadersFrameOption.DENY,
+            override: true,
+          },
+          referrerPolicy: {
+            referrerPolicy:
+              cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+            override: true,
+          },
+          xssProtection: {
+            protection: true,
+            modeBlock: true,
+            override: true,
+          },
+        },
+        customHeadersBehavior: {
+          customHeaders: [
+            {
+              header: "Content-Security-Policy-Report-Only",
+              value: [
+                "default-src 'self'",
+                "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:",
+                "style-src 'self' 'unsafe-inline'",
+                `img-src 'self' data: blob: ${photosBucketOrigin}`,
+                `media-src 'self' data: blob: ${photosBucketOrigin}`,
+                "font-src 'self' data:",
+                "worker-src 'self' blob:",
+                `connect-src 'self' https://${CONFIG.ente.apiDomainName} ${photosBucketOrigin}`,
+                "frame-ancestors 'none'",
+                "base-uri 'self'",
+                "form-action 'self'",
+              ].join("; "),
+              override: true,
+            },
+          ],
+        },
+      },
+    );
+
     this.photosDistribution = new cloudfront.Distribution(
       this,
       "PhotosWebDistribution",
@@ -334,8 +388,7 @@ export class EnteStack extends Stack {
           viewerProtocolPolicy:
             cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
           cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
-          responseHeadersPolicy:
-            cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+          responseHeadersPolicy: webResponseHeaders,
           compress: true,
           functionAssociations: [
             {
