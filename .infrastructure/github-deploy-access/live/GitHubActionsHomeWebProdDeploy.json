@@ -158,18 +158,6 @@
           "Sid": "SwitchBudgetAlertsToEmail"
         },
         {
-          "Action": "cloudformation:DescribeStackResource",
-          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/personal-site-stack/*",
-          "Effect": "Allow",
-          "Sid": "ReadPersonalSiteStackResources"
-        },
-        {
-          "Action": "secretsmanager:GetSecretValue",
-          "Resource": "arn:aws:secretsmanager:us-east-1:664759038511:secret:personal-web/tunnel-serving-*",
-          "Effect": "Allow",
-          "Sid": "ReadPersonalWebTunnelServing"
-        },
-        {
           "Action": [
             "secretsmanager:GetSecretValue",
             "secretsmanager:PutSecretValue"

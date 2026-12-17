@@ -20,7 +20,8 @@ class PersonalSiteScriptTests(unittest.TestCase):
         self.assertIn("flock 9", text)
         # Atomic writes via os.replace for secrets/env.
         self.assertIn("os.replace(tmp, target)", text)
-        # Health check accepts 2xx/3xx only (never 4xx).
+        # Health check verifies Actuator /actuator/health UP and /booking 2xx/3xx only (never 4xx).
+        self.assertIn("http://127.0.0.1:8080/actuator/health", text)
         self.assertIn("2??|3??)", text)
         self.assertNotIn("4??", text)
         # Origin CA TLS is retired; personal-web-apply must not require or write Origin CA certs.
@@ -142,10 +143,12 @@ class PersonalSiteTemplateTests(unittest.TestCase):
             headers_cfg["SecurityHeadersConfig"]["StrictTransportSecurity"]["Preload"]
         )
         custom_names = {
-            h["Header"]
+            h["Header"]: h["Value"]
             for h in headers_cfg["CustomHeadersConfig"]["Items"]
         }
-        self.assertIn("Content-Security-Policy-Report-Only", custom_names)
+        self.assertIn("Content-Security-Policy", custom_names)
+        self.assertNotIn("Content-Security-Policy-Report-Only", custom_names)
+        self.assertIn("wss://app.thonbecker.biz", custom_names["Content-Security-Policy"])
         self.assertIn("Permissions-Policy", custom_names)
 
         # WebRewrite redirects www to apex.
