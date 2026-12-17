@@ -142,13 +142,16 @@ class PersonalSiteTemplateTests(unittest.TestCase):
         self.assertTrue(
             headers_cfg["SecurityHeadersConfig"]["StrictTransportSecurity"]["Preload"]
         )
+        csp = headers_cfg["SecurityHeadersConfig"]["ContentSecurityPolicy"][
+            "ContentSecurityPolicy"
+        ]
+        self.assertIn("wss://app.thonbecker.biz", csp)
         custom_names = {
             h["Header"]: h["Value"]
             for h in headers_cfg["CustomHeadersConfig"]["Items"]
         }
-        self.assertIn("Content-Security-Policy", custom_names)
+        self.assertNotIn("Content-Security-Policy", custom_names)
         self.assertNotIn("Content-Security-Policy-Report-Only", custom_names)
-        self.assertIn("wss://app.thonbecker.biz", custom_names["Content-Security-Policy"])
         self.assertIn("Permissions-Policy", custom_names)
 
         # WebRewrite redirects www to apex.
