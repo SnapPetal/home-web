@@ -164,15 +164,21 @@ chmod 600 "$deployment_json"
 RUNTIME_JSON="$runtime_json" S3_JSON="$s3_json" IMAGE="$image" \
   SERVICE_NAME="$SERVICE_NAME" PHOTOS_BUCKET="$PHOTOS_BUCKET" \
   ADMIN_USER_ID="$ADMIN_USER_ID" API_ORIGIN="$API_ORIGIN" \
-  WEB_ORIGIN="$WEB_ORIGIN" python3 - "$deployment_json" <<'PY'
+  WEB_ORIGIN="$WEB_ORIGIN" SCRIPT_DIR="$script_dir" \
+  ENTE_ALLOW_REGISTRATION="${ENTE_ALLOW_REGISTRATION:-false}" \
+  python3 - "$deployment_json" <<'PY'
 import base64
 import json
 import os
 import sys
 
+sys.path.insert(0, os.environ["SCRIPT_DIR"])
+from registration import parse_allow_registration
+
 path = sys.argv[1]
 runtime = json.loads(os.environ["RUNTIME_JSON"])
 s3 = json.loads(os.environ["S3_JSON"])
+allow_registration = parse_allow_registration(os.environ.get("ENTE_ALLOW_REGISTRATION"))
 
 required = [
     "dbHost",
@@ -293,11 +299,15 @@ yaml = "\n".join(
         f"  email: {q(runtime['smtpFrom'])}",
         "",
         "internal:",
-        "  disable-registration: true",
+        f"  disable-registration: {'false' if allow_registration else 'true'}",
         "  admins:",
         f"    - {admin}",
         "",
     ]
+)
+print(
+    f"Ente registration: {'ENABLED' if allow_registration else 'DISABLED'} "
+    f"(disable-registration: {'false' if allow_registration else 'true'})"
 )
 encoded = base64.b64encode(yaml.encode()).decode()
 

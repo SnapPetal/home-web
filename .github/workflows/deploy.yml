@@ -15,6 +15,11 @@ on:
         required: false
         default: false
         type: boolean
+      allow_ente_registration:
+        description: "Temporarily allow new Ente account registrations (re-run unchecked to disable)"
+        required: false
+        default: false
+        type: boolean
   schedule:
     - cron: "0 15 * * 1"
 
@@ -209,6 +214,8 @@ jobs:
       # See .infrastructure/ente/deploy.sh. Refuses to roll museum while
       # ente/runtime still contains placeholders.
       - name: Deploy Ente museum and photos web
+        env:
+          ENTE_ALLOW_REGISTRATION: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_ente_registration == true }}
         run: .infrastructure/ente/deploy.sh
 
   mailcow-update-check:
