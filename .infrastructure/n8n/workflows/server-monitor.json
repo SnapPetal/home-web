@@ -296,7 +296,12 @@
         "specifyBody": "json",
         "jsonBody": "{\"labels\":[\"auto-rebooted\"]}",
         "options": {
-          "timeout": 15000
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
         }
       },
       "credentials": {
@@ -763,7 +768,12 @@
         "specifyBody": "json",
         "jsonBody": "{\"labels\":[\"escalated\"]}",
         "options": {
-          "timeout": 15000
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
         }
       },
       "credentials": {
