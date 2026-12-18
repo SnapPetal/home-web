@@ -27,11 +27,11 @@ The Server Bot stack is no longer deployed by this repository. Its existing AWS 
 
 ## Systems Manager
 
-`ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `vaultwarden`, `mailcow`, and `homeassistant`. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
+`ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `vaultwarden`, `mailcow`, `homeassistant`, and `n8n`. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
 
 The role `homeweb-ssm-hybrid` trusts `ssm.amazonaws.com` and has `AmazonSSMManagedInstanceCore`. Activation codes are written by `.infrastructure/ssm/create-activations.sh` into the retained secrets `ssm/activation/<instance>`. They are not in git and they are not stack outputs. The registration script itself is in the retained secret `ssm/register-script` (the repo file, not a code) because inlining it exceeds Lightsail's 16 KB user-data cap on `mailcow`. A new instance copies that secret and registers from user data. User data does not re-run on a host that is already up, and changing it does not replace the instance. The one-time paste for each existing host is in `.infrastructure/ssm/README.md`. On `mailcow` that script does not change the firewall or the mail ports.
 
-The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens Sunday at 04:15 America/Chicago, after the nightly security reboot slot, and patches one tagged host at a time (`homeassistant`, `vaultwarden`, `personal-web`, `mailcow`). The command installs 24.04 security updates only and reboots only when `/var/run/reboot-required` exists. It does not move a host to 26.04. That move is a per-server rebuild, written up in `docs/ubuntu-26.04-migration.md`. Command output is stored in `homeweb-ssm-patch-logs-thonbecker` for 14 days. Deploying the stack does not run the patch.
+The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens Sunday at 04:15 America/Chicago, after the nightly security reboot slot, and patches one tagged host at a time (`n8n`, `homeassistant`, `vaultwarden`, `personal-web`, `mailcow`). The command installs 24.04 security updates only and reboots only when `/var/run/reboot-required` exists. It does not move a host to 26.04. That move is a per-server rebuild, written up in `docs/ubuntu-26.04-migration.md`. Command output is stored in `homeweb-ssm-patch-logs-thonbecker` for 14 days. Deploying the stack does not run the patch.
 
 ## Budget alerts
 
@@ -113,6 +113,10 @@ Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month of store
 Honeywell Total Connect Comfort, Ring, and Schlage (Wi-Fi Encode) are added in the Home Assistant UI after onboarding. They are not in `configuration.yaml`.
 
 DNS is not created in this repo. `.infrastructure/homeassistant/create-tunnel.sh` creates the tunnel and stores the token. It does not change DNS. Run it from the Deploy workflow with `create_homeassistant_tunnel`. The cutover steps are in the pull request that added this stack.
+
+## n8n
+
+`n8n-stack` runs official n8n (`.infrastructure/images/n8n/Dockerfile`) on Lightsail instance `n8n` (Ubuntu 24.04, `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month, plus a 1 GB swap file) at `n8n.thonbecker.biz` behind a remotely managed Cloudflare Tunnel (`n8n/cloudflare-tunnel`, SSH `lightsail-connect` only, no static IP). SQLite stays on `/n8n-data` (covered by daily 08:00 UTC snapshots) so n8n stays independent of `personal-database`. `n8n/runtime` holds the persistent `encryptionKey` (`RETAIN`). Dedicated IAM identities strictly separate Server Ops (`n8n-recovery` -> `n8n/recovery-credentials` for Lightsail reboot, container logs, and read-only SSM `Homeweb-CollectDiagnostics`, plus `n8n-ops-bedrock` -> `n8n/ops-bedrock-credentials` for log diagnostics) from Repo Work (`n8n-triage-bedrock` -> `n8n/triage-bedrock-credentials` for multi-repo triage excluding `status`, OIDC role `GitHubActionsCodingAgentBedrock` for `.github/workflows/agent-code.yml`, and OIDC role `GitHubActionsReviewAgentBedrock` for `.github/workflows/agent-review.yml`). Exported workflows live in `.infrastructure/n8n/workflows/` (`server-monitor.json` for `SnapPetal/status` ops and `github-issue-triage.json` for non-status repo work). See `.infrastructure/n8n/README.md`.
 
 ## Image pins
 

@@ -15,6 +15,7 @@ import {
 } from "../lib/personal-database-stack";
 import { SsmStack } from "../lib/ssm-stack";
 import { HomeassistantStack } from "../lib/homeassistant-stack";
+import { N8nStack } from "../lib/n8n-stack";
 import {
   USER_ACCESS_STACK_NAME,
   UserAccessStack,
@@ -73,6 +74,12 @@ const homeassistantStack = new HomeassistantStack(app, "homeassistant-stack", {
   terminationProtection: true,
 });
 homeassistantStack.addStackDependency(ssmStack);
+
+const n8nStack = new N8nStack(app, "n8n-stack", {
+  env,
+  terminationProtection: true,
+});
+n8nStack.addStackDependency(ssmStack);
 
 // Existing Lightsail Postgres. Adopt it with `cdk import`. Do not deploy
 // this stack before that import. See PersonalDatabaseStack.

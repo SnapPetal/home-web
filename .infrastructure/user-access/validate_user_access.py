@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 AWS_MANAGED_POLICY_MAX_CHARS = 6144
-EXPECTED_SSM_HOSTS = ["personal-web", "vaultwarden", "mailcow", "homeassistant"]
+EXPECTED_SSM_HOSTS = ["personal-web", "vaultwarden", "mailcow", "homeassistant", "n8n"]
 REQUIRED_LIGHTSAIL_DENIES = {
     "lightsail:DeleteInstance",
     "lightsail:DeleteRelationalDatabase",

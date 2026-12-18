@@ -157,6 +157,7 @@ def _valid_template():
                                             "vaultwarden",
                                             "mailcow",
                                             "homeassistant",
+                                            "n8n",
                                         ],
                                         "ssm:resourceTag/HomewebSsmHost": "yes",
                                     }

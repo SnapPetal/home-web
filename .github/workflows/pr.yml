@@ -70,6 +70,7 @@ jobs:
           python3 .infrastructure/searxng/clear_public_domains_test.py
           python3 .infrastructure/homeassistant/create_tunnel_test.py
           python3 .infrastructure/homeassistant/http_proxy_test.py
+          python3 .infrastructure/n8n/create_tunnel_test.py
           python3 .infrastructure/budgets/retire_monitoring_stack_test.py
           node --experimental-strip-types --test .infrastructure/functions/personal-budget/plan.test.ts
           node --experimental-strip-types --test .infrastructure/functions/ses-smtp-runtime/settings.test.ts

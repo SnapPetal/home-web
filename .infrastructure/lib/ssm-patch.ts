@@ -13,6 +13,7 @@ const TASK_LOGICAL_IDS: Record<string, string> = {
   vaultwarden: "PatchTaskVaultwarden",
   "personal-web": "PatchTaskPersonalWeb",
   mailcow: "PatchTaskMailcow",
+  n8n: "PatchTaskN8n",
 };
 
 const TARGET_LOGICAL_IDS: Record<string, string> = {
@@ -20,6 +21,7 @@ const TARGET_LOGICAL_IDS: Record<string, string> = {
   vaultwarden: "PatchTargetVaultwarden",
   "personal-web": "PatchTargetPersonalWeb",
   mailcow: "PatchTargetMailcow",
+  n8n: "PatchTargetN8n",
 };
 
 /**

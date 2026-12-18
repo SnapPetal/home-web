@@ -15,6 +15,11 @@ on:
         required: false
         default: false
         type: boolean
+      create_n8n_tunnel:
+        description: "Create the n8n Cloudflare Tunnel and store its token"
+        required: false
+        default: false
+        type: boolean
       create_ente_tunnel:
         description: "Create the ente Cloudflare Tunnel and store its token"
         required: false
@@ -106,8 +111,8 @@ jobs:
           pnpm install --frozen-lockfile
           routine_stacks=(cdn-page-stack iam-stack ente-stack s3-vectors-stack
             searxng-stack ssm-stack vaultwarden-stack mailcow-stack
-            homeassistant-stack personal-database-stack personal-site-stack
-            user-access-stack)
+            homeassistant-stack n8n-stack personal-database-stack
+            personal-site-stack user-access-stack)
           pnpm cdk deploy --require-approval never "${routine_stacks[@]}"
       # User data does not re-run. When personal-site files change (or when
       # forced via workflow_dispatch), send Homeweb-PersonalWebApply to the
@@ -151,6 +156,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: .infrastructure/homeassistant/create-tunnel.sh
+      # Opt-in. A push to main does not call Cloudflare. The script is
+      # idempotent, stores the token in n8n/cloudflare-tunnel, and does not
+      # change DNS. The host timer starts cloudflared after that.
+      - name: Create n8n Cloudflare Tunnel
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.create_n8n_tunnel == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: .infrastructure/n8n/create-tunnel.sh
       # Opt-in. A push to main does not call Cloudflare. The script is
       # idempotent, stores the token in ente/cloudflare-tunnel, and does
       # not change DNS. Needs the same production secrets as SearXNG.

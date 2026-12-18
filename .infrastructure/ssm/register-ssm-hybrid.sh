@@ -6,7 +6,7 @@
 # nftables, Lightsail public ports, or mail ports.
 #
 # Usage (root), after create-activations.sh has filled the secret:
-#   register-ssm-hybrid <personal-web|vaultwarden|mailcow|homeassistant>
+#   register-ssm-hybrid <personal-web|vaultwarden|mailcow|homeassistant|n8n>
 # HOMEWEB_SSM_SOFT=1 exits 0 when the activation secret is not filled yet
 # so first boot is not blocked. The activation code is not printed.
 set -euo pipefail
@@ -46,7 +46,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 case "$name" in
-  personal-web|vaultwarden|mailcow|homeassistant) ;;
+  personal-web|vaultwarden|mailcow|homeassistant|n8n) ;;
   *)
     echo "unsupported instance: ${name}" >&2
     exit 1

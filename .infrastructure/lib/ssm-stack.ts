@@ -27,6 +27,7 @@ const ACTIVATION_LOGICAL_IDS: Record<
   vaultwarden: "ActivationVaultwarden",
   mailcow: "ActivationMailcow",
   homeassistant: "ActivationHomeassistant",
+  n8n: "ActivationN8n",
 };
 
 /**

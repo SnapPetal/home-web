@@ -4,7 +4,7 @@
 set -euo pipefail
 name=${1:?instance name}
 case "$name" in
-  personal-web|vaultwarden|mailcow|homeassistant) ;;
+  personal-web|vaultwarden|mailcow|homeassistant|n8n) ;;
   *)
     echo "unsupported instance: ${name}" >&2
     exit 1

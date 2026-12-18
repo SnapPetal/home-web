@@ -55,7 +55,7 @@ export const CONFIG = {
     registrationLimit: 4,
     /** Snap store channel. candidate tracks newer builds; stable does not. */
     snapChannel: "stable",
-    hosts: ["personal-web", "vaultwarden", "mailcow", "homeassistant"],
+    hosts: ["personal-web", "vaultwarden", "mailcow", "homeassistant", "n8n"],
     /**
      * Sunday security patch. The window opens at 04:15 America/Chicago,
      * after the nightly unattended-upgrades reboot slot (mailcow at 04:00),
@@ -77,7 +77,7 @@ export const CONFIG = {
       cutoffHours: 0,
       logRetentionDays: 14,
       commandTimeoutSeconds: 2400,
-      order: ["homeassistant", "vaultwarden", "personal-web", "mailcow"],
+      order: ["n8n", "homeassistant", "vaultwarden", "personal-web", "mailcow"],
     },
   },
 
@@ -303,6 +303,44 @@ export const CONFIG = {
     imageSecretName: "homeassistant/images",
     configDir: "/ha/config",
     httpPort: 8123,
+  },
+
+  /**
+   * Self-hosted n8n on its own Lightsail instance.
+   * `n8n.thonbecker.biz` is a remotely managed Cloudflare Tunnel. There is no
+   * static IP and no public HTTP port. SQLite stays on `/n8n-data` so n8n
+   * stays independent of `personal-database`. DNS is not created here.
+   */
+  n8n: {
+    domainName: "n8n.thonbecker.biz",
+    instanceName: "n8n",
+    blueprintId: "ubuntu_24_04",
+    /** 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month. Matches homeassistant/personal-web. */
+    bundleId: "small_3_0",
+    availabilityZone: "us-east-1a",
+    tunnelSecretName: "n8n/cloudflare-tunnel",
+    runtimeSecretName: "n8n/runtime",
+    readerUserName: "n8n-instance",
+    triageBedrockUserName: "n8n-triage-bedrock",
+    triageBedrockSecretName: "n8n/triage-bedrock-credentials",
+    opsBedrockUserName: "n8n-ops-bedrock",
+    opsBedrockSecretName: "n8n/ops-bedrock-credentials",
+    recoveryUserName: "n8n-recovery",
+    recoverySecretName: "n8n/recovery-credentials",
+    diagnosticsDocumentName: "Homeweb-CollectDiagnostics",
+    monitoredVmInstances: [
+      "personal-web",
+      "vaultwarden",
+      "mailcow",
+      "homeassistant",
+    ] as const,
+    codingAgentRoleName: "GitHubActionsCodingAgentBedrock",
+    reviewAgentRoleName: "GitHubActionsReviewAgentBedrock",
+    /** FROM line in `.infrastructure/images/n8n/Dockerfile`. */
+    image: readPinnedImage(path.join(imageDir, "n8n/Dockerfile")),
+    imageSecretName: "n8n/images",
+    dataDir: "/n8n-data",
+    httpPort: 5678,
   },
 
   /**
