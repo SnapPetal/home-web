@@ -639,7 +639,7 @@ export class N8nStack extends Stack {
     }
 
     // small_3_0 is 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month. No static IP.
-    const instance = new lightsail.CfnInstance(this, "N8nInstance", {
+    const instance = new lightsail.CfnInstance(this, "Instance", {
       instanceName: CONFIG.n8n.instanceName,
       blueprintId: CONFIG.n8n.blueprintId,
       bundleId: CONFIG.n8n.bundleId,
