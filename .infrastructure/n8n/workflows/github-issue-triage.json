@@ -2,6 +2,11 @@
   "name": "Repo Work: Multi-Repo Triage & Coding Dispatch (Excludes status)",
   "nodes": [
     {
+      "id": "6a02110f-492b-42d8-8e7a-2c2d43c819f9",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [0, 96],
       "parameters": {
         "rule": {
           "interval": [
@@ -11,19 +16,19 @@
             }
           ]
         }
-      },
-      "id": "b1b2c3d4-2001-4000-8000-000000000001",
-      "name": "Every 5 Minutes",
-      "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.3,
-      "position": [0, 0]
+      }
     },
     {
+      "id": "fe43adf0-534f-460d-ba7f-23deec6fecb5",
+      "name": "List SnapPetal Repositories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [272, 224],
       "parameters": {
         "method": "GET",
         "url": "https://api.github.com/user/repos?affiliation=owner&per_page=100",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -45,34 +50,34 @@
           "timeout": 15000
         }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000002",
-      "name": "List SnapPetal Repositories",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [240, 0],
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_GITHUB_WORK_CREDENTIAL_ID",
+        "githubApi": {
           "name": "GitHub Repo Work Token"
         }
       }
     },
     {
-      "parameters": {
-        "jsCode": "const excludedRepos = new Set(['status']);\nconst repos = [];\n\nfor (const item of $input.all()) {\n  const repo = item.json;\n  if (!repo || typeof repo.full_name !== 'string') {\n    continue;\n  }\n  const owner = String(repo.owner?.login || '').toLowerCase();\n  const name = String(repo.name || '').toLowerCase();\n  if (owner !== 'snappetal' || repo.archived || repo.disabled || excludedRepos.has(name)) {\n    continue;\n  }\n  repos.push({\n    json: {\n      repoFullName: repo.full_name,\n      repoName: repo.name,\n      defaultBranch: repo.default_branch || 'main',\n    },\n  });\n}\n\nreturn repos;\n"
-      },
-      "id": "b1b2c3d4-2001-4000-8000-000000000003",
+      "id": "404559e3-3f2b-458f-b0bd-7b48fd1a19b4",
       "name": "Filter Repos (Exclude status)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [480, 0]
+      "position": [496, 224],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const excludedRepos = new Set(['status']);\nconst repos = [];\n\nfor (const item of $input.all()) {\n  const repo = item.json;\n  if (!repo || typeof repo.full_name !== 'string') {\n    continue;\n  }\n  const owner = String(repo.owner?.login || '').toLowerCase();\n  const name = String(repo.name || '').toLowerCase();\n  if (owner !== 'snappetal' || repo.archived || repo.disabled || excludedRepos.has(name)) {\n    continue;\n  }\n  repos.push({\n    json: {\n      repoFullName: repo.full_name,\n      repoName: repo.name,\n      defaultBranch: repo.default_branch || 'main',\n    },\n  });\n}\n\nreturn repos;"
+      }
     },
     {
+      "id": "79aaae62-f4c6-446d-8564-ebf8130f0152",
+      "name": "Fetch Open Issues per Repo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [720, 224],
       "parameters": {
         "method": "GET",
         "url": "={{ 'https://api.github.com/repos/' + $json.repoFullName + '/issues?state=open&per_page=50' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -100,97 +105,92 @@
           "timeout": 15000
         }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000004",
-      "name": "Fetch Open Issues per Repo",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [720, 0],
       "onError": "continueRegularOutput",
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_GITHUB_WORK_CREDENTIAL_ID",
+        "githubApi": {
           "name": "GitHub Repo Work Token"
         }
       }
     },
     {
-      "parameters": {
-        "jsCode": "const repos = $('Filter Repos (Exclude status)').all();\nconst responses = $('Fetch Open Issues per Repo').all();\nconst actions = [];\n\nfor (let i = 0; i < repos.length; i += 1) {\n  const repo = repos[i].json;\n  const res = responses[i]?.json ?? {};\n  const issues = Array.isArray(res.body) ? res.body : [];\n\n  for (const issue of issues) {\n    if (!issue || typeof issue.number !== 'number' || issue.pull_request || issue.state !== 'open') {\n      continue;\n    }\n    const labels = Array.isArray(issue.labels)\n      ? issue.labels.map((l) => (typeof l === 'string' ? l : l.name))\n      : [];\n\n    // Keep Server Ops incidents isolated in server-monitor.json.\n    if (labels.includes('ops-incident')) {\n      continue;\n    }\n\n    if (labels.includes('ai-implement') && !labels.includes('agent-dispatched')) {\n      actions.push({\n        json: {\n          route: 'dispatch_coding',\n          repoFullName: repo.repoFullName,\n          repoName: repo.repoName,\n          defaultBranch: repo.defaultBranch,\n          issueNumber: issue.number,\n          issueTitle: issue.title || '',\n          labels,\n        },\n      });\n      continue;\n    }\n\n    if (!labels.includes('triaged')) {\n      actions.push({\n        json: {\n          route: 'triage_with_bedrock',\n          repoFullName: repo.repoFullName,\n          repoName: repo.repoName,\n          defaultBranch: repo.defaultBranch,\n          issueNumber: issue.number,\n          issueTitle: issue.title || '',\n          issueBody: issue.body || '(no description)',\n          issueUrl: issue.html_url || '',\n          labels,\n        },\n      });\n    }\n  }\n}\n\nreturn actions;\n"
-      },
-      "id": "b1b2c3d4-2001-4000-8000-000000000005",
+      "id": "e8d1357d-f80e-4bae-876b-85567609f930",
       "name": "Normalize & Filter Repo Issues",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [960, 0]
+      "position": [944, 224],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const repos = $('Filter Repos (Exclude status)').all();\nconst responses = $('Fetch Open Issues per Repo').all();\nconst actions = [];\n\nfor (let i = 0; i < repos.length; i += 1) {\n  const repo = repos[i].json;\n  const res = responses[i]?.json ?? {};\n  const issues = Array.isArray(res.body) ? res.body : [];\n\n  for (const issue of issues) {\n    if (!issue || typeof issue.number !== 'number' || issue.pull_request || issue.state !== 'open') {\n      continue;\n    }\n    const labels = Array.isArray(issue.labels)\n      ? issue.labels.map((l) => (typeof l === 'string' ? l : l.name))\n      : [];\n\n    // Keep Server Ops incidents isolated in server-monitor.json.\n    if (labels.includes('ops-incident')) {\n      continue;\n    }\n\n    if (labels.includes('ai-implement') && !labels.includes('agent-dispatched')) {\n      actions.push({\n        json: {\n          route: 'dispatch_coding',\n          repoFullName: repo.repoFullName,\n          repoName: repo.repoName,\n          defaultBranch: repo.defaultBranch,\n          issueNumber: issue.number,\n          issueTitle: issue.title || '',\n          labels,\n        },\n      });\n      continue;\n    }\n\n    if (!labels.includes('triaged')) {\n      actions.push({\n        json: {\n          route: 'triage_with_bedrock',\n          repoFullName: repo.repoFullName,\n          repoName: repo.repoName,\n          defaultBranch: repo.defaultBranch,\n          issueNumber: issue.number,\n          issueTitle: issue.title || '',\n          issueBody: issue.body || '(no description)',\n          issueUrl: issue.html_url || '',\n          labels,\n        },\n      });\n    }\n  }\n}\n\nreturn actions;"
+      }
     },
     {
+      "id": "eec3a7e1-bae5-40ca-93d3-905e3ccbe6fb",
+      "name": "Route Triage vs Dispatch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [752, 96],
       "parameters": {
+        "mode": "rules",
         "rules": {
           "values": [
             {
+              "outputKey": "triage_with_bedrock",
               "conditions": {
                 "options": {
                   "caseSensitive": true,
                   "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 2
+                  "typeValidation": "strict"
                 },
                 "conditions": [
                   {
-                    "id": "cond-triage",
                     "leftValue": "={{ $json.route }}",
-                    "rightValue": "triage_with_bedrock",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
-                    }
+                    },
+                    "rightValue": "triage_with_bedrock"
                   }
                 ],
                 "combinator": "and"
-              },
-              "renameOutput": true,
-              "outputKey": "triage_with_bedrock"
+              }
             },
             {
+              "outputKey": "dispatch_coding",
               "conditions": {
                 "options": {
                   "caseSensitive": true,
                   "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 2
+                  "typeValidation": "strict"
                 },
                 "conditions": [
                   {
-                    "id": "cond-dispatch",
                     "leftValue": "={{ $json.route }}",
-                    "rightValue": "dispatch_coding",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
-                    }
+                    },
+                    "rightValue": "dispatch_coding"
                   }
                 ],
                 "combinator": "and"
-              },
-              "renameOutput": true,
-              "outputKey": "dispatch_coding"
+              }
             }
           ]
         },
         "options": {}
-      },
-      "id": "b1b2c3d4-2001-4000-8000-000000000006",
-      "name": "Route Triage vs Dispatch",
-      "type": "n8n-nodes-base.switch",
-      "typeVersion": 3.2,
-      "position": [1200, 0]
+      }
     },
     {
+      "id": "852f8ede-fe2f-4f5d-836c-856d8feb200a",
+      "name": "Fetch Repo AGENTS.md",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1024, 128],
       "parameters": {
         "method": "GET",
         "url": "={{ 'https://api.github.com/repos/' + $json.repoFullName + '/contents/AGENTS.md' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -219,76 +219,77 @@
           "timeout": 15000
         }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000007",
-      "name": "Fetch Repo AGENTS.md",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1460, -140],
       "onError": "continueRegularOutput",
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_GITHUB_WORK_CREDENTIAL_ID",
+        "githubApi": {
           "name": "GitHub Repo Work Token"
         }
       }
     },
     {
-      "parameters": {
-        "jsCode": "const issue = $('Route Triage vs Dispatch').item.json;\nconst statusCode = $json.statusCode;\nconst agentsMdRaw = statusCode === 200 && typeof $json.body === 'string'\n  ? $json.body\n  : '(No AGENTS.md present in this repository)';\nconst agentsMd = agentsMdRaw.slice(0, 14000);\n\nconst prompt = [\n  `You are triaging a GitHub issue for repository ${issue.repoFullName}.`,\n  'Classify whether this issue is safe for an autonomous coding agent PR (`agent-ready`), requires human engineering/approval (`needs-human`), or lacks necessary requirements (`needs-info`).',\n  '',\n  'Mandatory safety rules (ALWAYS classify as `needs-human`):',\n  '- Any change to IAM admin/operator policies, Organizations, or OIDC trust policies',\n  '- Any change to PersonalDatabaseStack, database passwords, or stateful retention policies',\n  '- Any change to Secrets Manager GenerateSecretString templates, Ente crypto keys, Vaultwarden RSA/admin tokens, or n8n encryption keys',\n  '- Any DNS cutover or destructive Lightsail deletion',\n  '- Any active production outage/incident that already failed auto-reboot',\n  '',\n  'Return ONLY valid JSON with these exact keys:',\n  '{',\n  '  \"classification\": \"agent-ready\" | \"needs-human\" | \"needs-info\",',\n  '  \"risk\": \"low\" | \"medium\" | \"high\",',\n  '  \"summary\": \"1-2 sentence summary\",',\n  '  \"implementationPlan\": [\"step 1\", \"step 2\"],',\n  '  \"questionsForHuman\": [\"optional question\"]',\n  '}',\n  '',\n  '--- AGENTS.md (excerpt) ---',\n  agentsMd,\n  '',\n  '--- GitHub Issue ---',\n  `Repository: ${issue.repoFullName}`,\n  `Issue #${issue.issueNumber}: ${issue.issueTitle}`,\n  `Labels: ${(issue.labels || []).join(', ') || '(none)'}`,\n  '',\n  issue.issueBody,\n].join('\\n');\n\nreturn [{\n  json: {\n    ...issue,\n    triagePrompt: prompt,\n  },\n}];\n"
-      },
-      "id": "b1b2c3d4-2001-4000-8000-000000000008",
+      "id": "f916065d-c041-4651-a647-f62035c8cda1",
       "name": "Build Bedrock Triage Prompt",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1700, -140]
+      "position": [1248, 128],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const issue = $('Route Triage vs Dispatch').item.json;\nconst statusCode = $json.statusCode;\nconst agentsMdRaw = statusCode === 200 && typeof $json.body === 'string'\n  ? $json.body\n  : '(No AGENTS.md present in this repository)';\nconst agentsMd = agentsMdRaw.slice(0, 14000);\n\nconst prompt = [\n  `You are triaging a GitHub issue for repository ${issue.repoFullName}.`,\n  'Classify whether this issue is safe for an autonomous coding agent PR (`agent-ready`), requires human engineering/approval (`needs-human`), or lacks necessary requirements (`needs-info`).',\n  '',\n  'Mandatory safety rules (ALWAYS classify as `needs-human`):',\n  '- Any change to IAM admin/operator policies, Organizations, or OIDC trust policies',\n  '- Any change to PersonalDatabaseStack, database passwords, or stateful retention policies',\n  '- Any change to Secrets Manager GenerateSecretString templates, Ente crypto keys, Vaultwarden RSA/admin tokens, or n8n encryption keys',\n  '- Any DNS cutover or destructive Lightsail deletion',\n  '- Any active production outage/incident that already failed auto-reboot',\n  '',\n  'Return ONLY valid JSON with these exact keys:',\n  '{',\n  '  \"classification\": \"agent-ready\" | \"needs-human\" | \"needs-info\",',\n  '  \"risk\": \"low\" | \"medium\" | \"high\",',\n  '  \"summary\": \"1-2 sentence summary\",',\n  '  \"implementationPlan\": [\"step 1\", \"step 2\"],',\n  '  \"questionsForHuman\": [\"optional question\"]',\n  '}',\n  '',\n  '--- AGENTS.md (excerpt) ---',\n  agentsMd,\n  '',\n  '--- GitHub Issue ---',\n  `Repository: ${issue.repoFullName}`,\n  `Issue #${issue.issueNumber}: ${issue.issueTitle}`,\n  `Labels: ${(issue.labels || []).join(', ') || '(none)'}`,\n  '',\n  issue.issueBody,\n].join('\\n');\n\nreturn {\n  json: {\n    ...issue,\n    triagePrompt: prompt,\n  },\n};"
+      }
     },
     {
+      "id": "65a4d799-bc99-4897-9d9e-1f88ddc20c2a",
+      "name": "Bedrock Triage Chain",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [1472, 128],
       "parameters": {
         "promptType": "define",
         "text": "={{ $json.triagePrompt }}"
-      },
-      "id": "b1b2c3d4-2001-4000-8000-000000000009",
-      "name": "Bedrock Triage Chain",
-      "type": "@n8n/n8n-nodes-langchain.chainLlm",
-      "typeVersion": 1.7,
-      "position": [1940, -140]
+      }
     },
     {
+      "id": "cc6233f8-0574-4fef-9422-51b37cd934d0",
+      "name": "AWS Bedrock Work Triage Agent (n8n-triage-bedrock)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAwsBedrock",
+      "typeVersion": 1.2,
+      "position": [1552, 352],
       "parameters": {
+        "authentication": "iam",
         "model": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
         "options": {
           "maxTokensToSample": 2048,
           "temperature": 0.1
         }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000010",
-      "name": "AWS Bedrock Work Triage Agent (n8n-triage-bedrock)",
-      "type": "@n8n/n8n-nodes-langchain.lmChatAwsBedrock",
-      "typeVersion": 1.1,
-      "position": [1940, 80],
       "credentials": {
         "aws": {
-          "id": "REPLACE_AWS_TRIAGE_BEDROCK_CREDENTIAL_ID",
           "name": "AWS Bedrock Work Triage (n8n-triage-bedrock)"
         }
       }
     },
     {
-      "parameters": {
-        "jsCode": "const issue = $('Build Bedrock Triage Prompt').item.json;\nconst rawVal = $json.text ?? (typeof $json.response === 'string' ? $json.response : $json.response?.text) ?? $json.output ?? '';\nconst rawText = String(rawVal).trim();\nconst cleaned = rawText.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch {\n  parsed = {\n    classification: 'needs-human',\n    risk: 'medium',\n    summary: 'Bedrock triage response could not be parsed as strict JSON; routing to human review.',\n    implementationPlan: [],\n    questionsForHuman: ['Review the issue and clarify desired changes.'],\n  };\n}\n\nconst allowed = new Set(['agent-ready', 'needs-human', 'needs-info']);\nlet classification = allowed.has(parsed.classification) ? parsed.classification : 'needs-human';\n\n// Programmatic safety override for high-risk infrastructure changes or failed incidents.\nconst combinedText = `${issue.issueTitle}\\n${issue.issueBody}`.toLowerCase();\nconst labels = Array.isArray(issue.labels) ? issue.labels : [];\nconst highRiskPatterns = [\n  'personaldatabasestack',\n  'personal-database',\n  'iam-stack',\n  'user-access-stack',\n  'generatesecretstring',\n  'encryptionkey',\n  'rsa_key',\n  'deleteinstance',\n  'organizations',\n];\nif (labels.includes('auto-rebooted') || labels.includes('incident') || highRiskPatterns.some((p) => combinedText.includes(p))) {\n  classification = 'needs-human';\n}\n\nconst risk = ['low', 'medium', 'high'].includes(parsed.risk) ? parsed.risk : 'medium';\nconst planLines = Array.isArray(parsed.implementationPlan) && parsed.implementationPlan.length > 0\n  ? parsed.implementationPlan.map((step, idx) => `${idx + 1}. ${step}`).join('\\n')\n  : '- Manual investigation recommended.';\nconst questionLines = Array.isArray(parsed.questionsForHuman) && parsed.questionsForHuman.length > 0\n  ? ['', '**Questions before implementation:**', ...parsed.questionsForHuman.map((q) => `- ${q}`)].join('\\n')\n  : '';\n\nconst nextStep = classification === 'agent-ready'\n  ? 'Apply the `ai-implement` label to dispatch `.github/workflows/agent-code.yml` on Amazon Bedrock and open a PR.'\n  : 'Routed for human review before any automated code changes.';\n\nconst commentBody = [\n  `### Bedrock Triage: \\`${classification}\\` (risk: \\`${risk}\\`)`,\n  '',\n  String(parsed.summary || '').trim(),\n  '',\n  '**Proposed plan:**',\n  planLines,\n  questionLines,\n  '',\n  `> ${nextStep}`,\n].filter(Boolean).join('\\n');\n\nreturn [{\n  json: {\n    repoFullName: issue.repoFullName,\n    issueNumber: issue.issueNumber,\n    labelsToAdd: ['triaged', classification],\n    commentBody,\n  },\n}];\n"
-      },
-      "id": "b1b2c3d4-2001-4000-8000-000000000011",
+      "id": "f1a840a7-097d-4580-ad40-e83f3a9600a3",
       "name": "Parse Bedrock Triage JSON",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [2220, -140]
+      "position": [1824, 128],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const issue = $('Build Bedrock Triage Prompt').item.json;\nconst rawVal = $json.text ?? (typeof $json.response === 'string' ? $json.response : $json.response?.text) ?? $json.output ?? '';\nconst rawText = String(rawVal).trim();\nconst cleaned = rawText.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch {\n  parsed = {\n    classification: 'needs-human',\n    risk: 'medium',\n    summary: 'Bedrock triage response could not be parsed as strict JSON; routing to human review.',\n    implementationPlan: [],\n    questionsForHuman: ['Review the issue and clarify desired changes.'],\n  };\n}\n\nconst allowed = new Set(['agent-ready', 'needs-human', 'needs-info']);\nlet classification = allowed.has(parsed.classification) ? parsed.classification : 'needs-human';\n\n// Programmatic safety override for high-risk infrastructure changes or incidents.\nconst combinedText = `${issue.issueTitle}\\n${issue.issueBody}`.toLowerCase();\nconst labels = Array.isArray(issue.labels) ? issue.labels : [];\nconst highRiskPatterns = [\n  'personaldatabasestack',\n  'personal-database',\n  'iam-stack',\n  'user-access-stack',\n  'generatesecretstring',\n  'encryptionkey',\n  'rsa_key',\n  'deleteinstance',\n  'organizations',\n];\nif (labels.includes('auto-rebooted') || labels.includes('incident') || highRiskPatterns.some((p) => combinedText.includes(p))) {\n  classification = 'needs-human';\n}\n\nconst risk = ['low', 'medium', 'high'].includes(parsed.risk) ? parsed.risk : 'medium';\nconst planLines = Array.isArray(parsed.implementationPlan) && parsed.implementationPlan.length > 0\n  ? parsed.implementationPlan.map((step, idx) => `${idx + 1}. ${step}`).join('\\n')\n  : '- Manual investigation recommended.';\nconst questionLines = Array.isArray(parsed.questionsForHuman) && parsed.questionsForHuman.length > 0\n  ? ['', '**Questions before implementation:**', ...parsed.questionsForHuman.map((q) => `- ${q}`)].join('\\n')\n  : '';\n\nconst nextStep = classification === 'agent-ready'\n  ? 'Apply the `ai-implement` label to dispatch `.github/workflows/agent-code.yml` on Amazon Bedrock and open a PR.'\n  : 'Routed for human review before any automated code changes.';\n\nconst commentBody = [\n  `### Bedrock Triage: \\`${classification}\\` (risk: \\`${risk}\\`)`,\n  '',\n  String(parsed.summary || '').trim(),\n  '',\n  '**Proposed plan:**',\n  planLines,\n  questionLines,\n  '',\n  `> ${nextStep}`,\n].filter(Boolean).join('\\n');\n\nreturn {\n  json: {\n    repoFullName: issue.repoFullName,\n    issueNumber: issue.issueNumber,\n    labelsToAdd: ['triaged', classification],\n    commentBody,\n  },\n};"
+      }
     },
     {
+      "id": "67831106-736d-48fa-bf55-746b9365ffa9",
+      "name": "Apply Triage Labels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [2048, 128],
       "parameters": {
         "method": "POST",
         "url": "={{ 'https://api.github.com/repos/' + $json.repoFullName + '/issues/' + $json.issueNumber + '/labels' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -309,26 +310,27 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ labels: $json.labelsToAdd }) }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000012",
-      "name": "Apply Triage Labels",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [2460, -140],
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_GITHUB_WORK_CREDENTIAL_ID",
+        "githubApi": {
           "name": "GitHub Repo Work Token"
         }
       }
     },
     {
+      "id": "27167ff3-6d6a-4fd5-b7e7-309ac4549d51",
+      "name": "Post Triage Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [2272, 128],
       "parameters": {
         "method": "POST",
         "url": "={{ 'https://api.github.com/repos/' + $('Parse Bedrock Triage JSON').item.json.repoFullName + '/issues/' + $('Parse Bedrock Triage JSON').item.json.issueNumber + '/comments' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -349,26 +351,27 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ body: $('Parse Bedrock Triage JSON').item.json.commentBody }) }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000013",
-      "name": "Post Triage Comment",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [2700, -140],
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_GITHUB_WORK_CREDENTIAL_ID",
+        "githubApi": {
           "name": "GitHub Repo Work Token"
         }
       }
     },
     {
+      "id": "8dbe805a-7f7f-4a0c-9f03-dd1142a25c85",
+      "name": "Dispatch Bedrock Coding Action",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1024, 320],
       "parameters": {
         "method": "POST",
         "url": "={{ 'https://api.github.com/repos/' + $json.repoFullName + '/actions/workflows/agent-code.yml/dispatches' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -395,38 +398,39 @@
               "fullResponse": true,
               "neverError": true
             }
-          }
+          },
+          "timeout": 15000
         }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000014",
-      "name": "Dispatch Bedrock Coding Action",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1460, 220],
       "onError": "continueRegularOutput",
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_GITHUB_WORK_CREDENTIAL_ID",
+        "githubApi": {
           "name": "GitHub Repo Work Token"
         }
       }
     },
     {
-      "parameters": {
-        "jsCode": "const issue = $('Route Triage vs Dispatch').item.json;\nconst statusCode = $json.statusCode;\nconst ok = statusCode === 204 || statusCode === 200;\nconst commentBody = ok\n  ? `Dispatched \\`.github/workflows/agent-code.yml\\` on \\`${issue.repoFullName}\\` (branch \\`${issue.defaultBranch}\\`) using Amazon Bedrock. Watch the Actions tab for the resulting pull request.`\n  : `Could not dispatch \\`.github/workflows/agent-code.yml\\` on \\`${issue.repoFullName}\\` (HTTP ${statusCode ?? 'error'}). Ensure \\`.github/workflows/agent-code.yml\\` exists on \\`${issue.defaultBranch}\\` and the GitHub token has Actions write access.`;\nreturn [{\n  json: {\n    repoFullName: issue.repoFullName,\n    issueNumber: issue.issueNumber,\n    labelToAdd: ok ? 'agent-dispatched' : 'needs-human',\n    commentBody,\n  },\n}];\n"
-      },
-      "id": "b1b2c3d4-2001-4000-8000-000000000015",
+      "id": "599762d8-b8e8-4aa9-a0e6-036bfb31b4f6",
       "name": "Format Dispatch Outcome",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1700, 220]
+      "position": [1248, 320],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const issue = $('Route Triage vs Dispatch').item.json;\nconst statusCode = $json.statusCode;\nconst ok = statusCode === 204 || statusCode === 200;\nconst commentBody = ok\n  ? `Dispatched \\`.github/workflows/agent-code.yml\\` on \\`${issue.repoFullName}\\` (branch \\`${issue.defaultBranch}\\`) using Amazon Bedrock. Watch the Actions tab for the resulting pull request.`\n  : `Could not dispatch \\`.github/workflows/agent-code.yml\\` on \\`${issue.repoFullName}\\` (HTTP ${statusCode ?? 'error'}). Ensure \\`.github/workflows/agent-code.yml\\` exists on \\`${issue.defaultBranch}\\` and the GitHub token has Actions write access.`;\nreturn {\n  json: {\n    repoFullName: issue.repoFullName,\n    issueNumber: issue.issueNumber,\n    labelToAdd: ok ? 'agent-dispatched' : 'needs-human',\n    commentBody,\n  },\n};"
+      }
     },
     {
+      "id": "3ba2c5e1-9f73-4aa5-aade-7ec9f2aff15b",
+      "name": "Label Dispatch Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1472, 320],
       "parameters": {
         "method": "POST",
         "url": "={{ 'https://api.github.com/repos/' + $json.repoFullName + '/issues/' + $json.issueNumber + '/labels' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -447,26 +451,27 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ labels: [$json.labelToAdd] }) }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000016",
-      "name": "Label Dispatch Result",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1940, 220],
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_GITHUB_WORK_CREDENTIAL_ID",
+        "githubApi": {
           "name": "GitHub Repo Work Token"
         }
       }
     },
     {
+      "id": "1ac55842-7fb0-48b5-9bc3-d5624072bc97",
+      "name": "Comment Dispatch Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1696, 320],
       "parameters": {
         "method": "POST",
         "url": "={{ 'https://api.github.com/repos/' + $('Format Dispatch Outcome').item.json.repoFullName + '/issues/' + $('Format Dispatch Outcome').item.json.issueNumber + '/comments' }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "githubApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -487,16 +492,12 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ body: $('Format Dispatch Outcome').item.json.commentBody }) }}",
-        "options": {}
+        "options": {
+          "timeout": 15000
+        }
       },
-      "id": "b1b2c3d4-2001-4000-8000-000000000017",
-      "name": "Comment Dispatch Status",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [2180, 220],
       "credentials": {
-        "httpHeaderAuth": {
-          "id": "REPLACE_GITHUB_WORK_CREDENTIAL_ID",
+        "githubApi": {
           "name": "GitHub Repo Work Token"
         }
       }
@@ -598,23 +599,23 @@
         ]
       ]
     },
-    "AWS Bedrock Work Triage Agent (n8n-triage-bedrock)": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "Bedrock Triage Chain",
-            "type": "ai_languageModel",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Bedrock Triage Chain": {
       "main": [
         [
           {
             "node": "Parse Bedrock Triage JSON",
             "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AWS Bedrock Work Triage Agent (n8n-triage-bedrock)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Bedrock Triage Chain",
+            "type": "ai_languageModel",
             "index": 0
           }
         ]
@@ -676,9 +677,16 @@
       ]
     }
   },
+  "pinData": {},
   "settings": {
+    "timezone": "America/Chicago",
     "executionOrder": "v1",
-    "timezone": "America/Chicago"
+    "availableInMCP": true
   },
-  "active": false
+  "active": false,
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
 }

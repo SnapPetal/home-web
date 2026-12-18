@@ -39,9 +39,9 @@ and opening GitHub incidents if Postgres goes down.
 5. **Import workflows & bind separate credentials per lane in n8n**:
    - Complete owner setup at `https://n8n.thonbecker.biz`.
    - **Lane 1 — Server Ops (`server-monitor.json`, `SnapPetal/status` only)**:
-     1. **GitHub Server Ops Token** (`Header Auth`: `Authorization: Bearer <fine-grained PAT>`
-        with `Issues: Read & Write` on `SnapPetal/status` and `SnapPetal/home-web` only;
-        no Actions dispatch or code access).
+     1. **GitHub Server Ops Token** (`GitHub API` credential: User `SnapPetal`, Access Token
+        = fine-grained PAT with `Issues: Read & Write` on `SnapPetal/status` and
+        `SnapPetal/home-web` only; no Actions dispatch or code access).
      2. **AWS Lightsail Recovery (`n8n-recovery`)** (`AWS` credential from Secrets Manager
         `n8n/recovery-credentials`, region `us-east-1`). Deterministic reboot & log fetch
         only—never attached to any AI/LLM node.
@@ -49,9 +49,9 @@ and opening GitHub incidents if Postgres goes down.
         Manager `n8n/ops-bedrock-credentials`, region `us-east-1`). Dedicated Bedrock
         identity for the Ops Diagnostics Agent that analyzes scrubbed host/container logs.
    - **Lane 2 — Repo Work Triage & Coding (`github-issue-triage.json`, all `SnapPetal/*` except `status`)**:
-     1. **GitHub Repo Work Token** (`Header Auth`: `Authorization: Bearer <fine-grained PAT>`
-        with `Issues: Read & Write`, `Actions: Read & Write`, and `Contents: Read` across
-        `SnapPetal/*` repositories excluding `SnapPetal/status`).
+     1. **GitHub Repo Work Token** (`GitHub API` credential: User `SnapPetal`, Access Token
+        = fine-grained PAT with `Issues: Read & Write`, `Actions: Read & Write`, and
+        `Contents: Read` across `SnapPetal/*` repositories excluding `SnapPetal/status`).
      2. **AWS Bedrock Work Triage (`n8n-triage-bedrock`)** (`AWS` credential from Secrets
         Manager `n8n/triage-bedrock-credentials`, region `us-east-1`). Dedicated Bedrock
         identity for classifying feature/bug issues.
