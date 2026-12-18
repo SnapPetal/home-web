@@ -57,6 +57,10 @@ class N8nIngressTest(unittest.TestCase):
         self.assertIn(SECRET_ID, message)
         self.assertIn("N8N_TUNNEL_REPLACE", message)
 
+    def test_user_data_reboot_time_satisfies_os_maintenance_window(self) -> None:
+        user_data = (ROOT / "n8n" / "user-data.sh").read_text(encoding="utf-8")
+        self.assertIn("bash -s -- 03:00 02:20 02:15 <<'OS_UPDATES_EOF'", user_data)
+
 
 class N8nWorkflowTest(unittest.TestCase):
     def test_server_monitor_workflow_separates_ops_agents_and_guardrails(self) -> None:

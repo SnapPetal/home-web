@@ -584,9 +584,14 @@ export class N8nStack extends Stack {
     if (
       launchScript.includes("__APPLY_SCRIPT__") ||
       launchScript.includes("__CLOUDFLARED_SCRIPT__") ||
-      launchScript.includes("__OS_UPDATES_SCRIPT__")
+      launchScript.includes("__OS_UPDATES_SCRIPT__") ||
+      !/bash -s -- (03:[0-5][0-9]|04:00) [0-2][0-9]:[0-5][0-9] [0-2][0-9]:[0-5][0-9] <<'OS_UPDATES_EOF'/.test(
+        launchScript,
+      )
     ) {
-      throw new Error("n8n user data still contains a placeholder");
+      throw new Error(
+        "n8n user data has unresolved placeholders or an invalid reboot time (must be 03:00-04:00)",
+      );
     }
 
     const userData = buildLightsailLaunchUserData({
@@ -599,10 +604,10 @@ export class N8nStack extends Stack {
       keyDir: "/etc/n8n",
       accessKey,
       postKeyCommands: [
-        "systemctl start n8n-apply.service || true",
-        "systemctl start n8n-apply.timer",
         "systemctl start n8n-cloudflared-apply.service || true",
         "systemctl start n8n-cloudflared-apply.timer",
+        "systemctl start n8n-apply.service || true",
+        "systemctl start n8n-apply.timer",
       ],
       postSsmCommands: ["systemctl start n8n-ssm-register.timer"],
     });
@@ -634,7 +639,7 @@ export class N8nStack extends Stack {
     }
 
     // small_3_0 is 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month. No static IP.
-    const instance = new lightsail.CfnInstance(this, "Instance", {
+    const instance = new lightsail.CfnInstance(this, "N8nInstance", {
       instanceName: CONFIG.n8n.instanceName,
       blueprintId: CONFIG.n8n.blueprintId,
       bundleId: CONFIG.n8n.bundleId,

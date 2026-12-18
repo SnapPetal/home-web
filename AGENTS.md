@@ -98,7 +98,7 @@ The retired Server Bot stack is no longer in the CDK app. Its existing account a
 
 | Instance | Package lists | unattended-upgrade | Reboot if required |
 | --- | --- | --- | --- |
-| n8n | 02:00 | 02:05 | 02:20 |
+| n8n | 02:15 | 02:20 | 03:00 |
 | homeassistant | 02:30 | 02:35 | 03:05 |
 | vaultwarden | 03:00 | 03:05 | 03:25 |
 | personal-web | 03:15 | 03:20 | 03:40 |

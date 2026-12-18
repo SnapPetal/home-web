@@ -112,7 +112,8 @@ bash -s <<'CLOUDFLARED_EOF'
 __CLOUDFLARED_SCRIPT__
 CLOUDFLARED_EOF
 
-# Security pocket only. Lists 02:00, upgrade 02:05, reboot 02:20 America/Chicago.
-bash -s -- 02:20 02:05 02:00 <<'OS_UPDATES_EOF'
+# Security pocket only. Lists 02:15, upgrade 02:20, reboot 03:00 America/Chicago.
+# configure-unattended-upgrades.sh requires reboot time within 03:00-04:00.
+bash -s -- 03:00 02:20 02:15 <<'OS_UPDATES_EOF'
 __OS_UPDATES_SCRIPT__
 OS_UPDATES_EOF
