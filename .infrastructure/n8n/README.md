@@ -37,16 +37,16 @@ Automates issue triage, coding dispatch, and PR review across active non-fork `S
    - Calls the dedicated **Work Triage Agent** (`n8n-triage-bedrock`, Bedrock Claude Haiku) to classify the issue (`agent-ready`, `needs-human`, or `needs-info`) and rate risk (`low`, `medium`, `high`).
    - Applies a programmatic safety override: any issue mentioning `PersonalDatabaseStack`, `personal-database`, `iam-stack`, `user-access-stack`, `GenerateSecretString`, `encryptionKey`, `rsa_key`, `DeleteInstance`, `Organizations`, or carrying `incident`/`auto-rebooted` is forced to `needs-human`.
    - Posts the triage summary and proposed plan as a comment and applies labels:
-     - `agent-ready` + `risk: low` → adds `triaged`, `agent-ready`, and **auto-adds `ai-implement`**.
-     - `agent-ready` + `risk: medium`/`high` → adds `triaged`, `agent-ready` (waits for you to add `ai-implement` manually).
-     - `needs-human` / `needs-info` → adds `triaged` + classification (human review required).
+     - `agent-ready` + `risk: low` → adds `triaged`, `agent-ready`, `risk:low`, and **auto-adds `ai-implement`**.
+     - `agent-ready` + `risk: medium`/`high` → adds `triaged`, `agent-ready`, `risk:medium`/`risk:high` (waits for you to add `ai-implement` manually; human merge required).
+     - `needs-human` / `needs-info` → adds `triaged`, classification, and `risk:*` (human review required).
 3. **Dispatch Bedrock coding agent (max 3 passes)**: On the next 5-minute poll, any open issue with `ai-implement`, without `agent-dispatched`, and without `needs-human` checks its pass labels (`agent-pass-1`, `agent-pass-2`, `agent-pass-3`):
    - **Passes 1–3**: Dispatches `.github/workflows/agent-code.yml` with `pass_number` (`1`, `2`, or `3`), adds `agent-dispatched` + `agent-pass-<N>`, and comments the pass number.
    - **After 3 passes**: Stops all automation, adds `needs-human`, and comments that the 3-pass automated limit was reached.
 4. **Code & PR review in GitHub Actions**:
    - `.github/workflows/agent-code.yml` rejects `pass_number > 3`, assumes OIDC role `GitHubActionsCodingAgentBedrock`, runs Claude Code on Amazon Bedrock on branch `agent/issue-<N>` (iterating on existing PR review comments/CI failures on passes 2–3), runs the repo's tests/checks, and opens/updates a PR against `main` (`Closes #<N>`). If a pass fails before pass 3, it clears `agent-dispatched` so n8n triggers the next pass; on pass 3 failure, it adds `needs-human`.
    - `.github/workflows/agent-review.yml` assumes the separate read-only OIDC role `GitHubActionsReviewAgentBedrock` and reviews only non-draft `agent/issue-*` PRs explicitly tied to a GitHub issue (`closingIssuesReferences` / `Closes #N`, `Fixes #N`, `Resolves #N`). PRs not tied to an issue are ignored. Its verdict controls the loop:
-     - **`Ready for human merge`**: Leaves the PR ready for you to merge.
+     - **`Ready to merge`**: If the linked issue is `agent-ready` + `risk:low` (no `needs-human`/`ai:hold`) and touches no protected IAM/DB/workflow paths (`user-access-stack.ts`, `personal-database-stack.ts`, `iam-stack.ts`, `github-deploy-access/`, `.github/workflows/`), a separate deterministic **`Auto-Merge Low-Risk PR`** job waits for all CI checks to pass and squash-merges the PR (deleting the `agent/issue-<N>` branch and closing the issue). Medium/high-risk or protected-path PRs stay open for human merge.
      - **`Changes requested`**: Clears `agent-dispatched` on passes 1–2 so n8n schedules the next pass, or escalates to `needs-human` if `agent-pass-3` is already set.
      - **`Human review required`**: Security/IAM/retention/policy violations escalate immediately to `needs-human` without burning remaining passes.
 
@@ -61,6 +61,7 @@ Automates issue triage, coding dispatch, and PR review across active non-fork `S
 | `agent-ready` | Repo Work | n8n | Safe for autonomous PR implementation. |
 | `needs-human` | Repo Work | n8n | Requires human engineering/approval (or hit a safety override). |
 | `needs-info` | Repo Work | n8n | Needs clarification before implementation. |
+| `risk:low` / `medium` / `high` | Repo Work | n8n | Risk level from Bedrock triage (`risk:low` + `agent-ready` is eligible for auto-implement and auto-merge after CI + review). |
 | `ai-implement` | Repo Work | n8n (`low` risk) or human | Approved to dispatch `.github/workflows/agent-code.yml` on Bedrock. |
 | `agent-dispatched` | Repo Work | n8n | A coding pass is active or awaiting human merge (cleared on retryable pass 1–2 failure/`Changes requested`). |
 | `agent-pass-1` / `2` / `3` | Repo Work | n8n | Tracks automated coding passes attempted on the issue; reaching pass 3 without resolution routes to `needs-human`. |
