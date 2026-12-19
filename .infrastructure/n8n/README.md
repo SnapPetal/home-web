@@ -43,7 +43,7 @@ Automates issue triage, coding dispatch, and PR review across active non-fork `S
 3. **Dispatch Bedrock coding agent**: On the next 5-minute poll, any open issue with `ai-implement` and without `agent-dispatched` triggers `.github/workflows/agent-code.yml` via `workflow_dispatch`, adds `agent-dispatched`, and comments the dispatch status.
 4. **Code & PR review in GitHub Actions**:
    - `.github/workflows/agent-code.yml` assumes OIDC role `GitHubActionsCodingAgentBedrock`, runs Claude Code on Amazon Bedrock on branch `agent/issue-<N>`, runs the repo's tests/checks, and opens a PR against `main` (`Closes #<N>`).
-   - `.github/workflows/agent-review.yml` assumes the separate read-only OIDC role `GitHubActionsReviewAgentBedrock` and posts a review verdict (**Ready for human merge** or **Changes requested**) without editing code or auto-merging.
+   - `.github/workflows/agent-review.yml` assumes the separate read-only OIDC role `GitHubActionsReviewAgentBedrock` and reviews only non-draft `agent/issue-*` PRs that are explicitly tied to a GitHub issue (`closingIssuesReferences` / `Closes #N`, `Fixes #N`, `Resolves #N`), posting a verdict (**Ready for human merge** or **Changes requested**) without editing code or auto-merging. PRs not tied to an issue are ignored.
 
 ### Label Reference
 
