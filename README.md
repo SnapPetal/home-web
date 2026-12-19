@@ -2,29 +2,6 @@
 
 AWS CDK infrastructure for the HomeWeb and PersonalWeb services.
 
-## OpenCloud retirement
-
-OpenCloud was retired on November 27, 2026. Its instance, static IP and stack
-are removed; the separate OnlyOffice server is also retired. Booking now uses
-Google Calendar instead of OpenCloud CalDAV. Earlier OpenCloud setup instructions
-below are historical and must not be used to redeploy it.
-
-The retained bucket `opencloud-files-thonbecker` transitions current objects
-to S3 Glacier Deep Archive immediately and old versions after one day.
-Current objects expire on February 26, 2027 UTC. The separate
-`opencloud-archive-stack` schedules lifecycle expiration of all remaining
-versions after that date; S3 processes expiry asynchronously. The bucket
-itself is retained. Deep Archive has a 180-day minimum storage duration, so
-deletion after 90 days incurs early-deletion charges. The independent Lightsail
-snapshot `opencloud-retirement-20261127` retains instance metadata, calendars
-and contacts; archived S3 versions must also be restored to recover files.
-Retained OpenCloud secrets and this snapshot require separate cleanup after
-the recovery period. See `.infrastructure/opencloud/README.md`.
-
-## Retired bot infrastructure
-
-The Server Bot stack is no longer deployed by this repository. Its existing AWS account and stack remain in place pending separate cleanup. Shared stack exports are preserved while that stack still imports them. This change does not delete service instances or close any AWS account.
-
 ## Systems Manager
 
 `ssm-stack` is the standard-tier hybrid registration for the Ubuntu 24.04 LTS Lightsail instances `personal-web`, `vaultwarden`, `mailcow`, `homeassistant`, and `n8n`. The agent uses outbound HTTPS. No inbound port is opened, and SSH stays `lightsail-connect`. Session Manager and the advanced instance tier are not enabled.
@@ -35,7 +12,13 @@ The same stack creates maintenance window `homeweb-weekly-ubuntu-2404`. It opens
 
 ## Budget alerts
 
-AWS Budgets notifications go straight to `thon.becker@gmail.com`. `budget-stack` keeps Personal Budget at $135 a month, with ACTUAL spend alerts at 60% and 100%. The Operations Alerts SNS topic and the hourly restart Lambda lived in `nextcloud-monitoring-stack`. Health checks stay on the status page. The deploy workflow deletes that stack after `organization-stack` stops importing `homeweb:OperationsAlertsTopicArn`. Do not recreate the topic or the Lambda.
+AWS Budgets notifications go straight to `thon.becker@gmail.com`. `budget-stack` manages:
+
+- **Personal Budget**: $135/month total spend, with ACTUAL email alerts at 60% and 100%.
+- **AI Marketplace Monthly**: $25/month (`BILLING_ENTITY = AWS Marketplace`, excluding Credits/Refunds), with ACTUAL email alerts at 50%, 80%, and 100% plus a 100% FORECASTED alert.
+- **Cost Anomaly Detection**: `HomeWeb AWS Services` dimensional monitor with a daily email alert on spikes >= $5.
+
+The retired `nextcloud-monitoring-stack` (SNS topic and hourly restart Lambda) has been removed; do not recreate it. Health checks run on `status.thonbecker.biz` and `n8n`.
 
 ## Cloudflare S3V Explorer credentials
 
@@ -65,7 +48,7 @@ Museum connects to the Lightsail Postgres database `personal-database` (`ente_db
 
 The photos site is not a container. `ghcr.io/ente/web` is a static export (`output: "export"`). The deploy script extracts `/out/photos`, replaces `ENTE_API_ORIGIN_PLACEHOLDER` with `https://photos-api.thonbecker.biz`, and syncs the files to `ente-photos-web-thonbecker`. CloudFront serves `photos.thonbecker.biz` and rewrites extensionless paths to `.html`, matching the upstream nginx `try_files`.
 
-The web certificate is ACM in us-east-1, validated by a DNS-only CNAME in Cloudflare. There is no Route53 record. Both `photos-api` and `photos` are proxied CNAMEs (to the Lightsail hostname and the CloudFront domain) with SSL mode Full (strict).
+The web certificate is ACM in us-east-1, validated by a DNS-only CNAME in Cloudflare. There is no Route53 record. `photos.thonbecker.biz` is a DNS-only CNAME to CloudFront, and `photos-api.thonbecker.biz` is a proxied CNAME to the remotely managed `ente` Cloudflare Tunnel with SSL mode Full (strict).
 
 ## Vaultwarden
 
@@ -77,16 +60,9 @@ Nginx on the instance terminates TLS and proxies to `127.0.0.1:8080`, where Vaul
 
 The apply timer starts Vaultwarden only while `cutoverReady` in `vaultwarden/runtime` is `yes`, `adminToken` is an Argon2 hash, and `/vw-data/rsa_key.pem` is present. Setting `cutoverReady` to `no` keeps it stopped. Never generate a new admin token or RSA key. The launch script contains an IAM access key that can read only this secret. That key is not in git.
 
-## Euro Office
-
-OnlyOffice was retired on November 27, 2026. Its instance, static IP, and
-stack were removed. The `onlyoffice-retirement-20261127` snapshot and retained
-runtime, image, and SSM activation secrets remain for recovery and incur
-storage charges. Its historical configuration remains in `.infrastructure/onlyoffice/`.
-
 ## Personal site
 
-`personal-site-stack` serves `thonbecker.biz` from versioned bucket `personal-site-thonbecker` and CloudFront (`www.thonbecker.biz` 301-redirects to apex; 403/404 render `/404.html`; custom HSTS preload, `Permissions-Policy`, and enforced `Content-Security-Policy` headers; DNS-only CNAMEs in Cloudflare), and runs the Spring Boot jar on Lightsail instance `personal-web` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month, plus a 1 GB swap file). Adoptium APT `temurin-25-jre` is the runtime under a hardened systemd unit. There is no container. `app.thonbecker.biz` and `booking.thonbecker.biz` are published exclusively by a remotely managed Cloudflare Tunnel on that instance (no static IP; firewall is Lightsail browser SSH only). SearXNG stays on the Lightsail container service `searxng` and publishes `search.thonbecker.biz` from its own tunnel. Remove the search hostname from the personal-web tunnel after `searxng/tunnel-serving` is `yes`. The apex and `www` stay on CloudFront. Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month). S3 and CloudFront for this site are request and transfer charges.
+`personal-site-stack` serves `thonbecker.biz` from versioned bucket `personal-site-thonbecker` and CloudFront (`www.thonbecker.biz` 301-redirects to apex; 403/404 render `/404.html`; custom HSTS preload, `Permissions-Policy`, and enforced `Content-Security-Policy` headers; DNS-only CNAMEs in Cloudflare), and runs the Spring Boot jar on Lightsail instance `personal-web` (Ubuntu 24.04, bundle `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month, plus a 1 GB swap file). Adoptium APT `temurin-25-jre` is the runtime under a hardened systemd unit. There is no container. `app.thonbecker.biz` and `booking.thonbecker.biz` are published exclusively by a remotely managed Cloudflare Tunnel on that instance (no static IP; firewall is Lightsail browser SSH only). SearXNG runs on its own Lightsail container service (`searxng`) and publishes `search.thonbecker.biz` through its own Cloudflare Tunnel. The apex and `www` stay on CloudFront. Automatic snapshots run at 08:00 UTC (7 daily snapshots, $0.05/GB-month). S3 and CloudFront for this site are request and transfer charges.
 
 The database is `dbmaster` on the Lightsail Postgres `personal-database`, over `sslmode=require` with public mode off.
 
@@ -116,7 +92,7 @@ DNS is not created in this repo. `.infrastructure/homeassistant/create-tunnel.sh
 
 ## n8n
 
-`n8n-stack` runs official n8n (`.infrastructure/images/n8n/Dockerfile`) on Lightsail instance `n8n` (Ubuntu 24.04, `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month, plus a 1 GB swap file) at `n8n.thonbecker.biz` behind a remotely managed Cloudflare Tunnel (`n8n/cloudflare-tunnel`, SSH `lightsail-connect` only, no static IP). SQLite stays on `/n8n-data` (covered by daily 08:00 UTC snapshots) so n8n stays independent of `personal-database`. `n8n/runtime` holds the persistent `encryptionKey` (`RETAIN`). Dedicated IAM identities strictly separate Server Ops (`n8n-recovery` -> `n8n/recovery-credentials` for Lightsail reboot, container logs, and read-only SSM `Homeweb-CollectDiagnostics`, plus `n8n-ops-bedrock` -> `n8n/ops-bedrock-credentials` for log diagnostics) from Repo Work (`n8n-triage-bedrock` -> `n8n/triage-bedrock-credentials` for multi-repo triage excluding `status`, OIDC role `GitHubActionsCodingAgentBedrock` for `.github/workflows/agent-code.yml`, and OIDC role `GitHubActionsReviewAgentBedrock` for `.github/workflows/agent-review.yml`). Exported workflows live in `.infrastructure/n8n/workflows/` (`server-monitor.json` for `SnapPetal/status` ops and `github-issue-triage.json` for non-status repo work). See `.infrastructure/n8n/README.md`.
+`n8n-stack` runs official n8n (`.infrastructure/images/n8n/Dockerfile`) on Lightsail instance `n8n` (Ubuntu 24.04, `small_3_0`: 2 vCPU, 2 GB RAM, 60 GB SSD, $12/month, plus a 1 GB swap file) at `n8n.thonbecker.biz` behind a remotely managed Cloudflare Tunnel (`n8n/cloudflare-tunnel`, SSH `lightsail-connect` only, no static IP) and Cloudflare Zero Trust Access (`Personal administrator` only). SQLite stays on `/n8n-data` (covered by daily 08:00 UTC snapshots) so n8n stays independent of `personal-database`. `n8n/runtime` holds the persistent `encryptionKey` (`RETAIN`). Dedicated IAM identities strictly separate Server Ops (`n8n-recovery` -> `n8n/recovery-credentials` for Lightsail reboot, container logs, and read-only SSM `Homeweb-CollectDiagnostics`, plus `n8n-ops-bedrock` -> `n8n/ops-bedrock-credentials` for log diagnostics) from Repo Work (`n8n-triage-bedrock` -> `n8n/triage-bedrock-credentials` for multi-repo triage and 1M-context PR review excluding `status`, and OIDC role `GitHubActionsCodingAgentBedrock` for `.github/workflows/agent-code.yml`). Exported workflows live in `.infrastructure/n8n/workflows/` (`server-monitor.json`, `github-issue-triage.json`, and `pr-lifecycle-review.json`). See `.infrastructure/n8n/README.md`.
 
 ## Image pins
 
@@ -152,3 +128,8 @@ Ente (`ghcr.io/ente/server` and `ghcr.io/ente/web`) and SearXNG publish tags Dep
 Ente and Vaultwarden send through Amazon SES in us-east-1, with separate IAM SMTP users restricted to `photos@thonbecker.biz` and `vault@thonbecker.biz`. Their runtime secrets hold `smtpHost`, `smtpPort`, `smtpFrom`, `smtpUsername`, and the derived `smtpPassword`. A custom resource updates only those fields and preserves all database, encryption, admin, and TLS settings. Do not edit the runtime secrets' `GenerateSecretString` templates to migrate SMTP: that can regenerate unrelated values.
 
 Ente reads the SMTP fields when its container is deployed. Vaultwarden uses STARTTLS on port 587. The deploy workflow sends `Homeweb-VaultwardenApply` to the existing tagged hybrid node to install the current apply script and reconcile its configuration. This does not replace the instance, change `/vw-data`, or regenerate its RSA key.
+
+## Retained cleanup items
+
+- **OpenCloud archive (`opencloud-archive-stack`)**: OpenCloud and OnlyOffice were retired on November 27, 2026 (historical sources remain in git at `caf5fd5e`). Retain `opencloud-archive-stack` until its scheduled S3 Glacier Deep Archive expiration of `opencloud-files-thonbecker` runs after February 26, 2027 UTC, after which the archive stack, snapshots (`opencloud-retirement-20261127`, `onlyoffice-retirement-20261127`), and retained secrets can be removed.
+- **Retired Server Bot exports**: Keep the explicit `exportValue` calls in `.infrastructure/bin/homeweb.ts` until the separate retired Server Bot stack is deleted.

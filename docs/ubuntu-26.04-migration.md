@@ -1,14 +1,8 @@
 # Ubuntu 26.04 LTS migration
 
-OpenCloud and OnlyOffice were retired on November 27, 2026. Their entries
-below are historical; do not rebuild or deploy them. Their deployment sources
-are in git at `caf5fd5e`. Recovery resources are
-described in `.infrastructure/opencloud/README.md` and
-`.infrastructure/onlyoffice/README.md`.
-
 This is a plan. It does not change any running server. Do not run `do-release-upgrade`. Do not set a `blueprintId` to a 26.04 value until that one host is being moved on purpose. The Sunday SSM patch stays on Ubuntu 24.04 and exits if the OS is anything else.
 
-The four active hosts are Lightsail instances on the `ubuntu_24_04` blueprint: `homeassistant`, `personal-web`, `vaultwarden`, and `mailcow`. Each one is rebuilt from CDK. An in-place release upgrade would leave the disk on a release the template does not describe, would not re-run user data, and is not how these hosts are built.
+The five active hosts are Lightsail instances on the `ubuntu_24_04` blueprint: `n8n`, `homeassistant`, `personal-web`, `vaultwarden`, and `mailcow`. Each one is rebuilt from CDK. An in-place release upgrade would leave the disk on a release the template does not describe, would not re-run user data, and is not how these hosts are built.
 
 `personal-database` stays on the Lightsail Postgres blueprint `postgres_18`. SearXNG and Ente museum are container services, not these instances.
 
@@ -18,10 +12,11 @@ Lowest risk first. One host finishes and stays healthy before the next one start
 
 | Order | Host | Why this position |
 | --- | --- | --- |
-| 1 | `homeassistant` | Config is one directory. No static IP. The tunnel is the only path in. Household impact, not public mail or files. |
-| 2 | `personal-web` | The jar is in S3 and the database stays on `personal-database`. Public, so do it after the procedure has worked once. |
-| 3 | `vaultwarden` | `/vw-data` has to match the database that stays on `personal-database`. Passwords. |
-| 4 | `mailcow` | The mail store, DKIM, and the static IP that receives mail. Last. |
+| 1 | `n8n` | Config and SQLite live in `/n8n-data`. No static IP; tunnel-only behind Cloudflare Access. |
+| 2 | `homeassistant` | Config is one directory. No static IP. The tunnel is the only path in. Household impact, not public mail or files. |
+| 3 | `personal-web` | The jar is in S3 and the database stays on `personal-database`. Public, so do it after the procedure has worked once. |
+| 4 | `vaultwarden` | `/vw-data` has to match the database that stays on `personal-database`. Passwords. |
+| 5 | `mailcow` | The mail store, DKIM, and the static IP that receives mail. Last. |
 
 ## Shared rules
 
@@ -44,7 +39,7 @@ What a replacement does to data:
 - Do not replace the `StaticIp` resource. The same address moves to the new instance, and a PTR that was requested for that address stays with it. Do not allocate another static IP. The account limit is 5.
 - Automatic snapshots run at 08:00 UTC and Lightsail keeps 7. Take one manual snapshot as well, immediately before the blueprint change. Manual snapshots are billed at $0.05/GB-month, the same rate as the automatic ones. Delete the manual snapshot after the new host has been healthy for a day.
 - CloudFormation rollback does not put the old disk back. A failed replace creates another instance from the template. The manual snapshot is the copy of the old disk.
-- The new host registers a new SSM `mi-*` id. The activation allows 4 registrations. If the code has expired, `create-activations.sh --force` mints another. Deregister the old `mi-*` before the next Sunday, or the weekly window targets both. `server-bot-operator` cannot deregister. Do not turn on Session Manager.
+- The new host registers a new SSM `mi-*` id. The activation allows 4 registrations. If the code has expired, `create-activations.sh --force` mints another. Deregister the old `mi-*` before the next Sunday, or the weekly window targets both. Do not turn on Session Manager.
 - After a host is on 26.04, Sunday's patch script refuses it until that script is updated for the new release. Leave the script on 24.04 until every host that should still be patched is still on 24.04. A refusal on one host does not stop the others.
 - Docker on these hosts is Ubuntu's `docker.io` and `docker-compose-v2`, not a third-party repo. The container images are not built from the host's Ubuntu version. On 26.04 those packages come from the new archive. Before each Docker host, confirm the pinned image still starts on that engine. `personal-web` does not run Docker.
 
@@ -58,19 +53,19 @@ Estimated downtime below is the gap from when the static IP or tunnel leaves the
 4. Attach the existing static IP to the restored instance. Tunnel hosts use the connector, not that address.
 5. Revert that host's `blueprintId` to `ubuntu_24_04` before the next deploy. Until the stack is reconciled, CloudFormation still believes it owns the instance it created. Do not deploy a 26.04 blueprint again while you are serving the snapshot.
 
-## 1. onlyoffice
+## 1. n8n
 
-`office.thonbecker.biz`. Bundle `small_3_0` (2 vCPU, 2 GB, 60 GB SSD, 2 GB swap). Static IP `onlyoffice-ip`. Cloudflare proxied, Full (strict).
+`n8n.thonbecker.biz`. Bundle `small_3_0` (2 vCPU, 2 GB, 60 GB SSD, 1 GB swap). No static IP. Public firewall is SSH (`lightsail-connect`) only. The path in is the remotely managed `n8n` Cloudflare Tunnel behind Cloudflare Zero Trust Access.
 
-**Data.** The compose file has no volume. JWT is `jwtSecret` in `onlyoffice/runtime`, the same value OpenCloud uses. Origin CA material is in that secret. Document bytes stay on OpenCloud. The container filesystem holds a cache and is disposable. User data writes nginx, the compose file, and the 2 GB swap file again.
+**Data.** All n8n state (SQLite database, credentials, workflows, execution history) lives in `/n8n-data`. `n8n/runtime` holds the persistent `encryptionKey` (`RETAIN` — never regenerate it, or stored credentials cannot be decrypted). Automatic snapshots cover `/n8n-data`.
 
-**Docker.** Image `ghcr.io/euro-office/documentserver`, pin in `.infrastructure/images/onlyoffice/Dockerfile`. `restart: unless-stopped`. nginx on the host proxies WebSocket upgrades to `127.0.0.1:8080`. On 26.04, confirm `docker.io` and `docker-compose-v2` install and that this pin reaches `/hosting/discovery`. Do not bump the image pin in the same change as the blueprint.
+**Docker.** Official image pin in `.infrastructure/images/n8n/Dockerfile`. `restart: unless-stopped`, bound to `127.0.0.1:5678`. `cloudflared` (`--no-autoupdate`) is installed at first boot and reads `n8n/cloudflare-tunnel`. On 26.04, confirm `docker.io` and `docker-compose-v2` run this pin cleanly.
 
-**Rebuild.** Snapshot `onlyoffice`. There is nothing to copy off the disk. Lift the stack policy on `onlyoffice-stack`, set `CONFIG.onlyoffice.blueprintId` to the 26.04 LTS id, and deploy that stack. User data starts `onlyoffice-apply`. `cutoverReady` is already `yes`, so the container starts as soon as the secret and the image pull succeed. The static IP moves with the instance. OpenCloud keeps using `https://office.thonbecker.biz`.
+**Rebuild.** Snapshot `n8n`. Copy `/n8n-data` off the old host first. Lift the policy on `n8n-stack`, change `CONFIG.n8n.blueprintId`, and deploy. As soon as browser SSH works, stop `n8n-apply.timer` and `n8n-cloudflared-apply.timer` and stop the container, restore `/n8n-data`, then start the timers. DNS does not change.
 
-**Rollback.** Snapshot, then the shared rollback steps. OpenCloud shows editors as down while the IP is on a host that is not answering. Files are unchanged.
+**Rollback.** Stop `cloudflared` on the new host, boot the snapshot, and let that disk's `cloudflared` reconnect with the same tunnel token. Revert the blueprint.
 
-**Downtime.** About 30–45 minutes. Most of that is the new boot, the image pull, and nginx. No mailbox or file restore.
+**Downtime.** About 20–30 minutes.
 
 ## 2. homeassistant
 
@@ -92,7 +87,7 @@ Estimated downtime below is the gap from when the static IP or tunnel leaves the
 
 **Data.** There is no local database and no Docker volume. User data installs nginx and the Temurin 25 tarball from Adoptium, creates `/opt/personal-web`, and the apply timer downloads `personal-web.jar` from `personal-site-releases-thonbecker`. Origin CA material is in `personal-web/runtime`. The previous jar (`personal-web.jar.previous`) is only a rollback of a bad jar on the same disk. It does not need to move. Do not dump or restore `dbmaster` for this OS change.
 
-**Docker.** This host does not run Docker. After boot, systemd starts `personal-web.service` (`Restart=on-failure`) once the jar is on disk. `cloudflared` is not in user data. The running host got it from `.infrastructure/personal-site/install-cloudflared.sh`. A new instance needs that paste again or the tunnel stays down. If `serving` is not `yes`, public 80/443 from Cloudflare ranges come back with the instance and nginx is enough until the tunnel is cut over. `search.thonbecker.biz` may still be an ingress on this tunnel. Leave that ingress until the SearXNG tunnel is serving. Do not point the apex, `www`, or `e.thonbecker.biz` at this host.
+**Docker.** This host does not run Docker. After boot, systemd starts `personal-web.service` (`Restart=on-failure`) once the jar is on disk. `cloudflared` is installed by `.infrastructure/personal-site/reconcile-host.sh` / `install-cloudflared.sh`. Do not point the apex, `www`, or `e.thonbecker.biz` at this host.
 
 **Rebuild.** Snapshot `personal-web`. Nothing local has to be copied. Lift the policy on `personal-site-stack`, change `CONFIG.personalSite.blueprintId`, and deploy that stack only. The other resources in the stack (the static site bucket, CloudFront, the certificate) must stay. A blueprint change replaces the instance, not the bucket. After boot, run `install-cloudflared.sh` if traffic uses the tunnel. The apply timer pulls the jar and restarts the unit. `cutoverReady` is already `yes`.
 
@@ -114,21 +109,7 @@ Estimated downtime below is the gap from when the static IP or tunnel leaves the
 
 **Downtime.** About 45–90 minutes. The copy onto the new disk is small relative to mail. The wait is the IP move, Docker pull, and the key landing before the container starts.
 
-## 5. opencloud
-
-`files.thonbecker.biz`. Bundle `small_3_0` (2 vCPU, 2 GB, 60 GB SSD, 1 GB swap). Static IP `opencloud-ip`. File bytes are in `opencloud-files-thonbecker` through the decomposeds3 driver. Metadata, config, and Radicale stay on `/oc`.
-
-**Data.** Copy all of `/oc`: `/oc/config`, `/oc/data`, and `/oc/radicale`. The S3 bucket stays. Do not empty it and do not create a second bucket. An empty `/oc` on a new host, pointed at the same bucket, is a different metadata store for the same objects. Stop `opencloud-apply.timer` and `docker compose -f /etc/opencloud/compose.yml down` before that apply can start, restore `/oc`, then start the timer. Ownership in user data is uid 1000. Keep it. The Euro Office JWT is read from `onlyoffice/runtime`. Do not rotate it. OnlyOffice should already be on 26.04 by this point so editing works when files come back. Origin CA material stays in `opencloud/runtime`.
-
-**Docker.** `opencloudeu/opencloud` stable pin and the Radicale pin under `.infrastructure/images/`. Both services are `restart: unless-stopped`. nginx on the host proxies the site. On 26.04, confirm both pins start and that decomposeds3 still reaches the bucket with the existing `opencloud/s3` credentials. Do not change the bucket name or the image pins in this window.
-
-**Rebuild.** Snapshot `opencloud`. Copy `/oc` first. Lift the policy on `opencloud-stack`, change `CONFIG.opencloud.blueprintId`, and deploy. Stop the apply timer as soon as SSH works, restore `/oc`, then start it. `cutoverReady` is already `yes`. The static IP moves with the instance. CalDAV and CardDAV are on this host (`/caldav/`, `/carddav/`).
-
-**Rollback.** Boot the snapshot and move `opencloud-ip` back. The S3 objects are still the ones that match the old metadata, as long as the new host was not allowed to rewrite `/oc` against the bucket. That is why the timer stays stopped until the restore. Revert the blueprint.
-
-**Downtime.** About 60–120 minutes. Metadata and the Radicale data are the copy. The file bytes do not move. Office editing is down only while this host is down, if OnlyOffice is already back.
-
-## 6. mailcow
+## 5. mailcow
 
 `mail.thonbecker.biz` for `thon@thonbecker.biz` and `wendy@thonbecker.biz`, plus `bookings@` and `tlsrpt@` delivered to `thon@`. Bundle `large_3_0` (2 vCPU, 8 GB, 160 GB SSD). Static IP `mailcow-ip`. DNS is a DNS-only A record, not proxied. Inbound mail hits this address. Outbound mail relays through SES. The SES identity is a different object and stays.
 
@@ -157,7 +138,7 @@ User data does not install the hardening timer. After mail answers, run `.infras
 
 **Rollback.** Boot the snapshot, attach `mailcow-ip` to it, and revert the blueprint. Do this before the new stack has accepted mail the snapshot does not have. If both disks received mail, the snapshot is the one to boot and the difference has to be copied by hand. That is why the new host must not listen until the old data directory is in place.
 
-**Downtime.** About 2–4 hours. The long part is putting the mail store on the new disk and waiting until postfix and dovecot answer. Senders queue mail for that stretch. Do this last, and not on a day the other five hosts are also being rebuilt.
+**Downtime.** About 2–4 hours. The long part is putting the mail store on the new disk and waiting until postfix and dovecot answer. Senders queue mail for that stretch. Do this last, and not on a day the other four hosts are also being rebuilt.
 
 ## After each host
 

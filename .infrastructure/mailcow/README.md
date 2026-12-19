@@ -305,8 +305,7 @@ alarm successfully published to the topic on November 28, 2026.
 The separate daily infrastructure report and its checker alarms are enabled
 in `PersonalAwsDailyHealth`. Its inventory covers vaultwarden, homeassistant,
 personal-web, and mailcow (including their SSM heartbeats), the ente and
-searxng container services, and personal-database. OpenCloud and OnlyOffice
-were removed from that report after their retirement. The status page checks
+searxng container services, and personal-database. The status page checks
 service endpoints, but not SMTP, DANE, database privacy, or SSM heartbeats.
 
 The scheduled job expects no TLSA unless the repository variable
@@ -399,7 +398,7 @@ The form is [Request to remove email sending limitations](https://support.consol
 
 Confirm with `dig -x 184.195.87.6`. The answer should be `mail.thonbecker.biz`. Deleting `mailcow-ip` later requires a second support request to remove the PTR first.
 
-CalDAV and CardDAV for this domain are served by OpenCloud Radicale at `https://files.thonbecker.biz`, not by mailcow. Do not publish `_caldavs` or `_carddavs` SRV records pointing at `mail.thonbecker.biz`.
+Do not publish `_caldavs` or `_carddavs` SRV records pointing at `mail.thonbecker.biz`.
 
 ## SES production access
 

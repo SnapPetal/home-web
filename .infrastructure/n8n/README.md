@@ -133,9 +133,12 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
        Triage Agent (`n8n-triage-bedrock`), auto-labels low-risk `agent-ready`
        issues with `ai-implement` (medium/high risk wait for manual
        `ai-implement`), and dispatches `.github/workflows/agent-code.yml`.
-       Opened `agent/*` PRs are reviewed by the separate read-only
-       `.github/workflows/agent-review.yml` workflow.
-   - Select the matching credentials in each node and activate both workflows.
+     - `pr-lifecycle-review.json` — polls the 7 active non-`status` repos every
+       5 minutes to open PRs from pushed `agent/issue-<N>` branches, run 1M-context
+       Bedrock PR review (`us.anthropic.claude-sonnet-5-5` via `n8n-triage-bedrock`),
+       retry/escalate up to 3 passes, and squash-merge low-risk `agent-ready` PRs
+       once GitHub Actions CI passes.
+   - Select the matching credentials in each node and activate all three workflows.
 
 `status.thonbecker.biz` (`SnapPetal/status`) remains active and unchanged.
 
@@ -154,10 +157,10 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
     only for the Server Ops Diagnostics Agent (`server-monitor.json`).
 - **Repo Work lane**:
   - `n8n-triage-bedrock` (`n8n/triage-bedrock-credentials`): `bedrock:InvokeModel*`
-    only for the Repo Work Triage Agent (`github-issue-triage.json`).
+    only for the Repo Work Triage and 1M PR Review agents (`github-issue-triage.json`
+    and `pr-lifecycle-review.json`).
   - `GitHubActionsCodingAgentBedrock`: GitHub OIDC role for
     `.github/workflows/agent-code.yml` across `SnapPetal/*` except `status`
     (Bedrock Claude invoke only; PR branch write only).
-  - `GitHubActionsReviewAgentBedrock`: separate GitHub OIDC role for
-    `.github/workflows/agent-review.yml` across `SnapPetal/*` except `status`
-    (Bedrock Claude invoke only; read-only code review).
+  - `GitHubActionsReviewAgentBedrock`: retained GitHub OIDC role in `n8n-stack`
+    (PR review now runs inside n8n via `pr-lifecycle-review.json`).
