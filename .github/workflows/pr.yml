@@ -42,8 +42,6 @@ jobs:
         run: python3 .infrastructure/mailcow/dane_mount_behavior_test.py
       - name: Test Google Calendar authorization
         run: python3 .infrastructure/personal-site/authorize_google_calendar_test.py
-      - name: Test OpenCloud archive expiration
-        run: python3 .infrastructure/functions/opencloud-archive/index_test.py
       - name: Lint shell scripts
         run: |
           sh_scripts=()

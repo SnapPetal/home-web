@@ -131,5 +131,4 @@ Ente reads the SMTP fields when its container is deployed. Vaultwarden uses STAR
 
 ## Retained cleanup items
 
-- **OpenCloud archive (`opencloud-archive-stack`)**: OpenCloud and OnlyOffice were retired on November 27, 2026 (historical sources remain in git at `caf5fd5e`). Retain `opencloud-archive-stack` until its scheduled S3 Glacier Deep Archive expiration of `opencloud-files-thonbecker` runs after February 26, 2027 UTC, after which the archive stack, snapshots (`opencloud-retirement-20261127`, `onlyoffice-retirement-20261127`), and retained secrets can be removed.
 - **Retired Server Bot exports**: Keep the explicit `exportValue` calls in `.infrastructure/bin/homeweb.ts` until the separate retired Server Bot stack is deleted.

@@ -14,7 +14,6 @@ snapshot settings unchanged when reorganizing code.
 | `searxng-stack` | Search container service and tunnel configuration secrets |
 | `ssm-stack` | Hybrid registration and weekly Ubuntu maintenance |
 | `vaultwarden-stack` | Password manager Lightsail host; depends on SSM |
-| `opencloud-archive-stack` | One-time delayed expiry of retained OpenCloud bucket versions |
 | `mailcow-stack` | Mail Lightsail host; depends on SSM |
 | `homeassistant-stack` | Home Assistant Lightsail host; depends on SSM |
 | `n8n-stack` | n8n workflow automation Lightsail host and Bedrock/OIDC roles; depends on SSM |
@@ -26,6 +25,6 @@ snapshot settings unchanged when reorganizing code.
 
 ## Routine deployment scope
 
-The deployment workflow lists the 13 routine stacks directly. Budget, archive and
+The deployment workflow lists the 13 routine stacks directly. Budget and
 administrative access stacks are excluded. The workflow retains the personal-web
 SSM apply steps and SearXNG/Ente container deployments.

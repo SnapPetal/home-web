@@ -6,7 +6,6 @@ import { EnteStack } from "../lib/ente-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
-import { OpencloudArchiveStack } from "../lib/opencloud-archive-stack";
 import { MailcowStack } from "../lib/mailcow-stack";
 import { PersonalSiteStack } from "../lib/personal-site-stack";
 import {
@@ -55,7 +54,6 @@ const enteStack = new EnteStack(app, "ente-stack", { env });
 new SearxngStack(app, "searxng-stack", { env });
 
 const ssmStack = new SsmStack(app, "ssm-stack", { env });
-new OpencloudArchiveStack(app, "opencloud-archive-stack", { env });
 
 const vaultwardenStack = new VaultwardenStack(app, "vaultwarden-stack", {
   env,
