@@ -144,7 +144,7 @@ class N8nWorkflowTest(unittest.TestCase):
         node_names = {node["name"] for node in data["nodes"]}
         self.assertIn("Plan PR Open & Review Actions", node_names)
         self.assertIn("Create Pull Request", node_names)
-        self.assertIn("AWS Bedrock 1M PR Review Agent (Sonnet 5.5)", node_names)
+        self.assertIn("AWS Bedrock PR Review Agent (Haiku 5.5)", node_names)
         self.assertIn("Squash Merge Low-Risk PR", node_names)
         self.assertIn("Close Resolved Issue", node_names)
 
@@ -158,7 +158,7 @@ class N8nWorkflowTest(unittest.TestCase):
         self.assertNotIn("GitHub Server Ops Token", raw_text)
         self.assertIn("n8n-triage-bedrock", raw_text)
         self.assertIn("GitHub Repo Work Token", raw_text)
-        self.assertIn("us.anthropic.claude-sonnet-5-5", raw_text)
+        self.assertIn("us.anthropic.claude-haiku-5-5", raw_text)
         self.assertIn("n8n-bedrock-review:", raw_text)
         self.assertIn("needs-human", raw_text)
 

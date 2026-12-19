@@ -49,7 +49,7 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
 5. **Centralized PR Creation, 1M Bedrock Review & Auto-Merge in n8n (`pr-lifecycle-review.json`)**:
    - Every 5 minutes, n8n polls the 7 active repos using `GitHub Repo Work` PAT (no `AGENT_PR_TOKEN` secrets and no per-repo `agent-review.yml` files needed):
      - **Auto-open PR**: Any pushed `agent/issue-<N>` branch with commits ahead of `main` and an open issue `#<N>` automatically gets a PR opened (`Closes #<N>`), immediately triggering the repo's CI checks.
-     - **1M Bedrock Review**: Any open non-draft `agent/issue-<N>` PR explicitly tied to an issue (standalone PRs not tied to an issue are ignored) is reviewed once per `headSha` by **Bedrock Claude Sonnet 5.5** (`us.anthropic.claude-sonnet-5-5`, 1M-token context window) using the full PR diff and repo `AGENTS.md`, posting a review comment tagged `<!-- n8n-bedrock-review: <headSha> verdict=<verdict> -->`.
+     - **Bedrock PR Review**: Any open non-draft `agent/issue-<N>` PR explicitly tied to an issue (standalone PRs not tied to an issue are ignored) is reviewed once per `headSha` by **Bedrock Claude Haiku 5.5** (`us.anthropic.claude-haiku-5-5`) using the full PR diff and repo `AGENTS.md`, posting a review comment tagged `<!-- n8n-bedrock-review: <headSha> verdict=<verdict> -->`.
      - **3-pass enforcement**: `Changes requested` or CI failures clear `agent-dispatched` on passes 1–2 so `github-issue-triage.json` triggers the next pass, or escalate to `needs-human` on pass 3. `Human review required` escalates to `needs-human` immediately.
      - **Deterministic Auto-Merge**: When the latest `headSha` has `verdict=ready`, the linked issue is `agent-ready` + `risk:low` (no `needs-human`/`ai:hold`), no protected paths are touched (`user-access-stack.ts`, `personal-database-stack.ts`, `iam-stack.ts`, `github-deploy-access/`, `.github/workflows/`, `deployment.jsonc`), and all GitHub Actions workflow runs for `headSha` passed, n8n squash-merges the PR (triggering `Deploy` on `main`), deletes `agent/issue-<N>`, and closes issue `#<N>`.
 
@@ -134,8 +134,8 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
        issues with `ai-implement` (medium/high risk wait for manual
        `ai-implement`), and dispatches `.github/workflows/agent-code.yml`.
      - `pr-lifecycle-review.json` — polls the 7 active non-`status` repos every
-       5 minutes to open PRs from pushed `agent/issue-<N>` branches, run 1M-context
-       Bedrock PR review (`us.anthropic.claude-sonnet-5-5` via `n8n-triage-bedrock`),
+       5 minutes to open PRs from pushed `agent/issue-<N>` branches, run
+       Bedrock PR review (`us.anthropic.claude-haiku-5-5` via `n8n-triage-bedrock`),
        retry/escalate up to 3 passes, and squash-merge low-risk `agent-ready` PRs
        once GitHub Actions CI passes.
    - Select the matching credentials in each node and activate all three workflows.

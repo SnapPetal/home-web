@@ -672,10 +672,10 @@
       "position": [1856, 928],
       "parameters": {
         "authentication": "iam",
-        "model": "us.anthropic.claude-sonnet-4-6",
+        "model": "us.anthropic.claude-haiku-5-5",
         "options": {
-          "maxTokensToSample": 2048,
-          "temperature": 0.1
+          "additionalModelRequestFields": "{\"thinking\":{\"type\":\"disabled\"}}",
+          "maxTokensToSample": 2048
         }
       },
       "credentials": {
