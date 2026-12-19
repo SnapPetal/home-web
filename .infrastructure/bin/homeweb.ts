@@ -24,11 +24,11 @@ import { CONFIG } from "../lib/config";
 import {
   BUDGET_STACK_NAME,
   BudgetStack,
-  assertRetiredMonitoringScript,
+  assertPersonalBudgetStack,
 } from "../lib/budget-alerts";
 import { assertPersonalWebRuntimeSecretStays } from "../lib/personal-web-runtime-secret";
 
-assertRetiredMonitoringScript();
+assertPersonalBudgetStack();
 assertPersonalWebRuntimeSecretStays();
 
 const app = new cdk.App();

@@ -18,10 +18,6 @@ import { Construct } from "constructs";
 import { CONFIG } from "./config";
 import { assertHomeWebStatement } from "./github-deploy-access/home-web-policy";
 
-const scriptPath = path.join(
-  __dirname,
-  "../budgets/retire_monitoring_stack.py",
-);
 const appPath = path.join(__dirname, "../bin/homeweb.ts");
 const handlerPath = path.join(
   __dirname,
@@ -30,8 +26,7 @@ const handlerPath = path.join(
 
 /**
  * Personal Budget is its own stack so a reconcile does not roll back
- * organization-stack. The template, not the retire script, is the limit
- * and the two ACTUAL email notifications.
+ * organization-stack.
  *
  * AWS::Budgets::Budget is not used. CloudFormation replaces that resource
  * when NotificationsWithSubscribers changes, and this budget name already
@@ -232,37 +227,15 @@ export class BudgetStack extends Stack {
 let checked = false;
 
 /**
- * Check the retained monitoring retirement script and Personal Budget settings.
+ * Check Personal Budget settings and deploy permissions at synth time.
  */
-export function assertRetiredMonitoringScript(): void {
+export function assertPersonalBudgetStack(): void {
   if (checked) {
     return;
   }
-  const script = fs.readFileSync(scriptPath, "utf8");
   const app = fs.readFileSync(appPath, "utf8");
   const stackSource = fs.readFileSync(__filename, "utf8");
   const handler = fs.readFileSync(handlerPath, "utf8");
-  for (const needle of [
-    CONFIG.account,
-    CONFIG.region,
-    CONFIG.budgetAlertEmail,
-    "nextcloud-monitoring-stack",
-    "NextcloudRecoveryTopic",
-    "homeweb:OperationsAlertsTopicArn",
-    "managed_by_budget_stack",
-  ]) {
-    if (!script.includes(needle)) {
-      throw new Error(`retire_monitoring_stack.py must mention ${needle}`);
-    }
-  }
-  if (
-    script.includes("update-budget") ||
-    script.includes("create-notification")
-  ) {
-    throw new Error(
-      "retire_monitoring_stack.py must not write Personal Budget; budget-stack does",
-    );
-  }
   assertHomeWebStatement(
     "SwitchBudgetAlertsToEmail",
     ["budgets:ViewBudget", "budgets:ModifyBudget"],
