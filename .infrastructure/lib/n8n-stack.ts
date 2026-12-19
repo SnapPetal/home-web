@@ -458,13 +458,18 @@ export class N8nStack extends Stack {
           },
           StringLike: {
             "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/*:ref:refs/heads/main",
+              "repo:SnapPetal@6395602/*:environment:*",
               "repo:SnapPetal/*:ref:refs/heads/main",
               "repo:SnapPetal/*:environment:*",
             ],
           },
           StringNotLike: {
-            "token.actions.githubusercontent.com:sub":
+            "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/status@*:*",
+              "repo:SnapPetal@6395602/status@1402575337:*",
               "repo:SnapPetal/status:*",
+            ],
           },
         },
         "sts:AssumeRoleWithWebIdentity",
@@ -500,14 +505,20 @@ export class N8nStack extends Stack {
           },
           StringLike: {
             "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/*:pull_request",
+              "repo:SnapPetal@6395602/*:ref:refs/heads/main",
+              "repo:SnapPetal@6395602/*:environment:*",
               "repo:SnapPetal/*:pull_request",
               "repo:SnapPetal/*:ref:refs/heads/main",
               "repo:SnapPetal/*:environment:*",
             ],
           },
           StringNotLike: {
-            "token.actions.githubusercontent.com:sub":
+            "token.actions.githubusercontent.com:sub": [
+              "repo:SnapPetal@6395602/status@*:*",
+              "repo:SnapPetal@6395602/status@1402575337:*",
               "repo:SnapPetal/status:*",
+            ],
           },
         },
         "sts:AssumeRoleWithWebIdentity",
