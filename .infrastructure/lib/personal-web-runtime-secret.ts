@@ -1,26 +1,19 @@
 import * as fs from "fs";
 import * as path from "path";
-import { CONFIG } from "./config";
-import { assertHomeWebStatement } from "./github-deploy-access/home-web-policy";
 
 const stackPath = path.join(__dirname, "personal-site-stack.ts");
-const scriptPath = path.join(
-  __dirname,
-  "../personal-site/drop_runtime_nextcloud_keys.py",
-);
 
 let checked = false;
 
 /**
  * Synth fails if a deploy would let CloudFormation republish
- * personal-web/runtime, or if the live-key cleanup can write any other secret.
+ * personal-web/runtime.
  */
 export function assertPersonalWebRuntimeSecretStays(): void {
   if (checked) {
     return;
   }
   const stack = fs.readFileSync(stackPath, "utf8");
-  const script = fs.readFileSync(scriptPath, "utf8");
   for (const line of [
     'dbHost: "REPLACE_ME"',
     'dbPort: "5432"',
@@ -52,35 +45,5 @@ export function assertPersonalWebRuntimeSecretStays(): void {
       );
     }
   }
-  for (const needle of [
-    CONFIG.account,
-    CONFIG.region,
-    CONFIG.personalSite.runtimeSecretName,
-    "nextcloudUsername",
-    "nextcloudAppPassword",
-    "get-secret-value",
-    "put-secret-value",
-  ]) {
-    if (!script.includes(needle)) {
-      throw new Error(`drop_runtime_nextcloud_keys.py must mention ${needle}`);
-    }
-  }
-  for (const forbidden of [
-    "rotate-secret",
-    "update-secret",
-    "delete-secret",
-    "create-secret",
-  ]) {
-    if (script.includes(forbidden)) {
-      throw new Error(
-        `drop_runtime_nextcloud_keys.py must not call ${forbidden}`,
-      );
-    }
-  }
-  assertHomeWebStatement(
-    "DropPersonalWebNextcloudKeys",
-    ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
-    `arn:aws:secretsmanager:${CONFIG.region}:${CONFIG.account}:secret:${CONFIG.personalSite.runtimeSecretName}-*`,
-  );
   checked = true;
 }

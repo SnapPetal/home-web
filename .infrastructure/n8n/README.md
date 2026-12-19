@@ -162,5 +162,3 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
   - `GitHubActionsCodingAgentBedrock`: GitHub OIDC role for
     `.github/workflows/agent-code.yml` across `SnapPetal/*` except `status`
     (Bedrock Claude invoke only; PR branch write only).
-  - `GitHubActionsReviewAgentBedrock`: retained GitHub OIDC role in `n8n-stack`
-    (PR review now runs inside n8n via `pr-lifecycle-review.json`).

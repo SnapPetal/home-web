@@ -49,7 +49,7 @@ const iamStack = new IamStack(app, "iam-stack", {
   processedMediaBucketArn: cdnStack.processedMediaBucket.bucketArn,
 });
 
-const enteStack = new EnteStack(app, "ente-stack", { env });
+new EnteStack(app, "ente-stack", { env });
 
 new SearxngStack(app, "searxng-stack", { env });
 
@@ -86,7 +86,7 @@ new PersonalDatabaseStack(app, PERSONAL_DATABASE_STACK_NAME, {
   terminationProtection: true,
 });
 
-const s3VectorsStack = new S3VectorsStack(app, "s3-vectors-stack", {
+new S3VectorsStack(app, "s3-vectors-stack", {
   env,
   user: iamStack.user,
 });
@@ -109,16 +109,3 @@ new UserAccessStack(app, USER_ACCESS_STACK_NAME, {
 // Personal Budget ($135, ACTUAL 60% and 100% email) is its own stack so a
 // reconcile is independent of service deployments.
 new BudgetStack(app, BUDGET_STACK_NAME, { env });
-
-// Preserve existing stack exports imported by the retired bot stack and
-// post-migration OIDC references until separate cleanup completes.
-cdnStack.exportValue(cdnStack.processedMediaBucket.bucketArn);
-s3VectorsStack.exportValue(s3VectorsStack.vectorBucketArn);
-for (const stack of [cdnStack, personalSiteStack]) {
-  stack.exportValue(stack.distribution.distributionId);
-  stack.exportValue(stack.certificate.certificateArn);
-}
-enteStack.exportValue(enteStack.photosDistribution.distributionId);
-enteStack.exportValue(enteStack.webCertificate.certificateArn);
-enteStack.exportValue(enteStack.webRewrite.functionArn);
-personalSiteStack.exportValue(personalSiteStack.webRewrite.functionArn);

@@ -128,7 +128,3 @@ Ente (`ghcr.io/ente/server` and `ghcr.io/ente/web`) and SearXNG publish tags Dep
 Ente and Vaultwarden send through Amazon SES in us-east-1, with separate IAM SMTP users restricted to `photos@thonbecker.biz` and `vault@thonbecker.biz`. Their runtime secrets hold `smtpHost`, `smtpPort`, `smtpFrom`, `smtpUsername`, and the derived `smtpPassword`. A custom resource updates only those fields and preserves all database, encryption, admin, and TLS settings. Do not edit the runtime secrets' `GenerateSecretString` templates to migrate SMTP: that can regenerate unrelated values.
 
 Ente reads the SMTP fields when its container is deployed. Vaultwarden uses STARTTLS on port 587. The deploy workflow sends `Homeweb-VaultwardenApply` to the existing tagged hybrid node to install the current apply script and reconcile its configuration. This does not replace the instance, change `/vw-data`, or regenerate its RSA key.
-
-## Retained cleanup items
-
-- **Retired Server Bot exports**: Keep the explicit `exportValue` calls in `.infrastructure/bin/homeweb.ts` until the separate retired Server Bot stack is deleted.

@@ -48,11 +48,10 @@ function bedrockClaudeAndNovaInvokeResources(): string[] {
  * - `n8n-recovery`: deterministic Lightsail state read, reboot, container log read,
  *   and read-only SSM `Homeweb-CollectDiagnostics` (never attached to AI nodes).
  * - `n8n-triage-bedrock`: Amazon Bedrock invocation only for the Repo Work Triage
- *   Agent in `github-issue-triage.json` (all SnapPetal repos except `status`).
+ *   and 1M PR Review agents in `github-issue-triage.json` and
+ *   `pr-lifecycle-review.json` (all SnapPetal repos except `status`).
  * - `GitHubActionsCodingAgentBedrock`: GitHub OIDC role for `.github/workflows/agent-code.yml`
  *   (Bedrock invoke only, PR branch write only).
- * - `GitHubActionsReviewAgentBedrock`: GitHub OIDC role for `.github/workflows/agent-review.yml`
- *   (Bedrock invoke only, read-only code review).
  */
 export class N8nStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
@@ -490,55 +489,6 @@ export class N8nStack extends Stack {
     );
     codingAgentRole.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
-    // Separate GitHub OIDC role for `.github/workflows/agent-review.yml` (read-only
-    // PR review agent across SnapPetal repos excluding status).
-    const reviewAgentRole = new iam.Role(this, "ReviewAgentBedrockRole", {
-      roleName: CONFIG.n8n.reviewAgentRoleName,
-      description:
-        "GitHub Actions OIDC role for agent-review.yml on Amazon Bedrock across SnapPetal repos except status (review-only, invoke-only).",
-      maxSessionDuration: Duration.hours(1),
-      assumedBy: new iam.FederatedPrincipal(
-        GITHUB_OIDC_PROVIDER_ARN,
-        {
-          StringEquals: {
-            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          },
-          StringLike: {
-            "token.actions.githubusercontent.com:sub": [
-              "repo:SnapPetal@6395602/*:pull_request",
-              "repo:SnapPetal@6395602/*:ref:refs/heads/main",
-              "repo:SnapPetal@6395602/*:environment:*",
-              "repo:SnapPetal/*:pull_request",
-              "repo:SnapPetal/*:ref:refs/heads/main",
-              "repo:SnapPetal/*:environment:*",
-            ],
-          },
-          StringNotLike: {
-            "token.actions.githubusercontent.com:sub": [
-              "repo:SnapPetal@6395602/status@*:*",
-              "repo:SnapPetal@6395602/status@1402575337:*",
-              "repo:SnapPetal/status:*",
-            ],
-          },
-        },
-        "sts:AssumeRoleWithWebIdentity",
-      ),
-    });
-    reviewAgentRole.addToPolicy(
-      new iam.PolicyStatement({
-        sid: "InvokeBedrockClaudeModelsForReview",
-        actions: [
-          "bedrock:InvokeModel",
-          "bedrock:InvokeModelWithResponseStream",
-        ],
-        resources: [
-          `arn:aws:bedrock:${CONFIG.region}:${CONFIG.account}:inference-profile/us.anthropic.claude-*`,
-          "arn:aws:bedrock:*::foundation-model/anthropic.claude-*",
-        ],
-      }),
-    );
-    reviewAgentRole.applyRemovalPolicy(RemovalPolicy.RETAIN);
-
     const applyScript = fs
       .readFileSync(path.join(__dirname, "../n8n/apply.sh"), "utf8")
       .replace(/\s+$/, "");
@@ -699,9 +649,6 @@ export class N8nStack extends Stack {
     });
     new CfnOutput(this, "CodingAgentRoleArn", {
       value: codingAgentRole.roleArn,
-    });
-    new CfnOutput(this, "ReviewAgentRoleArn", {
-      value: reviewAgentRole.roleArn,
     });
     new CfnOutput(this, "Image", {
       value: CONFIG.n8n.image,

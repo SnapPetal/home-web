@@ -333,7 +333,6 @@ export const CONFIG = {
       "homeassistant",
     ] as const,
     codingAgentRoleName: "GitHubActionsCodingAgentBedrock",
-    reviewAgentRoleName: "GitHubActionsReviewAgentBedrock",
     /** FROM line in `.infrastructure/images/n8n/Dockerfile`. */
     image: readPinnedImage(path.join(imageDir, "n8n/Dockerfile")),
     imageSecretName: "n8n/images",
