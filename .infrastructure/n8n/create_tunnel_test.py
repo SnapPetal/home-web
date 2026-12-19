@@ -147,6 +147,7 @@ class N8nWorkflowTest(unittest.TestCase):
         self.assertIn("AWS Bedrock PR Review Agent (Haiku 5.5)", node_names)
         self.assertIn("Squash Merge Low-Risk PR", node_names)
         self.assertIn("Close Resolved Issue", node_names)
+        self.assertIn("Approve Bot PR Workflow Run", node_names)
 
         for node in data["nodes"]:
             self.assertNotIn("webhook", node["type"].lower())
