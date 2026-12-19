@@ -40,10 +40,15 @@ Automates issue triage, coding dispatch, and PR review across active non-fork `S
      - `agent-ready` + `risk: low` → adds `triaged`, `agent-ready`, and **auto-adds `ai-implement`**.
      - `agent-ready` + `risk: medium`/`high` → adds `triaged`, `agent-ready` (waits for you to add `ai-implement` manually).
      - `needs-human` / `needs-info` → adds `triaged` + classification (human review required).
-3. **Dispatch Bedrock coding agent**: On the next 5-minute poll, any open issue with `ai-implement` and without `agent-dispatched` triggers `.github/workflows/agent-code.yml` via `workflow_dispatch`, adds `agent-dispatched`, and comments the dispatch status.
+3. **Dispatch Bedrock coding agent (max 3 passes)**: On the next 5-minute poll, any open issue with `ai-implement`, without `agent-dispatched`, and without `needs-human` checks its pass labels (`agent-pass-1`, `agent-pass-2`, `agent-pass-3`):
+   - **Passes 1–3**: Dispatches `.github/workflows/agent-code.yml` with `pass_number` (`1`, `2`, or `3`), adds `agent-dispatched` + `agent-pass-<N>`, and comments the pass number.
+   - **After 3 passes**: Stops all automation, adds `needs-human`, and comments that the 3-pass automated limit was reached.
 4. **Code & PR review in GitHub Actions**:
-   - `.github/workflows/agent-code.yml` assumes OIDC role `GitHubActionsCodingAgentBedrock`, runs Claude Code on Amazon Bedrock on branch `agent/issue-<N>`, runs the repo's tests/checks, and opens a PR against `main` (`Closes #<N>`).
-   - `.github/workflows/agent-review.yml` assumes the separate read-only OIDC role `GitHubActionsReviewAgentBedrock` and reviews only non-draft `agent/issue-*` PRs that are explicitly tied to a GitHub issue (`closingIssuesReferences` / `Closes #N`, `Fixes #N`, `Resolves #N`), posting a verdict (**Ready for human merge** or **Changes requested**) without editing code or auto-merging. PRs not tied to an issue are ignored.
+   - `.github/workflows/agent-code.yml` rejects `pass_number > 3`, assumes OIDC role `GitHubActionsCodingAgentBedrock`, runs Claude Code on Amazon Bedrock on branch `agent/issue-<N>` (iterating on existing PR review comments/CI failures on passes 2–3), runs the repo's tests/checks, and opens/updates a PR against `main` (`Closes #<N>`). If a pass fails before pass 3, it clears `agent-dispatched` so n8n triggers the next pass; on pass 3 failure, it adds `needs-human`.
+   - `.github/workflows/agent-review.yml` assumes the separate read-only OIDC role `GitHubActionsReviewAgentBedrock` and reviews only non-draft `agent/issue-*` PRs explicitly tied to a GitHub issue (`closingIssuesReferences` / `Closes #N`, `Fixes #N`, `Resolves #N`). PRs not tied to an issue are ignored. Its verdict controls the loop:
+     - **`Ready for human merge`**: Leaves the PR ready for you to merge.
+     - **`Changes requested`**: Clears `agent-dispatched` on passes 1–2 so n8n schedules the next pass, or escalates to `needs-human` if `agent-pass-3` is already set.
+     - **`Human review required`**: Security/IAM/retention/policy violations escalate immediately to `needs-human` without burning remaining passes.
 
 ### Label Reference
 
@@ -57,7 +62,8 @@ Automates issue triage, coding dispatch, and PR review across active non-fork `S
 | `needs-human` | Repo Work | n8n | Requires human engineering/approval (or hit a safety override). |
 | `needs-info` | Repo Work | n8n | Needs clarification before implementation. |
 | `ai-implement` | Repo Work | n8n (`low` risk) or human | Approved to dispatch `.github/workflows/agent-code.yml` on Bedrock. |
-| `agent-dispatched` | Repo Work | n8n | `agent-code.yml` was dispatched (prevents duplicate dispatches). |
+| `agent-dispatched` | Repo Work | n8n | A coding pass is active or awaiting human merge (cleared on retryable pass 1–2 failure/`Changes requested`). |
+| `agent-pass-1` / `2` / `3` | Repo Work | n8n | Tracks automated coding passes attempted on the issue; reaching pass 3 without resolution routes to `needs-human`. |
 
 ## First-time rollout
 

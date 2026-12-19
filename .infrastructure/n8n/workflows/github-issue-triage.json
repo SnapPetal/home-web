@@ -120,7 +120,7 @@
       "position": [944, 224],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const repos = $('Filter Repos (Exclude status)').all();\nconst responses = $('Fetch Open Issues per Repo').all();\nconst actions = [];\n\nfor (let i = 0; i < repos.length; i += 1) {\n  const repo = repos[i].json;\n  const res = responses[i]?.json ?? {};\n  const issues = Array.isArray(res.body) ? res.body : [];\n\n  for (const issue of issues) {\n    if (!issue || typeof issue.number !== 'number' || issue.pull_request || issue.state !== 'open') {\n      continue;\n    }\n    const labels = Array.isArray(issue.labels)\n      ? issue.labels.map((l) => (typeof l === 'string' ? l : l.name))\n      : [];\n\n    // Keep Server Ops incidents isolated in server-monitor.json.\n    if (labels.includes('ops-incident')) {\n      continue;\n    }\n\n    if (labels.includes('ai-implement') && !labels.includes('agent-dispatched')) {\n      actions.push({\n        json: {\n          route: 'dispatch_coding',\n          repoFullName: repo.repoFullName,\n          repoName: repo.repoName,\n          defaultBranch: repo.defaultBranch,\n          issueNumber: issue.number,\n          issueTitle: issue.title || '',\n          labels,\n        },\n      });\n      continue;\n    }\n\n    if (!labels.includes('triaged')) {\n      actions.push({\n        json: {\n          route: 'triage_with_bedrock',\n          repoFullName: repo.repoFullName,\n          repoName: repo.repoName,\n          defaultBranch: repo.defaultBranch,\n          issueNumber: issue.number,\n          issueTitle: issue.title || '',\n          issueBody: issue.body || '(no description)',\n          issueUrl: issue.html_url || '',\n          labels,\n        },\n      });\n    }\n  }\n}\n\nreturn actions;"
+        "jsCode": "const repos = $('Filter Repos (Exclude status)').all();\nconst responses = $('Fetch Open Issues per Repo').all();\nconst actions = [];\n\nfor (let i = 0; i < repos.length; i += 1) {\n  const repo = repos[i].json;\n  const res = responses[i]?.json ?? {};\n  const issues = Array.isArray(res.body) ? res.body : [];\n\n  for (const issue of issues) {\n    if (!issue || typeof issue.number !== 'number' || issue.pull_request || issue.state !== 'open') {\n      continue;\n    }\n    const labels = Array.isArray(issue.labels)\n      ? issue.labels.map((l) => (typeof l === 'string' ? l : l.name))\n      : [];\n\n    // Keep Server Ops incidents isolated, and stop automation once needs-human is set.\n    if (labels.includes('ops-incident') || labels.includes('needs-human')) {\n      continue;\n    }\n\n    if (labels.includes('ai-implement') && !labels.includes('agent-dispatched')) {\n      let passCount = 0;\n      if (labels.includes('agent-pass-3')) {\n        passCount = 3;\n      } else if (labels.includes('agent-pass-2')) {\n        passCount = 2;\n      } else if (labels.includes('agent-pass-1')) {\n        passCount = 1;\n      }\n\n      if (passCount >= 3) {\n        actions.push({\n          json: {\n            route: 'escalate_max_passes',\n            repoFullName: repo.repoFullName,\n            repoName: repo.repoName,\n            defaultBranch: repo.defaultBranch,\n            issueNumber: issue.number,\n            issueTitle: issue.title || '',\n            passCount,\n            labels,\n            commentBody:\n              'Reached the 3-pass automated limit without resolving this issue. Stopping automation and routing to `needs-human` for human review.',\n          },\n        });\n        continue;\n      }\n\n      actions.push({\n        json: {\n          route: 'dispatch_coding',\n          repoFullName: repo.repoFullName,\n          repoName: repo.repoName,\n          defaultBranch: repo.defaultBranch,\n          issueNumber: issue.number,\n          issueTitle: issue.title || '',\n          passNumber: passCount + 1,\n          labels,\n        },\n      });\n      continue;\n    }\n\n    if (!labels.includes('triaged')) {\n      actions.push({\n        json: {\n          route: 'triage_with_bedrock',\n          repoFullName: repo.repoFullName,\n          repoName: repo.repoName,\n          defaultBranch: repo.defaultBranch,\n          issueNumber: issue.number,\n          issueTitle: issue.title || '',\n          issueBody: issue.body || '(no description)',\n          issueUrl: issue.html_url || '',\n          labels,\n        },\n      });\n    }\n  }\n}\n\nreturn actions;"
       }
     },
     {
@@ -134,46 +134,67 @@
         "rules": {
           "values": [
             {
-              "outputKey": "triage_with_bedrock",
               "conditions": {
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict"
-                },
+                "combinator": "and",
                 "conditions": [
                   {
                     "leftValue": "={{ $json.route }}",
                     "operator": {
-                      "type": "string",
-                      "operation": "equals"
+                      "operation": "equals",
+                      "type": "string"
                     },
                     "rightValue": "triage_with_bedrock"
                   }
                 ],
-                "combinator": "and"
-              }
-            },
-            {
-              "outputKey": "dispatch_coding",
-              "conditions": {
                 "options": {
                   "caseSensitive": true,
                   "leftValue": "",
                   "typeValidation": "strict"
-                },
+                }
+              },
+              "outputKey": "triage_with_bedrock"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
                 "conditions": [
                   {
                     "leftValue": "={{ $json.route }}",
                     "operator": {
-                      "type": "string",
-                      "operation": "equals"
+                      "operation": "equals",
+                      "type": "string"
                     },
                     "rightValue": "dispatch_coding"
                   }
                 ],
-                "combinator": "and"
-              }
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "dispatch_coding"
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "escalate_max_passes"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                }
+              },
+              "outputKey": "escalate_max_passes"
             }
           ]
         },
@@ -396,7 +417,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ ref: $json.defaultBranch, inputs: { issue_number: String($json.issueNumber) } }) }}",
+        "jsonBody": "={{ JSON.stringify({ ref: $json.defaultBranch, inputs: { issue_number: String($json.issueNumber), pass_number: String($json.passNumber || 1) } }) }}",
         "options": {
           "response": {
             "response": {
@@ -422,7 +443,7 @@
       "position": [1248, 320],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const issue = $('Route Triage vs Dispatch').item.json;\nconst statusCode = $json.statusCode;\nconst ok = statusCode === 204 || statusCode === 200;\nconst commentBody = ok\n  ? `Dispatched \\`.github/workflows/agent-code.yml\\` on \\`${issue.repoFullName}\\` (branch \\`${issue.defaultBranch}\\`) using Amazon Bedrock. Watch the Actions tab for the resulting pull request.`\n  : `Could not dispatch \\`.github/workflows/agent-code.yml\\` on \\`${issue.repoFullName}\\` (HTTP ${statusCode ?? 'error'}). Ensure \\`.github/workflows/agent-code.yml\\` exists on \\`${issue.defaultBranch}\\` and the GitHub token has Actions write access.`;\nreturn {\n  json: {\n    repoFullName: issue.repoFullName,\n    issueNumber: issue.issueNumber,\n    labelToAdd: ok ? 'agent-dispatched' : 'needs-human',\n    commentBody,\n  },\n};"
+        "jsCode": "const issue = $('Route Triage vs Dispatch').item.json;\nconst passNumber = Number(issue.passNumber || 1);\nconst statusCode = $json.statusCode;\nconst ok = statusCode === 204 || statusCode === 200;\nconst commentBody = ok\n  ? `Dispatched \\`.github/workflows/agent-code.yml\\` on \\`${issue.repoFullName}\\` (pass ${passNumber}/3, branch \\`${issue.defaultBranch}\\`) using Amazon Bedrock. Watch the Actions tab for the resulting pull request.`\n  : `Could not dispatch \\`.github/workflows/agent-code.yml\\` on \\`${issue.repoFullName}\\` (pass ${passNumber}/3, HTTP ${statusCode ?? 'error'}). Ensure \\`.github/workflows/agent-code.yml\\` exists on \\`${issue.defaultBranch}\\` and the GitHub token has Actions write access.`;\nreturn {\n  json: {\n    repoFullName: issue.repoFullName,\n    issueNumber: issue.issueNumber,\n    labelsToAdd: ok ? ['agent-dispatched', `agent-pass-${passNumber}`] : ['needs-human'],\n    commentBody,\n  },\n};"
       }
     },
     {
@@ -455,7 +476,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ labels: [$json.labelToAdd] }) }}",
+        "jsonBody": "={{ JSON.stringify({ labels: $json.labelsToAdd }) }}",
         "options": {
           "timeout": 15000,
           "response": {
@@ -505,6 +526,93 @@
         "options": {
           "timeout": 15000
         }
+      },
+      "credentials": {
+        "githubApi": {
+          "name": "GitHub Repo Work Token"
+        }
+      }
+    },
+    {
+      "id": "b32b9253-7593-4d58-924f-46723f0c3b15",
+      "name": "Label Needs Human (Max Passes)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1024, 512],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "homeweb-n8n-triage"
+            }
+          ]
+        },
+        "jsonBody": "{\"labels\":[\"needs-human\"]}",
+        "method": "POST",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 15000
+        },
+        "sendBody": true,
+        "sendHeaders": true,
+        "specifyBody": "json",
+        "url": "={{ 'https://api.github.com/repos/' + $json.repoFullName + '/issues/' + $json.issueNumber + '/labels' }}"
+      },
+      "credentials": {
+        "githubApi": {
+          "name": "GitHub Repo Work Token"
+        }
+      }
+    },
+    {
+      "id": "5cc391fa-5f4d-4f0e-b246-943cae6a15f3",
+      "name": "Comment Max Passes Escalation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [1248, 512],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "homeweb-n8n-triage"
+            }
+          ]
+        },
+        "jsonBody": "={{ JSON.stringify({ body: $('Route Triage vs Dispatch').item.json.commentBody }) }}",
+        "method": "POST",
+        "nodeCredentialType": "githubApi",
+        "options": {
+          "timeout": 15000
+        },
+        "sendBody": true,
+        "sendHeaders": true,
+        "specifyBody": "json",
+        "url": "={{ 'https://api.github.com/repos/' + $('Route Triage vs Dispatch').item.json.repoFullName + '/issues/' + $('Route Triage vs Dispatch').item.json.issueNumber + '/comments' }}"
       },
       "credentials": {
         "githubApi": {
@@ -581,6 +689,13 @@
         [
           {
             "node": "Dispatch Bedrock Coding Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label Needs Human (Max Passes)",
             "type": "main",
             "index": 0
           }
@@ -680,6 +795,17 @@
         [
           {
             "node": "Comment Dispatch Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label Needs Human (Max Passes)": {
+      "main": [
+        [
+          {
+            "node": "Comment Max Passes Escalation",
             "type": "main",
             "index": 0
           }
