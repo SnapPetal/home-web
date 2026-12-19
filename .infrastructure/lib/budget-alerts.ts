@@ -7,6 +7,8 @@ import {
   Stack,
   type StackProps,
 } from "aws-cdk-lib";
+import * as budgets from "aws-cdk-lib/aws-budgets";
+import * as ce from "aws-cdk-lib/aws-ce";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
@@ -39,6 +41,9 @@ const handlerPath = path.join(
 export const BUDGET_STACK_NAME = "budget-stack";
 export const PERSONAL_BUDGET_NAME = "Personal Budget";
 export const PERSONAL_BUDGET_LIMIT_USD = "135";
+export const AI_MARKETPLACE_BUDGET_NAME = "AI Marketplace Monthly";
+export const AI_MARKETPLACE_BUDGET_LIMIT_USD = 25;
+export const COST_ANOMALY_THRESHOLD_USD = 5;
 
 const ACTUAL_NOTIFICATIONS = [
   {
@@ -60,7 +65,7 @@ export class BudgetStack extends Stack {
     super(scope, id, {
       ...props,
       description:
-        "Personal Budget at $135 a month, with ACTUAL email alerts at 60% and 100%.",
+        "Personal Budget ($135/month), AI Marketplace Monthly budget ($25/month), and daily AWS Cost Anomaly Detection ($5 spike).",
     });
 
     const fnLog = new logs.LogGroup(this, "PersonalBudgetFnLog", {
@@ -111,6 +116,115 @@ export class BudgetStack extends Stack {
         MonitoringTopicPrefix: `arn:aws:sns:${CONFIG.region}:${CONFIG.account}:nextcloud-monitoring-stack-NextcloudRecoveryTopic`,
         Notifications: ACTUAL_NOTIFICATIONS,
       },
+    });
+
+    // Dedicated AWS Marketplace budget ($25/month, $0/month monitoring-only)
+    // covering all Marketplace-billed AI models (Anthropic Claude on Bedrock,
+    // Stability AI, etc.) regardless of service name.
+    const emailSubscriber = [
+      {
+        subscriptionType: "EMAIL",
+        address: CONFIG.budgetAlertEmail,
+      },
+    ];
+    new budgets.CfnBudget(this, "AiMarketplaceBudget", {
+      budget: {
+        budgetName: AI_MARKETPLACE_BUDGET_NAME,
+        budgetType: "COST",
+        timeUnit: "MONTHLY",
+        budgetLimit: {
+          amount: AI_MARKETPLACE_BUDGET_LIMIT_USD,
+          unit: "USD",
+        },
+        metrics: ["UnblendedCost"],
+        filterExpression: {
+          and: [
+            {
+              dimensions: {
+                key: "BILLING_ENTITY",
+                values: ["AWS Marketplace"],
+              },
+            },
+            {
+              not: {
+                dimensions: {
+                  key: "RECORD_TYPE",
+                  values: ["Credit", "Refund"],
+                },
+              },
+            },
+          ],
+        },
+      },
+      notificationsWithSubscribers: [
+        {
+          notification: {
+            notificationType: "ACTUAL",
+            comparisonOperator: "GREATER_THAN",
+            threshold: 50,
+            thresholdType: "PERCENTAGE",
+          },
+          subscribers: emailSubscriber,
+        },
+        {
+          notification: {
+            notificationType: "ACTUAL",
+            comparisonOperator: "GREATER_THAN",
+            threshold: 80,
+            thresholdType: "PERCENTAGE",
+          },
+          subscribers: emailSubscriber,
+        },
+        {
+          notification: {
+            notificationType: "ACTUAL",
+            comparisonOperator: "GREATER_THAN",
+            threshold: 100,
+            thresholdType: "PERCENTAGE",
+          },
+          subscribers: emailSubscriber,
+        },
+        {
+          notification: {
+            notificationType: "FORECASTED",
+            comparisonOperator: "GREATER_THAN",
+            threshold: 100,
+            thresholdType: "PERCENTAGE",
+          },
+          subscribers: emailSubscriber,
+        },
+      ],
+    });
+
+    // Free AWS Cost Anomaly Detection across every AWS & Marketplace service
+    // (including Bedrock Claude editions) with a daily email alert on >= $5 spikes.
+    const anomalyMonitor = new ce.CfnAnomalyMonitor(
+      this,
+      "AwsServicesAnomalyMonitor",
+      {
+        monitorName: "HomeWeb AWS Services",
+        monitorType: "DIMENSIONAL",
+        monitorDimension: "SERVICE",
+      },
+    );
+
+    new ce.CfnAnomalySubscription(this, "AwsServicesAnomalySubscription", {
+      subscriptionName: "HomeWeb Daily Cost Anomaly Alert",
+      frequency: "DAILY",
+      monitorArnList: [anomalyMonitor.attrMonitorArn],
+      thresholdExpression: JSON.stringify({
+        Dimensions: {
+          Key: "ANOMALY_TOTAL_IMPACT_ABSOLUTE",
+          MatchOptions: ["GREATER_THAN_OR_EQUAL"],
+          Values: [String(COST_ANOMALY_THRESHOLD_USD)],
+        },
+      }),
+      subscribers: [
+        {
+          type: "EMAIL",
+          address: CONFIG.budgetAlertEmail,
+        },
+      ],
     });
   }
 }
