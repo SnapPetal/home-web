@@ -70,8 +70,6 @@
           "Resource": [
             "arn:aws:cloudformation:us-east-1:664759038511:stack/personal-site-stack/*",
             "arn:aws:cloudformation:us-east-1:664759038511:stack/vaultwarden-stack/*",
-            "arn:aws:cloudformation:us-east-1:664759038511:stack/opencloud-stack/*",
-            "arn:aws:cloudformation:us-east-1:664759038511:stack/onlyoffice-stack/*",
             "arn:aws:cloudformation:us-east-1:664759038511:stack/mailcow-stack/*",
             "arn:aws:cloudformation:us-east-1:664759038511:stack/homeassistant-stack/*"
           ],
@@ -131,40 +129,12 @@
         },
         {
           "Action": [
-            "cloudformation:DeleteStack",
-            "cloudformation:UpdateTerminationProtection",
-            "cloudformation:DescribeStackResources"
-          ],
-          "Resource": "arn:aws:cloudformation:us-east-1:664759038511:stack/nextcloud-monitoring-stack/*",
-          "Effect": "Allow",
-          "Sid": "DeleteRetiredMonitoringStack"
-        },
-        {
-          "Action": [
-            "cloudformation:ListExports",
-            "cloudformation:ListImports"
-          ],
-          "Resource": "*",
-          "Effect": "Allow",
-          "Sid": "ReadMonitoringStackExports"
-        },
-        {
-          "Action": [
             "budgets:ViewBudget",
             "budgets:ModifyBudget"
           ],
           "Resource": "arn:aws:budgets::664759038511:budget/*",
           "Effect": "Allow",
           "Sid": "SwitchBudgetAlertsToEmail"
-        },
-        {
-          "Action": [
-            "secretsmanager:GetSecretValue",
-            "secretsmanager:PutSecretValue"
-          ],
-          "Resource": "arn:aws:secretsmanager:us-east-1:664759038511:secret:personal-web/runtime-*",
-          "Effect": "Allow",
-          "Sid": "DropPersonalWebNextcloudKeys"
         },
         {
           "Action": "ecr:GetAuthorizationToken",
