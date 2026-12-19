@@ -511,13 +511,13 @@
     },
     {
       "id": "b1c02b82-499f-4da7-a4e2-398a6b581686",
-      "name": "Fetch PR Check Runs",
+      "name": "Fetch PR Workflow Runs",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [1472, 416],
       "parameters": {
         "method": "GET",
-        "url": "={{ 'https://api.github.com/repos/' + $('Route PR Lifecycle').item.json.repoFullName + '/commits/' + $('Route PR Lifecycle').item.json.headSha + '/check-runs?per_page=100' }}",
+        "url": "={{ 'https://api.github.com/repos/' + $('Route PR Lifecycle').item.json.repoFullName + '/actions/runs?head_sha=' + $('Route PR Lifecycle').item.json.headSha + '&per_page=100' }}",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "githubApi",
         "sendHeaders": true,
@@ -562,7 +562,7 @@
       "position": [1696, 416],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const prs = $('Route PR Lifecycle').all().filter((it) => it.json.stage === 'inspect_pr');\nconst issueRes = $('Fetch PR Linked Issue').all();\nconst commentRes = $('Fetch PR Comments').all();\nconst fileRes = $('Fetch PR Changed Files').all();\nconst checkRes = $('Fetch PR Check Runs').all();\n\nconst protectedPatterns = [\n  /user-access-stack\\.ts$/,\n  /personal-database-stack\\.ts$/,\n  /iam-stack\\.ts$/,\n  /github-deploy-access\\//,\n  /^\\.github\\/workflows\\//,\n  /deployment\\.jsonc$/,\n];\n\nconst out = [];\nfor (let i = 0; i < prs.length; i += 1) {\n  const pr = prs[i].json;\n  const issue = issueRes[i]?.json?.body;\n  if (!issue || issue.state !== 'open') continue;\n\n  const issueLabels = Array.isArray(issue.labels)\n    ? issue.labels.map((l) => (typeof l === 'string' ? l : l.name))\n    : [];\n  if (issueLabels.includes('needs-human') || issueLabels.includes('ai:hold')) continue;\n\n  let passCount = 1;\n  if (issueLabels.includes('agent-pass-3')) passCount = 3;\n  else if (issueLabels.includes('agent-pass-2')) passCount = 2;\n\n  const comments = Array.isArray(commentRes[i]?.json?.body) ? commentRes[i].json.body : [];\n  const files = Array.isArray(fileRes[i]?.json?.body) ? fileRes[i].json.body : [];\n  const filenames = files.map((f) => String(f?.filename || '')).filter(Boolean);\n  const checkRuns = Array.isArray(checkRes[i]?.json?.body?.check_runs) ? checkRes[i].json.body.check_runs : [];\n\n  const markerRegex = new RegExp(`<!-- n8n-bedrock-review: ${pr.headSha} verdict=(ready|changes|human) -->`);\n  let existingVerdict = null;\n  for (const c of comments) {\n    const m = markerRegex.exec(String(c?.body || ''));\n    if (m) existingVerdict = m[1];\n  }\n\n  if (!existingVerdict) {\n    out.push({\n      json: {\n        action: 'review_pr',\n        ...pr,\n        issueTitle: issue.title || '',\n        issueBody: issue.body || '',\n        issueLabels,\n        passCount,\n        filenames,\n      },\n    });\n    continue;\n  }\n\n  if (existingVerdict !== 'ready') continue;\n\n  const isLowRisk =\n    issueLabels.includes('agent-ready') &&\n    (issueLabels.includes('risk:low') || issueLabels.includes('R0') || issueLabels.includes('R1'));\n  if (!isLowRisk) continue;\n\n  const blockedFiles = filenames.filter((f) => protectedPatterns.some((re) => re.test(f)));\n  if (blockedFiles.length > 0) continue;\n\n  if (checkRuns.some((r) => r.status !== 'completed')) continue;\n  const failedChecks = checkRuns\n    .filter((r) => !['success', 'skipped', 'neutral'].includes(String(r.conclusion || '')))\n    .map((r) => r.name);\n\n  if (failedChecks.length > 0) {\n    const reachedMax = passCount >= 3;\n    out.push({\n      json: {\n        action: reachedMax ? 'escalate_human' : 'retry_pass',\n        ...pr,\n        passCount,\n        escalationComment: reachedMax\n          ? `PR #${pr.prNumber} failed CI (${failedChecks.join(', ')}) after 3 automated passes. Stopping automation and routing to \\`needs-human\\`.`\n          : `PR #${pr.prNumber} failed CI (${failedChecks.join(', ')}). Cleared \\`agent-dispatched\\` so n8n schedules the next automated pass (max 3 passes before human review).`,\n      },\n    });\n    continue;\n  }\n\n  out.push({\n    json: {\n      action: 'auto_merge',\n      ...pr,\n      passCount,\n    },\n  });\n}\n\nreturn out;"
+        "jsCode": "const prs = $('Route PR Lifecycle').all().filter((it) => it.json.stage === 'inspect_pr');\nconst issueRes = $('Fetch PR Linked Issue').all();\nconst commentRes = $('Fetch PR Comments').all();\nconst fileRes = $('Fetch PR Changed Files').all();\nconst runsRes = $('Fetch PR Workflow Runs').all();\n\nconst protectedPatterns = [\n  /user-access-stack\\.ts$/,\n  /personal-database-stack\\.ts$/,\n  /iam-stack\\.ts$/,\n  /github-deploy-access\\//,\n  /^\\.github\\/workflows\\//,\n  /deployment\\.jsonc$/,\n];\n\nconst out = [];\nfor (let i = 0; i < prs.length; i += 1) {\n  const pr = prs[i].json;\n  const issue = issueRes[i]?.json?.body;\n  if (!issue || issue.state !== 'open') continue;\n\n  const issueLabels = Array.isArray(issue.labels)\n    ? issue.labels.map((l) => (typeof l === 'string' ? l : l.name))\n    : [];\n  if (issueLabels.includes('needs-human') || issueLabels.includes('ai:hold')) continue;\n\n  let passCount = 1;\n  if (issueLabels.includes('agent-pass-3')) passCount = 3;\n  else if (issueLabels.includes('agent-pass-2')) passCount = 2;\n\n  const comments = Array.isArray(commentRes[i]?.json?.body) ? commentRes[i].json.body : [];\n  const files = Array.isArray(fileRes[i]?.json?.body) ? fileRes[i].json.body : [];\n  const filenames = files.map((f) => String(f?.filename || '')).filter(Boolean);\n  const runsStatus = Number(runsRes[i]?.json?.statusCode || 0);\n  const workflowRuns = Array.isArray(runsRes[i]?.json?.body?.workflow_runs)\n    ? runsRes[i].json.body.workflow_runs.filter(\n        (r) => String(r?.path || '') !== '.github/workflows/agent-code.yml',\n      )\n    : [];\n\n  const markerRegex = new RegExp(`<!-- n8n-bedrock-review: ${pr.headSha} verdict=(ready|changes|human) -->`);\n  let existingVerdict = null;\n  for (const c of comments) {\n    const m = markerRegex.exec(String(c?.body || ''));\n    if (m) existingVerdict = m[1];\n  }\n\n  if (!existingVerdict) {\n    out.push({\n      json: {\n        action: 'review_pr',\n        ...pr,\n        issueTitle: issue.title || '',\n        issueBody: issue.body || '',\n        issueLabels,\n        passCount,\n        filenames,\n      },\n    });\n    continue;\n  }\n\n  if (existingVerdict !== 'ready') continue;\n\n  const isLowRisk =\n    issueLabels.includes('agent-ready') &&\n    (issueLabels.includes('risk:low') || issueLabels.includes('R0') || issueLabels.includes('R1'));\n  if (!isLowRisk) continue;\n\n  const blockedFiles = filenames.filter((f) => protectedPatterns.some((re) => re.test(f)));\n  if (blockedFiles.length > 0) continue;\n\n  // Fail closed if GitHub Actions runs query did not succeed (e.g. 403/5xx)\n  if (runsStatus !== 200) continue;\n\n  if (workflowRuns.some((r) => r.status !== 'completed')) continue;\n  const failedChecks = workflowRuns\n    .filter((r) => !['success', 'skipped', 'neutral'].includes(String(r.conclusion || '')))\n    .map((r) => r.name || r.path || 'CI');\n\n  if (failedChecks.length > 0) {\n    const reachedMax = passCount >= 3;\n    out.push({\n      json: {\n        action: reachedMax ? 'escalate_human' : 'retry_pass',\n        ...pr,\n        passCount,\n        escalationComment: reachedMax\n          ? `PR #${pr.prNumber} failed CI (${failedChecks.join(', ')}) after 3 automated passes. Stopping automation and routing to \\`needs-human\\`.`\n          : `PR #${pr.prNumber} failed CI (${failedChecks.join(', ')}). Cleared \\`agent-dispatched\\` so n8n schedules the next automated pass (max 3 passes before human review).`,\n      },\n    });\n    continue;\n  }\n\n  out.push({\n    json: {\n      action: 'auto_merge',\n      ...pr,\n      passCount,\n    },\n  });\n}\n\nreturn out;"
       }
     },
     {
@@ -1480,14 +1480,14 @@
       "main": [
         [
           {
-            "node": "Fetch PR Check Runs",
+            "node": "Fetch PR Workflow Runs",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Fetch PR Check Runs": {
+    "Fetch PR Workflow Runs": {
       "main": [
         [
           {

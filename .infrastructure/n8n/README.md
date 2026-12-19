@@ -51,7 +51,7 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
      - **Auto-open PR**: Any pushed `agent/issue-<N>` branch with commits ahead of `main` and an open issue `#<N>` automatically gets a PR opened (`Closes #<N>`), immediately triggering the repo's CI checks.
      - **1M Bedrock Review**: Any open non-draft `agent/issue-<N>` PR explicitly tied to an issue (standalone PRs not tied to an issue are ignored) is reviewed once per `headSha` by **Bedrock Claude Sonnet 5.5** (`us.anthropic.claude-sonnet-5-5`, 1M-token context window) using the full PR diff and repo `AGENTS.md`, posting a review comment tagged `<!-- n8n-bedrock-review: <headSha> verdict=<verdict> -->`.
      - **3-pass enforcement**: `Changes requested` or CI failures clear `agent-dispatched` on passes 1–2 so `github-issue-triage.json` triggers the next pass, or escalate to `needs-human` on pass 3. `Human review required` escalates to `needs-human` immediately.
-     - **Deterministic Auto-Merge**: When the latest `headSha` has `verdict=ready`, the linked issue is `agent-ready` + `risk:low` (no `needs-human`/`ai:hold`), no protected paths are touched (`user-access-stack.ts`, `personal-database-stack.ts`, `iam-stack.ts`, `github-deploy-access/`, `.github/workflows/`, `deployment.jsonc`), and all CI check-runs passed, n8n squash-merges the PR (triggering `Deploy` on `main`), deletes `agent/issue-<N>`, and closes issue `#<N>`.
+     - **Deterministic Auto-Merge**: When the latest `headSha` has `verdict=ready`, the linked issue is `agent-ready` + `risk:low` (no `needs-human`/`ai:hold`), no protected paths are touched (`user-access-stack.ts`, `personal-database-stack.ts`, `iam-stack.ts`, `github-deploy-access/`, `.github/workflows/`, `deployment.jsonc`), and all GitHub Actions workflow runs for `headSha` passed, n8n squash-merges the PR (triggering `Deploy` on `main`), deletes `agent/issue-<N>`, and closes issue `#<N>`.
 
 ### Label Reference
 
@@ -112,8 +112,8 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
    - **Lane 2 — Repo Work Triage & Coding (`github-issue-triage.json`, all `SnapPetal/*` except `status`)**:
      1. **GitHub Repo Work Token** (`GitHub API` credential: User `SnapPetal`, Access Token
         = fine-grained PAT with `Issues: Read & Write`, `Actions: Read & Write`,
-        `Contents: Read & Write`, `Pull requests: Read & Write`, and `Checks: Read-only`
-        across active `SnapPetal/*` repositories excluding `SnapPetal/status` and
+        `Contents: Read & Write`, and `Pull requests: Read & Write` across active
+        `SnapPetal/*` repositories excluding `SnapPetal/status` and
         `SnapPetal/agent-workflows`).
      2. **AWS Bedrock Work Triage (`n8n-triage-bedrock`)** (`AWS` credential from Secrets
         Manager `n8n/triage-bedrock-credentials`, region `us-east-1`). Dedicated Bedrock
