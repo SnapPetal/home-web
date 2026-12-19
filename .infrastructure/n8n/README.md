@@ -8,6 +8,57 @@ SQLite stays on `/n8n-data` (covered by daily Lightsail snapshots at 08:00 UTC)
 so n8n remains independent of `personal-database` and can continue monitoring
 and opening GitHub incidents if Postgres goes down.
 
+## How It Works
+
+Two strictly separated n8n workflows run every 5 minutes on `https://n8n.thonbecker.biz` (outbound polling only—zero public webhook endpoints, protected behind Cloudflare Zero Trust `Personal administrator` only).
+
+### Lane 1 — Server Ops (`server-monitor.json`, `SnapPetal/status` only)
+
+Keeps `status.thonbecker.biz` (`SnapPetal/status`, Upptime) running untouched while automatically verifying, recovering, resolving, or escalating outages:
+
+1. **Poll**: Every 5 minutes, fetches open issues from `SnapPetal/status` using `GitHub Server Ops Token`.
+2. **Verify health**: Matches each issue to its service catalog entry and probes the live endpoint up to 3 times (`5s` backoff).
+3. **Auto-resolve**: If the live probe returns an expected status (e.g. `200` on `vault.thonbecker.biz/api/alive`), comments the verified recovery timestamp and closes the `SnapPetal/status` issue.
+4. **Maintenance suppression**: Between `02:00–04:45 America/Chicago` (nightly `unattended-upgrades` reboots and Sunday `04:15` SSM patching), confirmed outages are skipped rather than rebooted or escalated.
+5. **Deterministic recovery (max 1 reboot)**: Outside the maintenance window, if a Lightsail VM host (`personal-web`, `vaultwarden`, `mailcow`, `homeassistant`) is down and does **not** have the `auto-rebooted` label, calls `Lightsail.RebootInstance` using `n8n-recovery` (never attached to any AI node), adds `auto-rebooted`, and comments on the `status` issue.
+6. **Log diagnostics & escalation**: If a VM remains down on the next check after `auto-rebooted` (or a container service `ente`/`searxng` or static site is down) and does not yet have `escalated`:
+   - Collects read-only logs (`Homeweb-CollectDiagnostics` over SSM for VMs, `Lightsail.GetContainerLog` for containers) using `n8n-recovery`.
+   - Scrubs `Bearer` tokens and AWS key patterns (`AKIA`/`ASIA`).
+   - Sends scrubbed logs to the dedicated **Ops Diagnostics Agent** (`n8n-ops-bedrock`, Bedrock Claude Sonnet) for root-cause analysis.
+   - Opens one escalation issue in `SnapPetal/home-web` labeled `ops-incident`, `incident`, `needs-human`, `service:<name>`, and adds `escalated` + link comment on `SnapPetal/status`.
+
+### Lane 2 — Repo Work (`github-issue-triage.json`, all active `SnapPetal/*` except `status`)
+
+Automates issue triage, coding dispatch, and PR review across active non-fork `SnapPetal/*` repositories (`home-web`, `bible-verse`, `cdk-simplewebsite-deploy`, `cloudflare-os-personal`, `faith-home-restoration-web`, `legacy-nursery`, `personal-web`):
+
+1. **Poll & isolate**: Every 5 minutes, lists active `SnapPetal/*` repos using `GitHub Repo Work`, excludes `SnapPetal/status`, and skips pull requests and `ops-incident` issues.
+2. **Triage untriaged issues** (issues without `triaged`):
+   - Fetches the repo's `AGENTS.md` (if present).
+   - Calls the dedicated **Work Triage Agent** (`n8n-triage-bedrock`, Bedrock Claude Haiku) to classify the issue (`agent-ready`, `needs-human`, or `needs-info`) and rate risk (`low`, `medium`, `high`).
+   - Applies a programmatic safety override: any issue mentioning `PersonalDatabaseStack`, `personal-database`, `iam-stack`, `user-access-stack`, `GenerateSecretString`, `encryptionKey`, `rsa_key`, `DeleteInstance`, `Organizations`, or carrying `incident`/`auto-rebooted` is forced to `needs-human`.
+   - Posts the triage summary and proposed plan as a comment and applies labels:
+     - `agent-ready` + `risk: low` → adds `triaged`, `agent-ready`, and **auto-adds `ai-implement`**.
+     - `agent-ready` + `risk: medium`/`high` → adds `triaged`, `agent-ready` (waits for you to add `ai-implement` manually).
+     - `needs-human` / `needs-info` → adds `triaged` + classification (human review required).
+3. **Dispatch Bedrock coding agent**: On the next 5-minute poll, any open issue with `ai-implement` and without `agent-dispatched` triggers `.github/workflows/agent-code.yml` via `workflow_dispatch`, adds `agent-dispatched`, and comments the dispatch status.
+4. **Code & PR review in GitHub Actions**:
+   - `.github/workflows/agent-code.yml` assumes OIDC role `GitHubActionsCodingAgentBedrock`, runs Claude Code on Amazon Bedrock on branch `agent/issue-<N>`, runs the repo's tests/checks, and opens a PR against `main` (`Closes #<N>`).
+   - `.github/workflows/agent-review.yml` assumes the separate read-only OIDC role `GitHubActionsReviewAgentBedrock` and posts a review verdict (**Ready for human merge** or **Changes requested**) without editing code or auto-merging.
+
+### Label Reference
+
+| Label | Lane | Added By | Meaning |
+| --- | --- | --- | --- |
+| `auto-rebooted` | Server Ops | n8n | One automatic Lightsail reboot was already attempted on this outage. |
+| `escalated` | Server Ops | n8n | Logs were diagnosed and an `ops-incident` issue was opened in `home-web`. |
+| `ops-incident` | Server Ops | n8n | Infrastructure outage escalation in `home-web` (ignored by Repo Work lane). |
+| `triaged` | Repo Work | n8n | Issue has been evaluated by the Bedrock Work Triage Agent. |
+| `agent-ready` | Repo Work | n8n | Safe for autonomous PR implementation. |
+| `needs-human` | Repo Work | n8n | Requires human engineering/approval (or hit a safety override). |
+| `needs-info` | Repo Work | n8n | Needs clarification before implementation. |
+| `ai-implement` | Repo Work | n8n (`low` risk) or human | Approved to dispatch `.github/workflows/agent-code.yml` on Bedrock. |
+| `agent-dispatched` | Repo Work | n8n | `agent-code.yml` was dispatched (prevents duplicate dispatches). |
+
 ## First-time rollout
 
 1. **Deploy `ssm-stack` and `n8n-stack`** (runs automatically on merge to `main`,
@@ -67,8 +118,9 @@ and opening GitHub incidents if Postgres goes down.
      - `github-issue-triage.json` — polls open issues across all active
        `SnapPetal/*` repositories **except `SnapPetal/status`** (and skips
        `ops-incident` issues) every 5 minutes, triages with the dedicated Work
-       Triage Agent (`n8n-triage-bedrock`), and dispatches
-       `.github/workflows/agent-code.yml` when you add the `ai-implement` label.
+       Triage Agent (`n8n-triage-bedrock`), auto-labels low-risk `agent-ready`
+       issues with `ai-implement` (medium/high risk wait for manual
+       `ai-implement`), and dispatches `.github/workflows/agent-code.yml`.
        Opened `agent/*` PRs are reviewed by the separate read-only
        `.github/workflows/agent-review.yml` workflow.
    - Select the matching credentials in each node and activate both workflows.
