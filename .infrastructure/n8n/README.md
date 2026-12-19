@@ -27,9 +27,9 @@ Keeps `status.thonbecker.biz` (`SnapPetal/status`, Upptime) running untouched wh
    - Sends scrubbed logs to the dedicated **Ops Diagnostics Agent** (`n8n-ops-bedrock`, Bedrock Claude Sonnet) for root-cause analysis.
    - Opens one escalation issue in `SnapPetal/home-web` labeled `ops-incident`, `incident`, `needs-human`, `service:<name>`, and adds `escalated` + link comment on `SnapPetal/status`.
 
-### Lane 2 — Repo Work (`github-issue-triage.json`, all active `SnapPetal/*` except `status`)
+### Lane 2 — Repo Work (`github-issue-triage.json` + `pr-lifecycle-review.json`, all active `SnapPetal/*` except `status`)
 
-Automates issue triage, coding dispatch, and PR review across active non-fork `SnapPetal/*` repositories (`home-web`, `bible-verse`, `cdk-simplewebsite-deploy`, `cloudflare-os-personal`, `faith-home-restoration-web`, `legacy-nursery`, `personal-web`):
+Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and low-risk auto-merge across active non-fork `SnapPetal/*` repositories (`home-web`, `bible-verse`, `cdk-simplewebsite-deploy`, `cloudflare-os-personal`, `faith-home-restoration-web`, `legacy-nursery`, `personal-web`):
 
 1. **Poll & isolate**: Every 5 minutes, lists active `SnapPetal/*` repos using `GitHub Repo Work`, excludes `SnapPetal/status`, and skips pull requests and `ops-incident` issues.
 2. **Triage untriaged issues** (issues without `triaged`):
@@ -43,13 +43,15 @@ Automates issue triage, coding dispatch, and PR review across active non-fork `S
 3. **Dispatch Bedrock coding agent (max 3 passes)**: On the next 5-minute poll, any open issue with `ai-implement`, without `agent-dispatched`, and without `needs-human` checks its pass labels (`agent-pass-1`, `agent-pass-2`, `agent-pass-3`):
    - **Passes 1–3**: Dispatches `.github/workflows/agent-code.yml` with `pass_number` (`1`, `2`, or `3`), adds `agent-dispatched` + `agent-pass-<N>`, and comments the pass number.
    - **After 3 passes**: Stops all automation, adds `needs-human`, and comments that the 3-pass automated limit was reached.
-4. **Code & PR review in GitHub Actions (global reusable workflows)**:
-   - Global defaults live centrally in **`SnapPetal/agent-workflows`** (public, zero secrets): `.github/workflows/agent-code-reusable.yml` and `.github/workflows/agent-review-reusable.yml`. Each repo only keeps ~30-line caller stubs declaring its toolchain capability and optional per-repo overrides (`allow_auto_merge`, `max_passes`, `max_turns`, `bedrock_model`, `require_linked_issue`, `extra_safety_rules`, `extra_review_rules`, `extra_protected_paths`) plus its own `AGENTS.md`.
-   - `agent-code-reusable.yml` rejects `pass_number > max_passes`, assumes OIDC role `GitHubActionsCodingAgentBedrock`, runs Claude Code on Amazon Bedrock (`us.anthropic.claude-sonnet-4-6`, `--max-turns 50`) on branch `agent/issue-<N>` (iterating on existing PR review comments/CI failures on passes 2–3), runs the repo's tests/checks, and opens/updates a PR against `main` (`Closes #<N>`). If a pass fails before `max_passes`, it clears `agent-dispatched` so n8n triggers the next pass; on the final pass failure, it adds `needs-human`.
-   - `agent-review-reusable.yml` assumes the separate read-only OIDC role `GitHubActionsReviewAgentBedrock`, runs Claude Code on Amazon Bedrock with the **1M-token context window** (`us.anthropic.claude-sonnet-4-6[1m]`), and reviews only non-draft `agent/issue-*` PRs explicitly tied to a GitHub issue (`closingIssuesReferences` / `Closes #N`, `Fixes #N`, `Resolves #N`). PRs not tied to an issue are ignored. Its verdict controls the loop:
-     - **`Ready to merge`**: If `allow_auto_merge` is enabled, the linked issue is `agent-ready` + `risk:low` (no `needs-human`/`ai:hold`), and the diff touches no protected IAM/DB/workflow paths (`user-access-stack.ts`, `personal-database-stack.ts`, `iam-stack.ts`, `github-deploy-access/`, `.github/workflows/`, plus repo `extra_protected_paths`), a separate deterministic **`Auto-Merge Low-Risk PR`** job waits for all CI checks to pass and squash-merges the PR (deleting the `agent/issue-<N>` branch and closing the issue). Medium/high-risk or protected-path PRs stay open for human merge.
-     - **`Changes requested`**: Clears `agent-dispatched` on passes 1–2 so n8n schedules the next pass, or escalates to `needs-human` once `agent-pass-<max_passes>` is set.
-     - **`Human review required`**: Security/IAM/retention/policy violations escalate immediately to `needs-human` without burning remaining passes.
+4. **Sandboxed Coding in GitHub Actions (`agent-code.yml` via `SnapPetal/agent-workflows`)**:
+   - Each repo keeps only a thin ~30-line `.github/workflows/agent-code.yml` caller referencing `SnapPetal/agent-workflows/.github/workflows/agent-code-reusable.yml@main` (declaring its toolchain and verification commands).
+   - Runs Claude Code on Amazon Bedrock (`us.anthropic.claude-sonnet-4-6`, `--max-turns 50`, OIDC role `GitHubActionsCodingAgentBedrock`) inside a fresh disposable GitHub runner, verifies tests/builds, and pushes branch `agent/issue-<N>` (iterating on existing PR review comments/CI failures on passes 2–3).
+5. **Centralized PR Creation, 1M Bedrock Review & Auto-Merge in n8n (`pr-lifecycle-review.json`)**:
+   - Every 5 minutes, n8n polls the 7 active repos using `GitHub Repo Work` PAT (no `AGENT_PR_TOKEN` secrets and no per-repo `agent-review.yml` files needed):
+     - **Auto-open PR**: Any pushed `agent/issue-<N>` branch with commits ahead of `main` and an open issue `#<N>` automatically gets a PR opened (`Closes #<N>`), immediately triggering the repo's CI checks.
+     - **1M Bedrock Review**: Any open non-draft `agent/issue-<N>` PR explicitly tied to an issue (standalone PRs not tied to an issue are ignored) is reviewed once per `headSha` by **Bedrock Claude Sonnet 5.5** (`us.anthropic.claude-sonnet-5-5`, 1M-token context window) using the full PR diff and repo `AGENTS.md`, posting a review comment tagged `<!-- n8n-bedrock-review: <headSha> verdict=<verdict> -->`.
+     - **3-pass enforcement**: `Changes requested` or CI failures clear `agent-dispatched` on passes 1–2 so `github-issue-triage.json` triggers the next pass, or escalate to `needs-human` on pass 3. `Human review required` escalates to `needs-human` immediately.
+     - **Deterministic Auto-Merge**: When the latest `headSha` has `verdict=ready`, the linked issue is `agent-ready` + `risk:low` (no `needs-human`/`ai:hold`), no protected paths are touched (`user-access-stack.ts`, `personal-database-stack.ts`, `iam-stack.ts`, `github-deploy-access/`, `.github/workflows/`, `deployment.jsonc`), and all CI check-runs passed, n8n squash-merges the PR (triggering `Deploy` on `main`), deletes `agent/issue-<N>`, and closes issue `#<N>`.
 
 ### Label Reference
 
@@ -109,8 +111,10 @@ Automates issue triage, coding dispatch, and PR review across active non-fork `S
         identity for the Ops Diagnostics Agent that analyzes scrubbed host/container logs.
    - **Lane 2 — Repo Work Triage & Coding (`github-issue-triage.json`, all `SnapPetal/*` except `status`)**:
      1. **GitHub Repo Work Token** (`GitHub API` credential: User `SnapPetal`, Access Token
-        = fine-grained PAT with `Issues: Read & Write`, `Actions: Read & Write`, and
-        `Contents: Read` across `SnapPetal/*` repositories excluding `SnapPetal/status`).
+        = fine-grained PAT with `Issues: Read & Write`, `Actions: Read & Write`,
+        `Contents: Read & Write`, `Pull requests: Read & Write`, and `Checks: Read-only`
+        across active `SnapPetal/*` repositories excluding `SnapPetal/status` and
+        `SnapPetal/agent-workflows`).
      2. **AWS Bedrock Work Triage (`n8n-triage-bedrock`)** (`AWS` credential from Secrets
         Manager `n8n/triage-bedrock-credentials`, region `us-east-1`). Dedicated Bedrock
         identity for classifying feature/bug issues.

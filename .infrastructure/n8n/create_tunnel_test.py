@@ -137,6 +137,31 @@ class N8nWorkflowTest(unittest.TestCase):
         self.assertIn("us.anthropic.claude-", raw_text)
         self.assertIn("agent-code.yml", raw_text)
 
+    def test_pr_lifecycle_workflow_isolates_work_lane_and_uses_1m_review(self) -> None:
+        data = json.loads(
+            (WORKFLOW_DIR / "pr-lifecycle-review.json").read_text(encoding="utf-8")
+        )
+        node_names = {node["name"] for node in data["nodes"]}
+        self.assertIn("Plan PR Open & Review Actions", node_names)
+        self.assertIn("Create Pull Request", node_names)
+        self.assertIn("AWS Bedrock 1M PR Review Agent (Sonnet 5.5)", node_names)
+        self.assertIn("Squash Merge Low-Risk PR", node_names)
+        self.assertIn("Close Resolved Issue", node_names)
+
+        for node in data["nodes"]:
+            self.assertNotIn("webhook", node["type"].lower())
+
+        raw_text = json.dumps(data)
+        self.assertNotIn("RebootInstance", raw_text)
+        self.assertNotIn("n8n-recovery", raw_text)
+        self.assertNotIn("n8n-ops-bedrock", raw_text)
+        self.assertNotIn("GitHub Server Ops Token", raw_text)
+        self.assertIn("n8n-triage-bedrock", raw_text)
+        self.assertIn("GitHub Repo Work Token", raw_text)
+        self.assertIn("us.anthropic.claude-sonnet-5-5", raw_text)
+        self.assertIn("n8n-bedrock-review:", raw_text)
+        self.assertIn("needs-human", raw_text)
+
 
 if __name__ == "__main__":
     unittest.main()
