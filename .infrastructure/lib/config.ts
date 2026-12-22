@@ -201,7 +201,7 @@ export const CONFIG = {
      * The `mailcow-update-check` job in `.github/workflows/deploy.yml` opens a
      * PR when this is not the latest release. That PR does not run update.sh.
      */
-    gitRef: "2026-11b",
+    gitRef: "2026-12a",
     mailboxes: ["thon@thonbecker.biz", "wendy@thonbecker.biz"],
     /**
      * Policy mailcow serves at https://mta-sts.thonbecker.biz/.well-known/mta-sts.txt.
