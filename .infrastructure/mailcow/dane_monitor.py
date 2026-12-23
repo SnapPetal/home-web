@@ -87,7 +87,27 @@ def main():
         help="tried before declaring DNSSEC/mail broken if the primary fails",
     )
     parser.add_argument("--expect-tlsa", action="store_true")
+    parser.add_argument(
+        "--attempts", type=int, default=3,
+        help="sustained-failure gate: only fail after this many attempts",
+    )
+    parser.add_argument("--retry-delay", type=int, default=60)
     args = parser.parse_args()
+    for attempt in range(1, args.attempts + 1):
+        if run_once(args) == 0:
+            return 0
+        if attempt < args.attempts:
+            print(
+                f"Attempt {attempt}/{args.attempts} failed; "
+                f"waiting {args.retry_delay}s before retry",
+                file=sys.stderr,
+            )
+            time.sleep(args.retry_delay)
+    print(f"Mailcow monitoring failed all {args.attempts} attempts", file=sys.stderr)
+    return 1
+
+
+def run_once(args):
     try:
         monitor(args.resolver, args.expect_tlsa)
     except (VerificationError, OSError, subprocess.SubprocessError) as primary_error:
