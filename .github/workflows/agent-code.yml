@@ -18,6 +18,10 @@ on:
         default: ""
         type: string
 
+concurrency:
+  group: agent-code-${{ inputs.issue_number }}
+  cancel-in-progress: false
+
 jobs:
   code:
     uses: SnapPetal/agent-workflows/.github/workflows/agent-code-reusable.yml@main

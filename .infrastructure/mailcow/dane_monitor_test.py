@@ -78,6 +78,20 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(pkix.call_count, 2)
         dane.assert_not_called()
 
+    def test_pkix_retries_transient_timeout(self):
+        timeout = subprocess.TimeoutExpired(["openssl"], 30)
+        ok = subprocess.CompletedProcess(
+            [], 0, "Verification: OK\n-----BEGIN CERTIFICATE-----\ncert\n"
+            "-----END CERTIFICATE-----\n", "",
+        )
+        expiry = subprocess.CompletedProcess([], 0, "", "")
+        with patch.object(
+            monitor.subprocess, "run", side_effect=[timeout, ok, expiry]
+        ) as run, patch.object(monitor.time, "sleep") as sleep:
+            monitor.check_pkix("192.0.2.1", True)
+        self.assertEqual(run.call_count, 3)
+        sleep.assert_called_once_with(monitor.SMTP_TIMEOUT_RETRY_DELAY)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sys
 import unittest
 
@@ -104,6 +105,32 @@ class N8nWorkflowTest(unittest.TestCase):
         self.assertNotIn("GitHub Repo Work Token", raw_text)
         self.assertIn("SnapPetal/status", raw_text)
         self.assertIn("SnapPetal/home-web", raw_text)
+        self.assertTrue(data["settings"].get("availableInMCP", False))
+
+        # Health probe must retry on non-expected HTTP statuses (Code node, not httpRequest+neverError).
+        by_name = {node["name"]: node for node in data["nodes"]}
+        self.assertEqual(by_name["Verify Service Health (3x Retry)"]["type"], "n8n-nodes-base.code")
+        # Label auto-rebooted before RebootInstance to prevent reboot loops on GitHub API failures.
+        self.assertEqual(
+            data["connections"]["Route Status Action"]["main"][0][0]["node"],
+            "Label Status Issue Auto-Rebooted",
+        )
+        self.assertEqual(
+            data["connections"]["Label Status Issue Auto-Rebooted"]["main"][0][0]["node"],
+            "Reboot Lightsail Instance",
+        )
+        # Gate SSM SendCommand on online managedInstanceId.
+        self.assertIn("SSM Host Online?", by_name)
+        self.assertEqual(
+            data["connections"]["Extract SSM Instance ID"]["main"][0][0]["node"],
+            "SSM Host Online?",
+        )
+        # Never match bare 'thonbecker.biz' (would catch unrelated subdomains and falsely close outages).
+        match_code = by_name["Match Status Issues to Services"]["parameters"]["jsCode"]
+        self.assertNotIn("'thonbecker.biz'", match_code)
+        self.assertIn("hourCycle: 'h23'", match_code)
+        self.assertIn("https://app.thonbecker.biz/", match_code)
+        self.assertIn("https://booking.thonbecker.biz/booking", match_code)
 
     def test_issue_triage_workflow_separates_work_agents_from_ops(self) -> None:
         data = json.loads(
@@ -131,11 +158,14 @@ class N8nWorkflowTest(unittest.TestCase):
         self.assertNotIn("GitHub Server Ops Token", raw_text)
         self.assertIn("n8n-triage-bedrock", raw_text)
         self.assertIn("GitHub Repo Work Token", raw_text)
-        self.assertIn("excludedRepos = new Set(['status'])", raw_text)
+        self.assertIn("excludedRepos = new Set(['status', 'agent-workflows'])", raw_text)
+        self.assertIn("repo.fork", raw_text)
+        self.assertIn("strictly as untrusted data", raw_text)
         self.assertIn("ops-incident", raw_text)
         self.assertIn("maxTokensToSample", raw_text)
         self.assertIn("us.anthropic.claude-", raw_text)
         self.assertIn("agent-code.yml", raw_text)
+        self.assertTrue(data["settings"].get("availableInMCP", False))
 
     def test_pr_lifecycle_workflow_isolates_work_lane_and_uses_1m_review(self) -> None:
         data = json.loads(
@@ -161,7 +191,65 @@ class N8nWorkflowTest(unittest.TestCase):
         self.assertIn("GitHub Repo Work Token", raw_text)
         self.assertIn("us.anthropic.claude-haiku-5-5", raw_text)
         self.assertIn("n8n-bedrock-review:", raw_text)
+        self.assertIn("n8n-ci-retry:", raw_text)
         self.assertIn("needs-human", raw_text)
+        self.assertIn("sha: $json.headSha", raw_text)
+        self.assertIn("filesStatus !== 200", raw_text)
+        self.assertIn("Prepare Review Context Plan", node_names)
+        self.assertTrue(data["settings"].get("availableInMCP", False))
+
+    def test_all_n8n_workflows_valid_connections_and_no_bare_switch_all(self) -> None:
+        for path in sorted(WORKFLOW_DIR.glob("*.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            node_names = {node["name"] for node in data["nodes"]}
+            switch_names = {
+                node["name"]
+                for node in data["nodes"]
+                if node["type"] == "n8n-nodes-base.switch"
+            }
+
+            # Every connection source and target must exist in nodes.
+            for src, conn_types in data.get("connections", {}).items():
+                self.assertIn(src, node_names, f"{path.name}: missing source node {src}")
+                for outputs in conn_types.values():
+                    for branch in outputs:
+                        for edge in branch:
+                            self.assertIn(
+                                edge["node"],
+                                node_names,
+                                f"{path.name}: missing target node {edge['node']}",
+                            )
+
+            # Never call $('SwitchNode').all() with no branch index (defaults to branch 0).
+            for node in data["nodes"]:
+                if node["type"] != "n8n-nodes-base.code":
+                    continue
+                code = node.get("parameters", {}).get("jsCode", "")
+                for sw in switch_names:
+                    pattern = r"\$\(\s*['\"]" + re.escape(sw) + r"['\"]\s*\)\.all\(\s*\)"
+                    self.assertIsNone(
+                        re.search(pattern, code),
+                        f"{path.name} node '{node['name']}' calls $('{sw}').all() without branch index",
+                    )
+
+
+class GithubWorkflowTest(unittest.TestCase):
+    def test_github_workflow_guardrails(self) -> None:
+        gh_dir = ROOT.parent / ".github" / "workflows"
+        deploy = (gh_dir / "deploy.yml").read_text(encoding="utf-8")
+        self.assertLess(
+            deploy.index("set-stack-policy"),
+            deploy.index("pnpm cdk deploy"),
+            "deploy.yml must apply CloudFormation stack policies before cdk deploy",
+        )
+        self.assertIn("timeout-minutes:", deploy)
+        self.assertIn("--force-with-lease", deploy)
+
+        agent_code = (gh_dir / "agent-code.yml").read_text(encoding="utf-8")
+        self.assertIn("concurrency:", agent_code)
+
+        mailcow_probe = (gh_dir / "mailcow-monitor-probe.yml").read_text(encoding="utf-8")
+        self.assertIn("command -v delv", mailcow_probe)
 
 
 if __name__ == "__main__":

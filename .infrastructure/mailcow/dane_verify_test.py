@@ -205,6 +205,41 @@ class DaneVerificationTests(unittest.TestCase):
             self.assertEqual(dane.main(), 1)
         verify.assert_not_called()
 
+    def test_transient_resolver_failure_falls_back_to_next_resolver(self):
+        timeout = subprocess.TimeoutExpired(["delv"], 30)
+        ok = subprocess.CompletedProcess(
+            [], 0, "; fully validated\nexample.com. 300 IN MX 10 mail.example.com.\n", ""
+        )
+        with patch.object(
+            dane.subprocess, "run", side_effect=[timeout, timeout, timeout, ok]
+        ) as run, patch.object(dane.time, "sleep"):
+            answers = dane.validated_answer("example.com", "MX", "1.1.1.1,8.8.8.8")
+        self.assertEqual(answers, [["10", "mail.example.com."]])
+        self.assertEqual(run.call_args_list[0].args[0][1], "@1.1.1.1")
+        self.assertEqual(run.call_args_list[3].args[0][1], "@8.8.8.8")
+
+    def test_unsigned_answer_does_not_fall_back_to_next_resolver(self):
+        unsigned = subprocess.CompletedProcess(
+            [], 0, "; unsigned answer\nexample.com. 300 IN MX 10 mail.example.com.\n", ""
+        )
+        with patch.object(dane.subprocess, "run", return_value=unsigned) as run, patch.object(
+            dane.time, "sleep"
+        ) as sleep:
+            with self.assertRaises(dane.VerificationError):
+                dane.validated_answer("example.com", "MX", "1.1.1.1,8.8.8.8")
+        self.assertEqual(run.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_verify_smtp_retries_transient_timeout(self):
+        timeout = subprocess.TimeoutExpired(["openssl"], 30)
+        ok = subprocess.CompletedProcess([], 0, "Verification: OK\n", "")
+        with patch.object(dane.subprocess, "run", side_effect=[timeout, ok]) as run, patch.object(
+            dane.time, "sleep"
+        ) as sleep:
+            dane.verify_smtp("mail.thonbecker.biz", "192.0.2.1", ["3 1 1 " + "ab" * 32])
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_called_once_with(dane.SMTP_TIMEOUT_RETRY_DELAY)
+
 
 if __name__ == "__main__":
     unittest.main()

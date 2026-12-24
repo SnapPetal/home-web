@@ -10,6 +10,9 @@ import sys
 import time
 
 DELV_RETRY_DELAYS = (2, 5)
+DEFAULT_RESOLVERS = "1.1.1.1,8.8.8.8,9.9.9.9"
+SMTP_TIMEOUT_RETRIES = 2
+SMTP_TIMEOUT_RETRY_DELAY = 3
 
 
 class VerificationError(Exception):
@@ -31,7 +34,17 @@ def _delv_error_detail(result):
     return "missing DNSSEC validation"
 
 
-def validated_answer(name, record_type, resolver, allow_absent=False):
+def _parse_resolvers(resolver):
+    if isinstance(resolver, (list, tuple)):
+        resolvers = [str(r).strip() for r in resolver if str(r).strip()]
+    else:
+        resolvers = [r.strip() for r in str(resolver).split(",") if r.strip()]
+    if not resolvers:
+        raise VerificationError("at least one DNS resolver is required")
+    return resolvers
+
+
+def _validated_answer_single(name, record_type, resolver, allow_absent=False):
     total_attempts = len(DELV_RETRY_DELAYS) + 1
     last_detail = None
     for attempt in range(total_attempts):
@@ -56,14 +69,12 @@ def validated_answer(name, record_type, resolver, allow_absent=False):
         if attempt < len(DELV_RETRY_DELAYS):
             time.sleep(DELV_RETRY_DELAYS[attempt])
     else:
-        raise VerificationError(
-            f"{name} {record_type} is not DNSSEC validated at {resolver} ({last_detail})"
-        )
+        return None, f"{name} {record_type} is not DNSSEC validated at {resolver} ({last_detail})"
 
     lines = result.stdout.splitlines()
     if "; negative response, fully validated" in lines:
         if allow_absent:
-            return []
+            return [], None
         raise VerificationError(f"{name} has no validated {record_type} records at {resolver}")
     if "; fully validated" not in lines:
         detail = _delv_error_detail(result)
@@ -83,7 +94,19 @@ def validated_answer(name, record_type, resolver, allow_absent=False):
                 answers.append(fields[4:])
     if not answers:
         raise VerificationError(f"{name} has no validated {record_type} records at {resolver}")
-    return answers
+    return answers, None
+
+
+def validated_answer(name, record_type, resolver, allow_absent=False):
+    errors = []
+    for current in _parse_resolvers(resolver):
+        answers, transient_error = _validated_answer_single(
+            name, record_type, current, allow_absent=allow_absent
+        )
+        if transient_error is None:
+            return answers
+        errors.append(transient_error)
+    raise VerificationError("; ".join(errors))
 
 
 def check_mx(answers, hostname):
@@ -124,6 +147,18 @@ def addresses(answers, version):
     return result
 
 
+def _run_smtp_client(command):
+    for attempt in range(SMTP_TIMEOUT_RETRIES + 1):
+        try:
+            return subprocess.run(
+                command, input="", capture_output=True, text=True, timeout=30, check=False
+            )
+        except subprocess.TimeoutExpired:
+            if attempt >= SMTP_TIMEOUT_RETRIES:
+                raise
+            time.sleep(SMTP_TIMEOUT_RETRY_DELAY)
+
+
 def verify_smtp(hostname, address, records):
     endpoint = f"[{address}]:25" if ":" in address else f"{address}:25"
     command = [
@@ -135,19 +170,16 @@ def verify_smtp(hostname, address, records):
     ]
     for record in records:
         command.extend(["-dane_tlsa_rrdata", record])
-    result = subprocess.run(
-        command, input="", capture_output=True, text=True, timeout=30, check=False
-    )
+    result = _run_smtp_client(command)
     if result.returncode or "Verification: OK" not in result.stdout:
         raise VerificationError(f"SMTP STARTTLS failed DANE verification on {address}")
 
 
 def verify_smtp_default(address, records):
     endpoint = f"[{address}]:25" if ":" in address else f"{address}:25"
-    result = subprocess.run(
+    result = _run_smtp_client(
         ["openssl", "s_client", "-connect", endpoint, "-starttls", "smtp",
          "-noservername"],
-        input="", capture_output=True, text=True, timeout=30, check=False,
     )
     match = re.search(
         r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
@@ -173,7 +205,11 @@ def verify_smtp_default(address, records):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resolver", default="1.1.1.1", help="recursive DNS resolver")
+    parser.add_argument(
+        "--resolver",
+        default=DEFAULT_RESOLVERS,
+        help="comma-separated recursive DNS resolvers (tried in order on transient errors)",
+    )
     args = parser.parse_args()
     hostname = "mail.thonbecker.biz"
     try:

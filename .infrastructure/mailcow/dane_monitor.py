@@ -8,6 +8,8 @@ import sys
 import time
 
 from dane_verify import (
+    SMTP_TIMEOUT_RETRIES,
+    SMTP_TIMEOUT_RETRY_DELAY,
     VerificationError,
     addresses,
     check_mx,
@@ -29,9 +31,16 @@ def check_pkix(address, servername):
         "-verify_hostname", HOSTNAME, "-verify_return_error",
     ]
     command.extend(["-servername", HOSTNAME] if servername else ["-noservername"])
-    result = subprocess.run(
-        command, input="", capture_output=True, text=True, timeout=30, check=False,
-    )
+    for attempt in range(SMTP_TIMEOUT_RETRIES + 1):
+        try:
+            result = subprocess.run(
+                command, input="", capture_output=True, text=True, timeout=30, check=False,
+            )
+            break
+        except subprocess.TimeoutExpired:
+            if attempt >= SMTP_TIMEOUT_RETRIES:
+                raise
+            time.sleep(SMTP_TIMEOUT_RETRY_DELAY)
     if result.returncode or "Verification: OK" not in result.stdout:
         raise VerificationError(f"SMTP certificate verification failed on {address}, SNI={servername}")
     cert = re.search(

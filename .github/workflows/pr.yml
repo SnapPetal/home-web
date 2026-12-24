@@ -28,6 +28,12 @@ jobs:
           node-version: "26"
           cache: pnpm
           cache-dependency-path: .infrastructure/pnpm-lock.yaml
+      - name: Install dependencies, typecheck, and check formatting
+        working-directory: .infrastructure
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm format:check
       - name: Test Mailcow SES apply
         run: python3 -m unittest discover -s .infrastructure/mailcow -p '*_test.py' -v
       - name: Test independent Mailcow monitor
@@ -72,12 +78,9 @@ jobs:
           node --experimental-strip-types --test .infrastructure/functions/personal-budget/plan.test.ts
           node --experimental-strip-types --test .infrastructure/functions/ses-smtp-runtime/settings.test.ts
           python3 -m unittest discover -s .infrastructure/ente -p '*_test.py' -v
-      - name: Install and test infrastructure
+      - name: Synthesize and validate infrastructure
         working-directory: .infrastructure
         run: |
-          pnpm install --frozen-lockfile
-          pnpm typecheck
-          pnpm format:check
           pnpm cdk synth
           pnpm cdk synth --app "pnpm exec ts-node --prefer-ts-exts bin/github-deploy-access.ts" --output cdk.out.github-deploy-access
           python3 searxng/validate_retention.py cdk.out/searxng-stack.template.json

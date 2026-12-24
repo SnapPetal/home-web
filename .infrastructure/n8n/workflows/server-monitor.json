@@ -64,37 +64,19 @@
       "position": [496, 512],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const now = new Date();\nconst chicagoParts = new Intl.DateTimeFormat('en-US', {\n  timeZone: 'America/Chicago',\n  hour: '2-digit',\n  minute: '2-digit',\n  hour12: false,\n}).formatToParts(now);\nconst hour = Number(chicagoParts.find((p) => p.type === 'hour')?.value ?? 0);\nconst minute = Number(chicagoParts.find((p) => p.type === 'minute')?.value ?? 0);\nconst minutesSinceMidnight = hour * 60 + minute;\n// Nightly security reboots run 02:00-04:00 and Sunday SSM patching starts at 04:15 America/Chicago.\nconst inMaintenanceWindow = minutesSinceMidnight >= 120 && minutesSinceMidnight <= 285;\nconst checkedAt = now.toISOString();\n\nconst catalog = [\n  {\n    service: 'personal-web',\n    patterns: ['app.thonbecker.biz', 'booking.thonbecker.biz', 'personal-web', '🛑 app is down', '🛑 booking is down'],\n    probeUrl: 'https://booking.thonbecker.biz/booking',\n    expectedStatuses: [200, 301, 302],\n    lightsailInstance: 'personal-web',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'vaultwarden',\n    patterns: ['vault.thonbecker.biz', 'vaultwarden', '🛑 vault is down'],\n    probeUrl: 'https://vault.thonbecker.biz/api/alive',\n    expectedStatuses: [200],\n    lightsailInstance: 'vaultwarden',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'homeassistant',\n    patterns: ['ha.thonbecker.biz', 'homeassistant', 'home assistant'],\n    probeUrl: 'https://ha.thonbecker.biz/',\n    expectedStatuses: [200, 302, 401],\n    lightsailInstance: 'homeassistant',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'mailcow',\n    patterns: ['mail.thonbecker.biz', 'mailcow', '🛑 mail is down'],\n    probeUrl: 'https://mail.thonbecker.biz/',\n    expectedStatuses: [200, 301, 302],\n    lightsailInstance: 'mailcow',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'ente-museum',\n    patterns: ['photos-api.thonbecker.biz', 'ente-museum', 'photos api', 'photos-api'],\n    probeUrl: 'https://photos-api.thonbecker.biz/ping',\n    expectedStatuses: [200],\n    lightsailInstance: null,\n    containerService: 'ente',\n    containerName: 'ente',\n  },\n  {\n    service: 'ente-photos-web',\n    patterns: ['photos.thonbecker.biz', 'ente photos', '🛑 photos is down'],\n    probeUrl: 'https://photos.thonbecker.biz/',\n    expectedStatuses: [200],\n    lightsailInstance: null,\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'searxng',\n    patterns: ['search.thonbecker.biz', 'searxng', '🛑 search is down'],\n    probeUrl: 'https://search.thonbecker.biz/',\n    expectedStatuses: [200, 302],\n    lightsailInstance: null,\n    containerService: 'searxng',\n    containerName: 'searxng',\n  },\n  {\n    service: 'personal-site',\n    patterns: ['https://thonbecker.biz', 'personal-site', '🛑 website is down', 'thonbecker.biz'],\n    probeUrl: 'https://thonbecker.biz/',\n    expectedStatuses: [200],\n    lightsailInstance: null,\n    containerService: null,\n    containerName: null,\n  },\n];\n\nconst matched = [];\nfor (const item of $input.all()) {\n  const issue = item.json;\n  if (!issue || typeof issue.number !== 'number' || issue.pull_request || issue.state !== 'open') {\n    continue;\n  }\n  const labels = Array.isArray(issue.labels)\n    ? issue.labels.map((l) => (typeof l === 'string' ? l : l.name))\n    : [];\n  const haystack = `${issue.title || ''}\\n${issue.body || ''}\\n${labels.join(' ')}`.toLowerCase();\n  const target = catalog.find((entry) => entry.patterns.some((p) => haystack.includes(p)));\n  if (!target) {\n    continue;\n  }\n  matched.push({\n    json: {\n      issueNumber: issue.number,\n      issueTitle: issue.title || '',\n      issueUrl: issue.html_url || '',\n      labels,\n      alreadyRebooted: labels.includes('auto-rebooted'),\n      alreadyEscalated: labels.includes('escalated'),\n      service: target.service,\n      probeUrl: target.probeUrl,\n      expectedStatuses: target.expectedStatuses,\n      lightsailInstance: target.lightsailInstance,\n      containerService: target.containerService,\n      containerName: target.containerName,\n      inMaintenanceWindow,\n      checkedAt,\n    },\n  });\n}\n\nreturn matched;"
+        "jsCode": "const now = new Date();\nconst chicagoParts = new Intl.DateTimeFormat('en-US', {\n  timeZone: 'America/Chicago',\n  weekday: 'short',\n  hour: '2-digit',\n  minute: '2-digit',\n  hourCycle: 'h23',\n}).formatToParts(now);\nconst weekday = chicagoParts.find((p) => p.type === 'weekday')?.value ?? '';\nconst hour = Number(chicagoParts.find((p) => p.type === 'hour')?.value ?? 0);\nconst minute = Number(chicagoParts.find((p) => p.type === 'minute')?.value ?? 0);\nconst minutesSinceMidnight = hour * 60 + minute;\n// Nightly security reboots run 02:00-04:00 (suppress through 04:15); Sunday SSM patching runs 04:15-08:15 America/Chicago.\nconst inNightlyWindow = minutesSinceMidnight >= 120 && minutesSinceMidnight <= 255;\nconst inSundayPatchWindow = weekday === 'Sun' && minutesSinceMidnight >= 120 && minutesSinceMidnight <= 495;\nconst inMaintenanceWindow = inNightlyWindow || inSundayPatchWindow;\nconst checkedAt = now.toISOString();\n\nconst catalog = [\n  {\n    service: 'personal-web-app',\n    patterns: ['app.thonbecker.biz', '🛑 app is down'],\n    probeUrl: 'https://app.thonbecker.biz/',\n    expectedStatuses: [200, 301, 302],\n    lightsailInstance: 'personal-web',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'personal-web',\n    patterns: ['booking.thonbecker.biz', 'personal-web', '🛑 booking is down'],\n    probeUrl: 'https://booking.thonbecker.biz/booking',\n    expectedStatuses: [200, 301, 302],\n    lightsailInstance: 'personal-web',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'vaultwarden',\n    patterns: ['vault.thonbecker.biz', 'vaultwarden', '🛑 vault is down'],\n    probeUrl: 'https://vault.thonbecker.biz/api/alive',\n    expectedStatuses: [200],\n    lightsailInstance: 'vaultwarden',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'homeassistant',\n    patterns: ['ha.thonbecker.biz', 'homeassistant', 'home assistant'],\n    probeUrl: 'https://ha.thonbecker.biz/',\n    expectedStatuses: [200, 302, 401],\n    lightsailInstance: 'homeassistant',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'mailcow',\n    patterns: ['mail.thonbecker.biz', 'mailcow', '🛑 mail is down'],\n    probeUrl: 'https://mail.thonbecker.biz/',\n    expectedStatuses: [200, 301, 302],\n    lightsailInstance: 'mailcow',\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'ente-museum',\n    patterns: ['photos-api.thonbecker.biz', 'ente-museum', 'photos api', 'photos-api'],\n    probeUrl: 'https://photos-api.thonbecker.biz/ping',\n    expectedStatuses: [200],\n    lightsailInstance: null,\n    containerService: 'ente',\n    containerName: 'ente',\n  },\n  {\n    service: 'ente-photos-web',\n    patterns: ['photos.thonbecker.biz', 'ente photos', '🛑 photos is down'],\n    probeUrl: 'https://photos.thonbecker.biz/',\n    expectedStatuses: [200],\n    lightsailInstance: null,\n    containerService: null,\n    containerName: null,\n  },\n  {\n    service: 'searxng',\n    patterns: ['search.thonbecker.biz', 'searxng', '🛑 search is down'],\n    probeUrl: 'https://search.thonbecker.biz/',\n    expectedStatuses: [200, 302],\n    lightsailInstance: null,\n    containerService: 'searxng',\n    containerName: 'searxng',\n  },\n  {\n    service: 'personal-site',\n    patterns: ['https://thonbecker.biz', 'personal-site', '🛑 website is down'],\n    probeUrl: 'https://thonbecker.biz/',\n    expectedStatuses: [200],\n    lightsailInstance: null,\n    containerService: null,\n    containerName: null,\n  },\n];\n\nconst matched = [];\nfor (const item of $input.all()) {\n  const issue = item.json;\n  if (!issue || typeof issue.number !== 'number' || issue.pull_request || issue.state !== 'open') {\n    continue;\n  }\n  const labels = Array.isArray(issue.labels)\n    ? issue.labels.map((l) => (typeof l === 'string' ? l : l.name))\n    : [];\n  const haystack = `${issue.title || ''}\\n${issue.body || ''}\\n${labels.join(' ')}`.toLowerCase();\n  const target = catalog.find((entry) => entry.patterns.some((p) => haystack.includes(p)));\n  if (!target) {\n    continue;\n  }\n  matched.push({\n    json: {\n      issueNumber: issue.number,\n      issueTitle: issue.title || '',\n      issueUrl: issue.html_url || '',\n      labels,\n      alreadyRebooted: labels.includes('auto-rebooted'),\n      alreadyEscalated: labels.includes('escalated'),\n      service: target.service,\n      probeUrl: target.probeUrl,\n      expectedStatuses: target.expectedStatuses,\n      lightsailInstance: target.lightsailInstance,\n      containerService: target.containerService,\n      containerName: target.containerName,\n      inMaintenanceWindow,\n      checkedAt,\n    },\n  });\n}\n\nreturn matched;"
       }
     },
     {
       "id": "f7a8bbf9-9929-4559-9a93-d68d0fbc1537",
       "name": "Verify Service Health (3x Retry)",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [720, 512],
       "parameters": {
-        "method": "GET",
-        "url": "={{ $json.probeUrl }}",
-        "options": {
-          "redirect": {
-            "redirect": {
-              "followRedirects": false
-            }
-          },
-          "response": {
-            "response": {
-              "fullResponse": true,
-              "neverError": true
-            }
-          },
-          "timeout": 15000
-        }
-      },
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 5000,
-      "onError": "continueRegularOutput"
+        "mode": "runOnceForEachItem",
+        "jsCode": "const expected = Array.isArray($json.expectedStatuses) ? $json.expectedStatuses : [200];\nconst maxTries = 3;\nlet lastResult = { statusCode: null, error: null, attempts: 0 };\n\nfor (let attempt = 1; attempt <= maxTries; attempt += 1) {\n  try {\n    const res = await this.helpers.httpRequest({\n      method: 'GET',\n      url: $json.probeUrl,\n      returnFullResponse: true,\n      ignoreHttpStatusErrors: true,\n      disableFollowRedirect: true,\n      timeout: 15000,\n    });\n    const statusCode = typeof res?.statusCode === 'number' ? res.statusCode : null;\n    lastResult = { statusCode, error: null, attempts: attempt };\n    if (statusCode !== null && expected.includes(statusCode)) {\n      break;\n    }\n  } catch (err) {\n    lastResult = {\n      statusCode: null,\n      error: { message: err?.message || String(err) },\n      attempts: attempt,\n    };\n  }\n  if (attempt < maxTries) {\n    await new Promise((resolve) => setTimeout(resolve, 5000));\n  }\n}\n\nreturn { json: lastResult };"
+      }
     },
     {
       "id": "d72075f2-3a61-4a1c-954c-f6d67fdbd193",
@@ -253,7 +235,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ instanceName: $json.lightsailInstance }) }}",
+        "jsonBody": "={{ JSON.stringify({ instanceName: $('Route Status Action').item.json.lightsailInstance }) }}",
         "options": {
           "timeout": 15000
         }
@@ -483,6 +465,34 @@
       }
     },
     {
+      "id": "4e0f8772-18d9-4cf2-a54e-b6a58d275a99",
+      "name": "SSM Host Online?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1360, 512],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.managedInstanceId }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
       "id": "cb70b716-1ac3-4137-86c3-e4bfe095e01c",
       "name": "Run Homeweb-CollectDiagnostics",
       "type": "n8n-nodes-base.httpRequest",
@@ -528,7 +538,7 @@
       "position": [1696, 512],
       "parameters": {
         "resume": "timeInterval",
-        "amount": 15,
+        "amount": 25,
         "unit": "seconds"
       },
       "webhookId": "72a1c5b0-7db2-4e35-a754-666cdf99c6cc"
@@ -579,7 +589,7 @@
       "position": [2144, 512],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const incident = $('Extract SSM Instance ID').item.json;\nconst stdout = String($json.StandardOutputContent || '').trim();\nconst stderr = String($json.StandardErrorContent || '').trim();\nconst ssmStatus = $json.Status || (incident.managedInstanceId ? 'Unavailable' : 'SSM node offline');\nconst rawLogs = stdout || stderr || `Could not fetch SSM logs (status: ${ssmStatus}). Host may be unreachable or SSM agent offline.`;\nconst scrubbedLogs = rawLogs\n  .replace(/(Bearer\\s+)[A-Za-z0-9._\\-]+/gi, '$1[REDACTED]')\n  .replace(/(AKIA|ASIA)[A-Z0-9]{16}/g, '[REDACTED_AWS_KEY]')\n  .slice(0, 8000);\nreturn {\n  json: {\n    ...incident,\n    diagnosticsSource: `Homeweb-CollectDiagnostics (SSM status: ${ssmStatus})`,\n    scrubbedLogs,\n  },\n};"
+        "jsCode": "const incident = $('Extract SSM Instance ID').item.json;\nconst stdout = String($json.StandardOutputContent || '').trim();\nconst stderr = String($json.StandardErrorContent || '').trim();\nconst ssmStatus = $json.Status || (incident.managedInstanceId ? 'Unavailable' : 'SSM node offline');\nconst rawLogs = stdout || stderr || `Could not fetch SSM logs (status: ${ssmStatus}). Host may be unreachable or SSM agent offline.`;\nconst scrubbedLogs = rawLogs\n  .replace(/(Bearer\\s+)[A-Za-z0-9._\\-]+/gi, '$1[REDACTED]')\n  .replace(/(Basic\\s+)[A-Za-z0-9+/=]+/gi, '$1[REDACTED]')\n  .replace(/(AKIA|ASIA)[A-Z0-9]{16}/g, '[REDACTED_AWS_KEY]')\n  .replace(/\\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\\b/g, '[REDACTED_GH_TOKEN]')\n  .replace(/\\bgithub_pat_[A-Za-z0-9_]{20,}\\b/g, '[REDACTED_GH_TOKEN]')\n  .replace(/(postgres(?:ql)?:\\/\\/[^:\\s/@]+:)[^@\\s]+(@)/gi, '$1[REDACTED]$2')\n  .replace(/((?:password|passwd|secret|token|api[_-]?key)\\s*[=:]\\s*)\\S+/gi, '$1[REDACTED]')\n  .slice(0, 8000);\nreturn {\n  json: {\n    ...incident,\n    diagnosticsSource: `Homeweb-CollectDiagnostics (SSM status: ${ssmStatus})`,\n    scrubbedLogs,\n  },\n};"
       }
     },
     {
@@ -639,7 +649,7 @@
       "position": [1248, 704],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const incident = $('Route Status Action').item.json;\nconst events = Array.isArray($json.logEvents) ? $json.logEvents : [];\nconst tail = events\n  .slice(-50)\n  .map((e) => `${e.createdAt || ''} ${e.message || ''}`.trim())\n  .join('\\n');\nconst rawLogs = tail || 'No container log events returned by Lightsail GetContainerLog.';\nconst scrubbedLogs = rawLogs\n  .replace(/(Bearer\\s+)[A-Za-z0-9._\\-]+/gi, '$1[REDACTED]')\n  .replace(/(AKIA|ASIA)[A-Z0-9]{16}/g, '[REDACTED_AWS_KEY]')\n  .slice(0, 8000);\nreturn {\n  json: {\n    ...incident,\n    diagnosticsSource: `Lightsail GetContainerLog (${incident.containerService}/${incident.containerName})`,\n    scrubbedLogs,\n  },\n};"
+        "jsCode": "const incident = $('Route Status Action').item.json;\nconst events = Array.isArray($json.logEvents) ? $json.logEvents : [];\nconst tail = events\n  .slice(-50)\n  .map((e) => `${e.createdAt || ''} ${e.message || ''}`.trim())\n  .join('\\n');\nconst rawLogs = tail || 'No container log events returned by Lightsail GetContainerLog.';\nconst scrubbedLogs = rawLogs\n  .replace(/(Bearer\\s+)[A-Za-z0-9._\\-]+/gi, '$1[REDACTED]')\n  .replace(/(Basic\\s+)[A-Za-z0-9+/=]+/gi, '$1[REDACTED]')\n  .replace(/(AKIA|ASIA)[A-Z0-9]{16}/g, '[REDACTED_AWS_KEY]')\n  .replace(/\\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\\b/g, '[REDACTED_GH_TOKEN]')\n  .replace(/\\bgithub_pat_[A-Za-z0-9_]{20,}\\b/g, '[REDACTED_GH_TOKEN]')\n  .replace(/(postgres(?:ql)?:\\/\\/[^:\\s/@]+:)[^@\\s]+(@)/gi, '$1[REDACTED]$2')\n  .replace(/((?:password|passwd|secret|token|api[_-]?key)\\s*[=:]\\s*)\\S+/gi, '$1[REDACTED]')\n  .slice(0, 8000);\nreturn {\n  json: {\n    ...incident,\n    diagnosticsSource: `Lightsail GetContainerLog (${incident.containerService}/${incident.containerName})`,\n    scrubbedLogs,\n  },\n};"
       }
     },
     {
@@ -884,7 +894,7 @@
       "main": [
         [
           {
-            "node": "Reboot Lightsail Instance",
+            "node": "Label Status Issue Auto-Rebooted",
             "type": "main",
             "index": 0
           }
@@ -919,18 +929,18 @@
         ]
       ]
     },
-    "Reboot Lightsail Instance": {
+    "Label Status Issue Auto-Rebooted": {
       "main": [
         [
           {
-            "node": "Label Status Issue Auto-Rebooted",
+            "node": "Reboot Lightsail Instance",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Label Status Issue Auto-Rebooted": {
+    "Reboot Lightsail Instance": {
       "main": [
         [
           {
@@ -967,7 +977,25 @@
       "main": [
         [
           {
+            "node": "SSM Host Online?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SSM Host Online?": {
+      "main": [
+        [
+          {
             "node": "Run Homeweb-CollectDiagnostics",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Scrub VM Logs for Ops Agent",
             "type": "main",
             "index": 0
           }

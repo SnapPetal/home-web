@@ -35,23 +35,28 @@ on:
         required: false
         default: false
         type: boolean
+      push_vaultwarden_apply:
+        description: "Force-send Homeweb-VaultwardenApply to vaultwarden even if vaultwarden files did not change"
+        required: false
+        default: false
+        type: boolean
   schedule:
     - cron: "0 15 * * 1"
 
 permissions:
   contents: read
 
-concurrency:
-  # One lock for production, including manual runs from other refs.
-  # Never interrupt the CDK -> runtime -> image rollout on a newer push.
-  group: homeweb-production-deploy
-  cancel-in-progress: false
-
 jobs:
   deploy:
     name: Deploy
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      # One lock for production, including manual runs from other refs.
+      # Never interrupt the CDK -> runtime -> image rollout on a newer push.
+      group: homeweb-production-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -77,33 +82,63 @@ jobs:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           role-session-name: github-actions-homeweb-deploy
           aws-region: "us-east-1"
-      - name: Detect personal-site changes
-        id: personal_site_changes
+      - name: Detect host apply script changes
+        id: host_apply_changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_PERSONAL_WEB: ${{ inputs.push_personal_web_apply }}
+          PUSH_VAULTWARDEN: ${{ inputs.push_vaultwarden_apply }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.push_personal_web_apply }}" = "true" ]; then
-              echo "changed=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "changed=false" >> "$GITHUB_OUTPUT"
-            fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "personal_web=$([ "$PUSH_PERSONAL_WEB" = "true" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "vaultwarden=$([ "$PUSH_VAULTWARDEN" = "true" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          before="${{ github.event.before }}"
-          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${before}^{commit}" 2>/dev/null; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "personal_web=true" >> "$GITHUB_OUTPUT"
+            echo "vaultwarden=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --name-only "$before" HEAD -- \
+          if git diff --name-only "$BEFORE_SHA" HEAD -- \
             .infrastructure/personal-site/ \
             .infrastructure/lib/personal-site-stack.ts \
             .infrastructure/lib/personal-web-apply.ts \
             .infrastructure/lib/config.ts \
             .infrastructure/searxng/cloudflared/Dockerfile \
             .infrastructure/ssm/push-apply.sh | grep -q .; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "personal_web=true" >> "$GITHUB_OUTPUT"
           else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "personal_web=false" >> "$GITHUB_OUTPUT"
+          fi
+          if git diff --name-only "$BEFORE_SHA" HEAD -- \
+            .infrastructure/vaultwarden/ \
+            .infrastructure/lib/vaultwarden-stack.ts \
+            .infrastructure/lib/config.ts \
+            .infrastructure/images/vaultwarden/Dockerfile \
+            .infrastructure/ssm/push-apply.sh | grep -q .; then
+            echo "vaultwarden=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "vaultwarden=false" >> "$GITHUB_OUTPUT"
+          fi
+      # Keep replace/delete denied on the personal-web Lightsail instance and
+      # the imported Lightsail database BEFORE cdk deploy executes.
+      # In-place updates still apply.
+      - name: Protect personal-web instance and Lightsail database from replacement
+        run: |
+          set -euo pipefail
+          personal_web_policy='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          if aws cloudformation describe-stacks --stack-name personal-site-stack >/dev/null 2>&1; then
+            aws cloudformation set-stack-policy --stack-name personal-site-stack --stack-policy-body "$personal_web_policy"
+          fi
+          db_policy='{"Statement":[
+            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Database"},
+            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+          if aws cloudformation describe-stacks --stack-name personal-database-stack >/dev/null 2>&1; then
+            aws cloudformation set-stack-policy --stack-name personal-database-stack --stack-policy-body "$db_policy"
           fi
       - name: Deploy cdk
         working-directory: .infrastructure
@@ -120,22 +155,11 @@ jobs:
       # cloudflared, and /usr/local/sbin/personal-web-apply. Does not open
       # Session Manager.
       - name: Push personal-web apply script
-        if: steps.personal_site_changes.outputs.changed == 'true'
+        if: steps.host_apply_changes.outputs.personal_web == 'true'
         run: .infrastructure/personal-site/push-apply.sh
       - name: Push Vaultwarden apply script
+        if: steps.host_apply_changes.outputs.vaultwarden == 'true'
         run: .infrastructure/vaultwarden/push-apply.sh
-      # Keep replace/delete denied on the personal-web Lightsail instance and
-      # the imported Lightsail database. In-place updates still apply.
-      - name: Protect personal-web instance and Lightsail database from replacement
-        run: |
-          personal_web_policy='{"Statement":[
-            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Instance"},
-            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          aws cloudformation set-stack-policy --stack-name personal-site-stack --stack-policy-body "$personal_web_policy"
-          db_policy='{"Statement":[
-            {"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/Database"},
-            {"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
-          aws cloudformation set-stack-policy --stack-name personal-database-stack --stack-policy-body "$db_policy"
       # Opt-in. A push to main does not call Cloudflare. The script is
       # idempotent, stores the token in searxng/cloudflare-tunnel, and does
       # not change DNS. Needs production secrets CLOUDFLARE_API_TOKEN
@@ -196,6 +220,10 @@ jobs:
       pull-requests: write
     name: Compare pin to latest release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: homeweb-mailcow-update-check
+      cancel-in-progress: false
     steps:
       - name: Create GitHub App token
         id: mailcow-bot
@@ -277,7 +305,7 @@ jobs:
           PY
           git add .infrastructure/lib/config.ts
           git commit -m "Bump Mailcow pin from ${pin} to ${latest}"
-          git push origin "HEAD:${branch}"
+          git push --force-with-lease origin "HEAD:${branch}"
           gh pr create \
             --repo "$GITHUB_REPOSITORY" \
             --base main \
