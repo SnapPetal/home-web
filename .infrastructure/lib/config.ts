@@ -41,8 +41,7 @@ export const CONFIG = {
     activationSecretPrefix: "ssm/activation/",
     /**
      * The registration script, not an activation code. User data copies it
-     * onto a new host. Inlining it exceeds Lightsail's 16 KB user-data cap
-     * on mailcow.
+     * onto a new host so it does not consume Lightsail's 16 KB user-data cap.
      */
     registerScriptSecretName: "ssm/register-script",
     /** IAM condition key ssm:resourceTag/Name. Value is the instance name. */
@@ -53,10 +52,10 @@ export const CONFIG = {
     registrationLimit: 4,
     /** Snap store channel. candidate tracks newer builds; stable does not. */
     snapChannel: "stable",
-    hosts: ["personal-web", "vaultwarden", "mailcow", "homeassistant", "n8n"],
+    hosts: ["personal-web", "vaultwarden", "homeassistant", "n8n"],
     /**
      * Sunday security patch. The window opens at 04:15 America/Chicago,
-     * after the nightly unattended-upgrades reboot slot (mailcow at 04:00),
+     * after the nightly unattended-upgrades reboot slots,
      * so that shutdown cannot cut apt off. Tasks run one host at a time in
      * `order`. The patch script reboots only when /var/run/reboot-required
      * exists, one minute after the command exits.
@@ -75,7 +74,7 @@ export const CONFIG = {
       cutoffHours: 0,
       logRetentionDays: 14,
       commandTimeoutSeconds: 2400,
-      order: ["n8n", "homeassistant", "vaultwarden", "personal-web", "mailcow"],
+      order: ["n8n", "homeassistant", "vaultwarden", "personal-web"],
     },
   },
 
@@ -170,57 +169,6 @@ export const CONFIG = {
     databaseName: "personal-database",
     databaseDbName: "vaultwarden",
     dataDir: "/vw-data",
-  },
-
-  /**
-   * mailcow-dockerized on its own Lightsail instance for thonbecker.biz.
-   * DNS records are documented in `.infrastructure/mailcow/README.md` and are
-   * not created here.
-   */
-  mailcow: {
-    domainName: "thonbecker.biz",
-    /**
-     * SMTP hostname for the Lightsail host. Booking mail is
-     * bookings@thonbecker.biz, an alias of thon@. The SES identity
-     * mail.thonbecker.biz is a different object and is left alone.
-     */
-    hostname: "mail.thonbecker.biz",
-    mailFromDomain: "bounce.thonbecker.biz",
-    instanceName: "mailcow",
-    staticIpName: "mailcow-ip",
-    blueprintId: "ubuntu_24_04",
-    bundleId: "large_3_0",
-    availabilityZone: "us-east-1a",
-    runtimeSecretName: "mailcow/runtime",
-    readerUserName: "mailcow-instance",
-    sesUserName: "mailcow-ses-smtp",
-    sesSmtpSecretName: "mailcow/ses-smtp",
-    sesSmtpHost: "email-smtp.us-east-1.amazonaws.com",
-    /**
-     * Pinned mailcow-dockerized release tag, including any revision letter.
-     * The `mailcow-update-check` job in `.github/workflows/deploy.yml` opens a
-     * PR when this is not the latest release. That PR does not run update.sh.
-     */
-    gitRef: "2026-12a",
-    mailboxes: ["thon@thonbecker.biz", "wendy@thonbecker.biz"],
-    /**
-     * Policy mailcow serves at https://mta-sts.thonbecker.biz/.well-known/mta-sts.txt.
-     * testing logs TLS failures and does not reject mail. The runtime filler
-     * copies these into mailcow/runtime on every update. Bump mtaStsId when
-     * mode or the MX host changes, and publish that same id on _mta-sts.
-     */
-    mtaStsMode: "enforce",
-    mtaStsId: "20261127203411",
-    mtaStsMaxAge: "604800",
-    /** Local part aliased to thon@ by mailcow-hardening. TLS-RPT reports land there. */
-    tlsRptLocalPart: "tlsrpt",
-    /** Existing SNS topic name for Mailcow DANE monitor alarms and renewal alerts. */
-    alertTopicName: "personal-server-alerts",
-    /** Active and recovery DANE 3 1 1 SPKI SHA-256 digests monitored on _25._tcp.mail.thonbecker.biz. */
-    daneExpectedTlsaKeys: [
-      "f23533ccad8d7f5ce5b8014a81b32bbed5a0f2d190c505520c71bb0d922d42b8",
-      "8a8bc91ddbbfb4b7b765578515179d88dab87ea45a36261fd5a0f5ab3635a8af",
-    ] as const,
   },
 
   /**
@@ -329,7 +277,6 @@ export const CONFIG = {
     monitoredVmInstances: [
       "personal-web",
       "vaultwarden",
-      "mailcow",
       "homeassistant",
     ] as const,
     codingAgentRoleName: "GitHubActionsCodingAgentBedrock",

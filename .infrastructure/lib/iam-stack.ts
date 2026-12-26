@@ -109,11 +109,11 @@ export class IamStack extends Stack {
           effect: iam.Effect.ALLOW,
           actions: ["ses:SendEmail", "ses:SendRawEmail"],
           resources: [
-            `arn:aws:ses:${CONFIG.region}:${CONFIG.account}:identity/${CONFIG.mailcow.domainName}`,
+            `arn:aws:ses:${CONFIG.region}:${CONFIG.account}:identity/${CONFIG.personalSite.apexDomainName}`,
           ],
           conditions: {
             StringLike: {
-              "ses:FromAddress": `*@${CONFIG.mailcow.domainName}`,
+              "ses:FromAddress": `*@${CONFIG.personalSite.apexDomainName}`,
             },
           },
         }),

@@ -2,11 +2,11 @@
 
 Standard tier only. The agent makes outbound HTTPS calls to Systems Manager in `us-east-1`. No inbound port is opened. SSH stays limited to `lightsail-connect`. Session Manager is not enabled, and nothing in this directory calls `UpdateServiceSetting`.
 
-Hosts: `n8n`, `homeassistant`, `vaultwarden`, `personal-web`, and `mailcow`. On `mailcow`, `register-ssm-hybrid.sh` does not change the firewall or mail ports. `homeassistant` and `n8n` user data copy the script and a timer retries until the activation secret is filled, so new instances do not need the paste below. The paste still works if the timer did not register it.
+Hosts: `n8n`, `homeassistant`, `vaultwarden`, and `personal-web`. `homeassistant` and `n8n` user data copy the script and a timer retries until the activation secret is filled, so new instances do not need the paste below. The paste still works if the timer did not register it.
 
 `ssm-stack` creates the IAM role `homeweb-ssm-hybrid` (trust `ssm.amazonaws.com`, `AmazonSSMManagedInstanceCore`) and an empty secret `ssm/activation/<instance>` for each host. The activation code is not a stack output and is not in git. `create-activations.sh` writes it. A code lasts 29 days. Nodes that have already registered stay registered after the code expires. `--force` mints a replacement code before then. Each code can register that one host 4 times, which leaves room for a rebuild.
 
-`ssm/register-script` holds this same script. It is not an activation code. User data on a new instance copies that secret to `/usr/local/sbin/register-ssm-hybrid` and runs it once, after the reader keys exist. The script is not inlined in user data: Mailcow's launch script is already at Lightsail's 16 KB cap. A user-data change does not re-run and does not replace an instance that is already up. If the activation secret is still empty at first boot, the script exits without failing boot. Copying the script also fails soft, so first boot is not blocked.
+`ssm/register-script` holds this same script. It is not an activation code. User data on a new instance copies that secret to `/usr/local/sbin/register-ssm-hybrid` and runs it once, after the reader keys exist. The script is not inlined in user data so it does not consume Lightsail's 16 KB user-data cap. A user-data change does not re-run and does not replace an instance that is already up. If the activation secret is still empty at first boot, the script exits without failing boot. Copying the script also fails soft, so first boot is not blocked.
 
 ## After deploy
 
@@ -23,7 +23,6 @@ bash .infrastructure/ssm/print-paste.sh n8n
 bash .infrastructure/ssm/print-paste.sh homeassistant
 bash .infrastructure/ssm/print-paste.sh vaultwarden
 bash .infrastructure/ssm/print-paste.sh personal-web
-bash .infrastructure/ssm/print-paste.sh mailcow
 ```
 
 `homeassistant` is in that list as a fallback. A new instance registers from its own timer after `create-activations.sh` fills `ssm/activation/homeassistant`.
@@ -36,9 +35,9 @@ The managed instance id starts with `mi-`. Use an authorized administrator for S
 
 Maintenance window `homeweb-weekly-ubuntu-2404` opens Sunday at 04:15 America/Chicago. That is after the nightly unattended-upgrades reboot times (03:05 through 04:00), so the weekly job does not share the apt lock or get cut off by that shutdown. The schedule uses the window timezone, so it stays at 04:15 when the clocks change.
 
-One host runs at a time, in this order: `n8n`, `homeassistant`, `vaultwarden`, `personal-web`, `mailcow`. The next task starts when the previous command exits. The command is document `Homeweb-Ubuntu2404SecurityPatch`, which is `.infrastructure/ssm/weekly-security-patch.sh`. It refuses any OS other than Ubuntu 24.04 (`noble`), runs `unattended-upgrade` (the security pocket already configured on the host), and schedules `shutdown -r +1` only when `/var/run/reboot-required` exists. It does not edit `sources.list`, does not run `do-release-upgrade`, and does not change firewall rules or mail ports.
+One host runs at a time, in this order: `n8n`, `homeassistant`, `vaultwarden`, `personal-web`. The next task starts when the previous command exits. The command is document `Homeweb-Ubuntu2404SecurityPatch`, which is `.infrastructure/ssm/weekly-security-patch.sh`. It refuses any OS other than Ubuntu 24.04 (`noble`), runs `unattended-upgrade` (the security pocket already configured on the host), and schedules `shutdown -r +1` only when `/var/run/reboot-required` exists. It does not edit `sources.list`, does not run `do-release-upgrade`, and does not change firewall rules.
 
-A reboot is a normal boot. `docker.service` is enabled. Vaultwarden and Home Assistant containers use `restart: unless-stopped`. Mailcow's compose project comes back the same way the nightly 04:00 reboot already does; the weekly script does not `docker compose down`. `personal-web` is not Docker. systemd starts `personal-web.service`. Apply timers keep reconciling after boot.
+A reboot is a normal boot. `docker.service` is enabled. Vaultwarden and Home Assistant containers use `restart: unless-stopped`. `personal-web` is not Docker. systemd starts `personal-web.service`. Apply timers keep reconciling after boot.
 
 Stdout and stderr go to `s3://homeweb-ssm-patch-logs-thonbecker/weekly/<instance>/`. The bucket is SSE-S3, blocks public access, and expires those objects after 14 days. There is no CloudWatch log group and no KMS key. The host also appends one line to `/var/log/os-maintenance.log`.
 

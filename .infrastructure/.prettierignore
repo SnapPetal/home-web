@@ -5,7 +5,6 @@ cdk.out.*/
 pnpm-lock.yaml
 github-deploy-access/live/
 *.js
-!functions/mailcow-dane-monitor/*.js
 *.d.ts
 *.map
 *.md

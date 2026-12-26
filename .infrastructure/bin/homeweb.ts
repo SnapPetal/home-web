@@ -6,7 +6,6 @@ import { EnteStack } from "../lib/ente-stack";
 import { S3VectorsStack } from "../lib/s3-vectors-stack";
 import { SearxngStack } from "../lib/searxng-stack";
 import { VaultwardenStack } from "../lib/vaultwarden-stack";
-import { MailcowStack } from "../lib/mailcow-stack";
 import { PersonalSiteStack } from "../lib/personal-site-stack";
 import {
   PERSONAL_DATABASE_STACK_NAME,
@@ -60,12 +59,6 @@ const vaultwardenStack = new VaultwardenStack(app, "vaultwarden-stack", {
   terminationProtection: true,
 });
 vaultwardenStack.addStackDependency(ssmStack);
-
-const mailcowStack = new MailcowStack(app, "mailcow-stack", {
-  env,
-  terminationProtection: true,
-});
-mailcowStack.addStackDependency(ssmStack);
 
 const homeassistantStack = new HomeassistantStack(app, "homeassistant-stack", {
   env,

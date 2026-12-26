@@ -1,5 +1,4 @@
 *.js
-!functions/mailcow-dane-monitor/*.js
 *.d.ts
 *.map
 node_modules
