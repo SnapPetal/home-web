@@ -2,7 +2,7 @@
 
 This is a plan. It does not change any running server. Do not run `do-release-upgrade`. Do not set a `blueprintId` to a 26.04 value until that one host is being moved on purpose. The Sunday SSM patch stays on Ubuntu 24.04 and exits if the OS is anything else.
 
-The five active hosts are Lightsail instances on the `ubuntu_24_04` blueprint: `n8n`, `homeassistant`, `personal-web`, `vaultwarden`, and `mailcow`. Each one is rebuilt from CDK. An in-place release upgrade would leave the disk on a release the template does not describe, would not re-run user data, and is not how these hosts are built.
+The four active hosts are Lightsail instances on the `ubuntu_24_04` blueprint: `n8n`, `homeassistant`, `personal-web`, and `vaultwarden`. Each one is rebuilt from CDK. An in-place release upgrade would leave the disk on a release the template does not describe, would not re-run user data, and is not how these hosts are built.
 
 `personal-database` stays on the Lightsail Postgres blueprint `postgres_18`. SearXNG and Ente museum are container services, not these instances.
 
@@ -16,7 +16,6 @@ Lowest risk first. One host finishes and stays healthy before the next one start
 | 2 | `homeassistant` | Config is one directory. No static IP. The tunnel is the only path in. Household impact, not public mail or files. |
 | 3 | `personal-web` | The jar is in S3 and the database stays on `personal-database`. Public, so do it after the procedure has worked once. |
 | 4 | `vaultwarden` | `/vw-data` has to match the database that stays on `personal-database`. Passwords. |
-| 5 | `mailcow` | The mail store, DKIM, and the static IP that receives mail. Last. |
 
 ## Shared rules
 
@@ -107,42 +106,11 @@ Estimated downtime below is the gap from when the static IP or tunnel leaves the
 
 **Rollback.** Boot the snapshot, attach `vaultwarden-ip` to it, revert the blueprint. Do this before the new container has written attachments the old disk does not have. The database is shared. If the new container ran and wrote rows, the old disk's `/vw-data` can be behind those rows. Prefer rolling back before the first successful start, or snapshot the new disk too before you abandon it.
 
-**Downtime.** About 45–90 minutes. The copy onto the new disk is small relative to mail. The wait is the IP move, Docker pull, and the key landing before the container starts.
-
-## 5. mailcow
-
-`mail.thonbecker.biz` for `thon@thonbecker.biz` and `wendy@thonbecker.biz`, plus `bookings@` and `tlsrpt@` delivered to `thon@`. Bundle `large_3_0` (2 vCPU, 8 GB, 160 GB SSD). Static IP `mailcow-ip`. DNS is a DNS-only A record, not proxied. Inbound mail hits this address. Outbound mail relays through SES. The SES identity is a different object and stays.
-
-**Data.** The whole mail system is `/opt/mailcow-dockerized`: `mailcow.conf`, DKIM keys under `data/dkim`, vmail, MariaDB, Redis, postfix, rspamd, and SOGo. It is not on `personal-database`. Copy that tree off the old host before the IP moves. The archive can be large. The copy off the old disk is not downtime. The copy onto the new disk is.
-
-`mailcow.conf` passwords are fixed once the stack has started. The apply script rewrites that file only when `API_KEY=` is absent, and it will not change database passwords after that. A new clone that starts empty creates a second mail store and can accept or bounce mail on the real address. User data enables `mailcow-apply.timer` and the secret is already filled, so the timer will try to start a fresh tree.
-
-Stop that before it listens:
-
-1. As soon as browser SSH works, `systemctl stop mailcow-apply.timer mailcow-apply.service`.
-2. If compose already started, `docker compose -f /opt/mailcow-dockerized/docker-compose.yml down` from that directory. Do not `docker compose down -v`.
-3. Restore the old tree over `/opt/mailcow-dockerized`, including `mailcow.conf` and `data/`.
-4. Start the timer only after `mailcow.conf` and `data/dkim` are the old ones.
-
-Do not run mailcow's `generate_config.sh` in a way that mints a new hostname, a new DKIM key, or new database passwords. The DNS DKIM TXT stays valid only if the key on disk is the same key. The git pin stays `CONFIG.mailcow.gitRef` (`2026-09a` until that pin changes). Do not upgrade mailcow and the OS in the same window.
-
-Ports 25, 465, 587, 993, 80, and 443 are public. POP3, IMAP 143, and ManageSieve 4190 stay closed. Until the restore is in place, nothing should be accepting SMTP on the new disk. Stopping the timer and compose is what closes that. Do not open those ports in the meantime, and do not enable ufw.
-
-PTR is not a CloudFormation property. It was requested for `mailcow-ip`. Keeping that static IP resource keeps the address, and the PTR stays with the address. Do not replace logical ID `StaticIp`.
-
-**Docker.** User data installs `docker.io` and `docker-compose-v2` and clones the pinned mailcow release. Mailcow's own compose file sets the restart policy on its containers (upstream `always`). `docker.service` is enabled, so a later reboot brings the stack back the same way the nightly 04:00 reboot does. On 26.04, confirm this git ref still supports the archive's `docker.io` before the window. If it does not, stay on 24.04 until the pin does. The container images are pulled again. The data directory is what preserves mail.
-
-User data does not install the hardening timer. After mail answers, run `.infrastructure/mailcow/install-hardening.sh` once, the same paste the current host needed. Mail delivery does not wait on that.
-
-**Rebuild.** Snapshot `mailcow`. Copy `/opt/mailcow-dockerized` off first. Lift the policy on `mailcow-stack`, change `CONFIG.mailcow.blueprintId`, and deploy. Follow the stop, restore, and start order above. Check that SMTP, IMAPS, and the two mailboxes answer before you consider the window over.
-
-**Rollback.** Boot the snapshot, attach `mailcow-ip` to it, and revert the blueprint. Do this before the new stack has accepted mail the snapshot does not have. If both disks received mail, the snapshot is the one to boot and the difference has to be copied by hand. That is why the new host must not listen until the old data directory is in place.
-
-**Downtime.** About 2–4 hours. The long part is putting the mail store on the new disk and waiting until postfix and dovecot answer. Senders queue mail for that stretch. Do this last, and not on a day the other four hosts are also being rebuilt.
+**Downtime.** About 45–90 minutes. The wait is the IP move, Docker pull, and the key landing before the container starts.
 
 ## After each host
 
 - `lsb_release -a` shows 26.04 LTS, and `ubuntu_24_04` is no longer that host's blueprint.
-- The service answers on its real hostname. For mail, that includes port 25 from outside.
+- The service answers on its real hostname.
 - The Sunday patch log for that host will show the script refusing the new release until `.infrastructure/ssm/weekly-security-patch.sh` is updated. Update it in its own change, still security updates only, still reboot only when `/var/run/reboot-required` exists, still one LTS release at a time.
 - Delete the temporary S3 archive and, a day later, the manual snapshot.

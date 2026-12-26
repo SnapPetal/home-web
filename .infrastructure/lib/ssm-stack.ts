@@ -25,7 +25,6 @@ const ACTIVATION_LOGICAL_IDS: Record<
 > = {
   "personal-web": "ActivationPersonalWeb",
   vaultwarden: "ActivationVaultwarden",
-  mailcow: "ActivationMailcow",
   homeassistant: "ActivationHomeassistant",
   n8n: "ActivationN8n",
 };
@@ -103,8 +102,7 @@ export class SsmStack extends Stack {
     }
 
     // The script is not a credential. It is in the template so a new host
-    // can copy it without inlining it into user data. Mailcow's launch
-    // script is already at Lightsail's 16 KB cap.
+    // can copy it without inlining it into user data.
     new secretsmanager.Secret(this, "RegisterScript", {
       secretName: CONFIG.ssm.registerScriptSecretName,
       description:

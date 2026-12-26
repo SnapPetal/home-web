@@ -12,7 +12,6 @@ const TASK_LOGICAL_IDS: Record<string, string> = {
   homeassistant: "PatchTaskHomeassistant",
   vaultwarden: "PatchTaskVaultwarden",
   "personal-web": "PatchTaskPersonalWeb",
-  mailcow: "PatchTaskMailcow",
   n8n: "PatchTaskN8n",
 };
 
@@ -20,7 +19,6 @@ const TARGET_LOGICAL_IDS: Record<string, string> = {
   homeassistant: "PatchTargetHomeassistant",
   vaultwarden: "PatchTargetVaultwarden",
   "personal-web": "PatchTargetPersonalWeb",
-  mailcow: "PatchTargetMailcow",
   n8n: "PatchTargetN8n",
 };
 

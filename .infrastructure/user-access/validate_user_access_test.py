@@ -155,7 +155,6 @@ def _valid_template():
                                         "ssm:resourceTag/Name": [
                                             "personal-web",
                                             "vaultwarden",
-                                            "mailcow",
                                             "homeassistant",
                                             "n8n",
                                         ],

@@ -20,7 +20,7 @@ Keeps `status.thonbecker.biz` (`SnapPetal/status`, Upptime) running untouched wh
 2. **Verify health**: Matches each issue to its service catalog entry and probes the live endpoint up to 3 times (`5s` backoff).
 3. **Auto-resolve**: If the live probe returns an expected status (e.g. `200` on `vault.thonbecker.biz/api/alive`), comments the verified recovery timestamp and closes the `SnapPetal/status` issue.
 4. **Maintenance suppression**: Between `02:00–04:45 America/Chicago` (nightly `unattended-upgrades` reboots and Sunday `04:15` SSM patching), confirmed outages are skipped rather than rebooted or escalated.
-5. **Deterministic recovery (max 1 reboot)**: Outside the maintenance window, if a Lightsail VM host (`personal-web`, `vaultwarden`, `mailcow`, `homeassistant`) is down and does **not** have the `auto-rebooted` label, calls `Lightsail.RebootInstance` using `n8n-recovery` (never attached to any AI node), adds `auto-rebooted`, and comments on the `status` issue.
+5. **Deterministic recovery (max 1 reboot)**: Outside the maintenance window, if a Lightsail VM host (`personal-web`, `vaultwarden`, `homeassistant`) is down and does **not** have the `auto-rebooted` label, calls `Lightsail.RebootInstance` using `n8n-recovery` (never attached to any AI node), adds `auto-rebooted`, and comments on the `status` issue.
 6. **Log diagnostics & escalation**: If a VM remains down on the next check after `auto-rebooted` (or a container service `ente`/`searxng` or static site is down) and does not yet have `escalated`:
    - Collects read-only logs (`Homeweb-CollectDiagnostics` over SSM for VMs, `Lightsail.GetContainerLog` for containers) using `n8n-recovery`.
    - Scrubs `Bearer` tokens and AWS key patterns (`AKIA`/`ASIA`).

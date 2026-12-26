@@ -44,13 +44,4 @@ if command -v docker >/dev/null 2>&1; then
     echo "=== HOMEASSISTANT CLOUDFLARED ==="
     systemctl status homeassistant-cloudflared.service --no-pager -n 15 || true
   fi
-
-  if [ -d /opt/mailcow-dockerized ]; then
-    echo "=== MAILCOW NON-HEALTHY CONTAINERS ==="
-    while IFS= read -r cname; do
-      [ -n "$cname" ] || continue
-      echo "--- docker logs --tail 25 ${cname} ---"
-      docker logs --tail 25 "$cname" 2>&1 || true
-    done < <(docker ps -a --format '{{.Names}}\t{{.Status}}' | grep -E 'Exited|Restarting|unhealthy' | awk '{print $1}' | head -n 5)
-  fi
 fi

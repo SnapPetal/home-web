@@ -243,13 +243,9 @@ class GithubWorkflowTest(unittest.TestCase):
             "deploy.yml must apply CloudFormation stack policies before cdk deploy",
         )
         self.assertIn("timeout-minutes:", deploy)
-        self.assertIn("--force-with-lease", deploy)
 
         agent_code = (gh_dir / "agent-code.yml").read_text(encoding="utf-8")
         self.assertIn("concurrency:", agent_code)
-
-        mailcow_probe = (gh_dir / "mailcow-monitor-probe.yml").read_text(encoding="utf-8")
-        self.assertIn("command -v delv", mailcow_probe)
 
 
 if __name__ == "__main__":

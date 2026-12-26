@@ -34,16 +34,6 @@ function cloudflareTcpPort(port: number): lightsail.CfnInstance.PortProperty {
   };
 }
 
-function publicTcpPort(port: number): lightsail.CfnInstance.PortProperty {
-  return {
-    fromPort: port,
-    toPort: port,
-    protocol: "tcp",
-    cidrs: ["0.0.0.0/0"],
-    ipv6Cidrs: ["::/0"],
-  };
-}
-
 /**
  * TCP 80 and 443 from Cloudflare, plus browser SSH.
  * Port 80 stays open. nginx on these hosts redirects HTTP to HTTPS, and
@@ -59,23 +49,6 @@ export function cloudflareProxiedInstancePorts(): lightsail.CfnInstance.PortProp
  */
 export function browserSshOnlyInstancePorts(): lightsail.CfnInstance.PortProperty[] {
   return [browserSshPort()];
-}
-
-/**
- * Inbound SMTP, submission, IMAPS, and the web UI / Let's Encrypt HTTP-01 check.
- * POP3 (110/995), cleartext IMAP (143), and ManageSieve (4190) stay closed.
- * See mailcow/README.md. SSH is the shared browser-console rule.
- */
-export function mailcowInstancePorts(): lightsail.CfnInstance.PortProperty[] {
-  return [
-    publicTcpPort(25),
-    publicTcpPort(465),
-    publicTcpPort(587),
-    publicTcpPort(993),
-    publicTcpPort(80),
-    publicTcpPort(443),
-    browserSshPort(),
-  ];
 }
 
 function portInfo(
