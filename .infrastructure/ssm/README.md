@@ -33,7 +33,7 @@ The managed instance id starts with `mi-`. Use an authorized administrator for S
 
 ## Weekly security patch
 
-Maintenance window `homeweb-weekly-ubuntu-2404` opens Sunday at 04:15 America/Chicago. That is after the nightly unattended-upgrades reboot times (03:05 through 04:00), so the weekly job does not share the apt lock or get cut off by that shutdown. The schedule uses the window timezone, so it stays at 04:15 when the clocks change.
+Maintenance window `homeweb-weekly-ubuntu-2404` opens Sunday at 04:15 America/Chicago. That is after the nightly unattended-upgrades reboot times (03:00 through 03:40), so the weekly job does not share the apt lock or get cut off by that shutdown. The schedule uses the window timezone, so it stays at 04:15 when the clocks change.
 
 One host runs at a time, in this order: `n8n`, `homeassistant`, `vaultwarden`, `personal-web`. The next task starts when the previous command exits. The command is document `Homeweb-Ubuntu2404SecurityPatch`, which is `.infrastructure/ssm/weekly-security-patch.sh`. It refuses any OS other than Ubuntu 24.04 (`noble`), runs `unattended-upgrade` (the security pocket already configured on the host), and schedules `shutdown -r +1` only when `/var/run/reboot-required` exists. It does not edit `sources.list`, does not run `do-release-upgrade`, and does not change firewall rules.
 
@@ -45,7 +45,7 @@ Stdout and stderr go to `s3://homeweb-ssm-patch-logs-thonbecker/weekly/<instance
 aws s3 ls s3://homeweb-ssm-patch-logs-thonbecker/weekly/ --recursive
 ```
 
-The maintenance window itself has no charge. Each Sunday is one hybrid Run Command per host. That invocation is $0.002 since 2026-09-30, about $0.04 a month for these five hosts. Session Manager ($0.05 per hybrid session), Automation steps, OpsCenter, and just-in-time node access are not part of this.
+The maintenance window itself has no charge. Each Sunday is one hybrid Run Command per host. That invocation is $0.002 since 2026-09-30, about $0.035 a month for these four hosts. Session Manager ($0.05 per hybrid session), Automation steps, OpsCenter, and just-in-time node access are not part of this.
 
 Deploying `ssm-stack` creates the window. It does not patch or reboot anything until the next Sunday. The window selects managed nodes by `Name=<instance>` and `HomewebSsmHost=yes`. After a rebuild, deregister the old `mi-*` id. A connection-lost node with those tags is still a target.
 
