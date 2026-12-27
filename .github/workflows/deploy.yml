@@ -144,7 +144,7 @@ jobs:
           routine_stacks=(cdn-page-stack iam-stack ente-stack s3-vectors-stack
             searxng-stack ssm-stack vaultwarden-stack
             homeassistant-stack n8n-stack personal-database-stack
-            personal-site-stack user-access-stack)
+            personal-site-stack user-access-stack PersonalAwsDailyHealth)
           pnpm cdk deploy --require-approval never "${routine_stacks[@]}"
       # User data does not re-run. When personal-site files change (or when
       # forced via workflow_dispatch), send Homeweb-PersonalWebApply to the

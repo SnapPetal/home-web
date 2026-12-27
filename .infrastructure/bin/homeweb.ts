@@ -24,6 +24,10 @@ import {
   BudgetStack,
   assertPersonalBudgetStack,
 } from "../lib/budget-alerts";
+import {
+  DAILY_HEALTH_STACK_NAME,
+  DailyHealthStack,
+} from "../lib/daily-health-stack";
 import { assertPersonalWebRuntimeSecretStays } from "../lib/personal-web-runtime-secret";
 
 assertPersonalBudgetStack();
@@ -102,3 +106,6 @@ new UserAccessStack(app, USER_ACCESS_STACK_NAME, {
 // Personal Budget ($135, ACTUAL 60% and 100% email) is its own stack so a
 // reconcile is independent of service deployments.
 new BudgetStack(app, BUDGET_STACK_NAME, { env });
+
+// Daily read-only Lightsail + SSM infrastructure health check (issues-only SNS).
+new DailyHealthStack(app, DAILY_HEALTH_STACK_NAME, { env });
