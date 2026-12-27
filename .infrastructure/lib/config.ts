@@ -30,6 +30,33 @@ export const CONFIG = {
   budgetAlertEmail: "thon.becker@gmail.com",
 
   /**
+   * Daily Lightsail + SSM infrastructure health check (PersonalAwsDailyHealth).
+   * Silent when all checks are OK; publishes issues-only SNS alerts otherwise.
+   */
+  dailyHealth: {
+    stackName: "PersonalAwsDailyHealth",
+    functionName: "personal-aws-daily-health",
+    topicName: "personal-server-alerts",
+    scheduleGroupName: "personal-aws-daily-health",
+    scheduleName: "personal-aws-daily-health",
+    scheduleExpression: "cron(0 9 * * ? *)",
+    scheduleTimezone: "America/Chicago",
+    checkerRoleName: "personal-aws-daily-health-checker",
+    schedulerRoleName: "personal-aws-daily-health-scheduler",
+    errorsAlarmName: "personal-aws-daily-health-errors",
+    missingAlarmName: "personal-aws-daily-health-missing",
+    /** Map of Lightsail instance name -> registered SSM hybrid managed instance ID. */
+    hosts: {
+      vaultwarden: "mi-007eb7b99ea731c8f",
+      homeassistant: "mi-0e93cf7e3bb78d1ed",
+      "personal-web": "mi-0350b1cfd3a7006c6",
+      n8n: "mi-0ae864661c6543574",
+    } as Record<string, string>,
+    containers: ["ente", "searxng"] as const,
+    databaseName: "personal-database",
+  },
+
+  /**
    * Standard-tier SSM hybrid nodes. Lightsail is not EC2, so these hosts
    * register with an activation. Do not enable the advanced tier or
    * Session Manager.

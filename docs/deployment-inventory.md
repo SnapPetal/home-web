@@ -19,11 +19,12 @@ snapshot settings unchanged when reorganizing code.
 | `personal-database-stack` | Imported, retained Lightsail Postgres; no replacement |
 | `personal-site-stack` | Static site/CDN and Spring Boot Lightsail host; depends on SSM |
 | `user-access-stack` | Human IAM users (`thonbecker`, `jadenbecker`) with MFA enforcement, CLI readonly user, and assumable agent operator role |
+| `PersonalAwsDailyHealth` | Daily 09:00 CT read-only Lightsail + SSM health check Lambda (issues-only SNS alerts on `personal-server-alerts`) |
 | `github-deploy-access` app | Separate CDK app (`bin/github-deploy-access.ts`) for imported GitHub roles and provider; excluded from routine deployment |
 | `budget-stack` | Personal Budget ($135/month), AI Marketplace Monthly budget ($25/month), and daily Cost Anomaly Detection ($5 spike) |
 
 ## Routine deployment scope
 
-The deployment workflow lists the 12 routine stacks directly. Budget and
+The deployment workflow lists the 13 routine stacks directly. Budget and
 administrative access stacks are excluded. The workflow retains the personal-web
 SSM apply steps and SearXNG/Ente container deployments.
