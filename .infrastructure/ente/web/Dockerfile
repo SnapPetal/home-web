@@ -4,4 +4,4 @@
 # ghcr.io/ente/web publishes commit SHAs and `latest`, not semver tags.
 # This digest is the manifest of 5c9b57764cc3ba213de8d0e78d967a873ed46de6,
 # which is also `latest` today. Dependabot opens a digest update when it moves.
-FROM ghcr.io/ente/web:latest@sha256:c3b9919b5637da0937fcc6eccde9e3093fbcd4debee9c652e04957e28e5ae0d2
+FROM ghcr.io/ente/web:latest@sha256:9e3daeb32c14115d428d8cddb927250a24c438dd40ec0cdd5ee25d5374e136af
