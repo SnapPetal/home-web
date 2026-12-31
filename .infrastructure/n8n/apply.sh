@@ -61,20 +61,26 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 pin_hash=$(printf '%s' "$pins" | sha256sum | awk '{print $1}')
 export PINS="$pins"
 image=$(python3 - <<'PY'
-import json, os, sys
+import json, os, re, sys
 pins = json.loads(os.environ["PINS"])
 image = str(pins.get("n8n", "")).strip()
 if not image or any(ch.isspace() for ch in image):
     print("n8n/images n8n is missing", file=sys.stderr)
     sys.exit(1)
-tag = image.rsplit(":", 1)[-1].split("@", 1)[0].lower()
+if "n8nio/n8n" not in image:
+    print("n8n/images is not the official n8n image", file=sys.stderr)
+    sys.exit(1)
+ref_part, _, digest = image.partition("@")
+last_segment = ref_part.rsplit("/", 1)[-1]
+tag = last_segment.rsplit(":", 1)[-1].lower() if ":" in last_segment else ""
+has_digest = bool(re.fullmatch(r"sha256:[0-9a-f]{64}", digest))
+if tag == "latest" and has_digest:
+    print(image)
+    sys.exit(0)
 if tag in {"", "stable", "latest", "next", "beta", "dev", "rc", "alpha"} or any(
     part in tag for part in ("beta", "next", "dev", "alpha", ".rc", "-rc")
 ):
     print(f"refusing non-stable n8n tag {tag}", file=sys.stderr)
-    sys.exit(1)
-if "n8nio/n8n" not in image:
-    print("n8n/images is not the official n8n image", file=sys.stderr)
     sys.exit(1)
 print(image)
 PY
@@ -110,6 +116,8 @@ lines = [
     "DB_SQLITE_VACUUM_ON_STARTUP=true",
     "EXECUTIONS_DATA_PRUNE=true",
     "EXECUTIONS_DATA_MAX_AGE=168",
+    "EXECUTIONS_DATA_PRUNE_MAX_COUNT=2000",
+    "N8N_BLOCK_ENV_ACCESS_IN_NODE=true",
     "N8N_DIAGNOSTICS_ENABLED=false",
     "N8N_PERSONALIZATION_ENABLED=false",
     "N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true",
@@ -133,7 +141,21 @@ fi
 old_hash=""
 [ -f "$stamp" ] && old_hash=$(tr -d '[:space:]' < "$stamp")
 
+run_container() {
+  local target_image="$1"
+  docker run -d \
+    --name n8n \
+    --restart unless-stopped \
+    --log-opt max-size=20m \
+    --log-opt max-file=3 \
+    -p 127.0.0.1:5678:5678 \
+    --env-file "$env_file" \
+    -v "${data_dir}:/home/node/.n8n" \
+    "$target_image" >/dev/null
+}
+
 replaced_running=0
+previous_image=""
 if docker inspect n8n >/dev/null 2>&1; then
   state=$(docker inspect --format '{{.State.Running}}' n8n)
   current=$(docker inspect --format '{{.Config.Image}}' n8n)
@@ -142,28 +164,38 @@ if docker inspect n8n >/dev/null 2>&1; then
   fi
   if [ "$state" = "true" ]; then
     replaced_running=1
+    previous_image="$current"
   fi
+fi
+
+# Pull before removing the running container so transient registry errors
+# never leave n8n stopped.
+docker pull "$image" >/dev/null
+
+if docker inspect n8n >/dev/null 2>&1; then
   docker rm -f n8n >/dev/null
 fi
 
-docker pull "$image" >/dev/null
-docker run -d \
-  --name n8n \
-  --restart unless-stopped \
-  -p 127.0.0.1:5678:5678 \
-  --env-file "$env_file" \
-  -v "${data_dir}:/home/node/.n8n" \
-  "$image" >/dev/null
+run_container "$image"
 
 if wait_ready; then
   printf '%s\n' "$desired_hash" > "$stamp"
   chmod 600 "$stamp"
+  if [ -n "$previous_image" ] && [ "$previous_image" != "$image" ]; then
+    docker image rm "$previous_image" >/dev/null 2>&1 || true
+  fi
   exit 0
 fi
 
 if [ "$replaced_running" -eq 1 ]; then
   printf '%s\n' "$pin_hash" > "$failed"
   echo "n8n image update failed the health check. This pin will not be retried." >&2
+  if [ -n "$previous_image" ] && [ "$previous_image" != "$image" ]; then
+    echo "Rolling back n8n to previous image ${previous_image}" >&2
+    docker rm -f n8n >/dev/null 2>&1 || true
+    run_container "$previous_image"
+    wait_ready || true
+  fi
 else
   echo "n8n did not answer /healthz yet. The timer will try again." >&2
 fi

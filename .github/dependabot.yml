@@ -61,6 +61,8 @@ updates:
           - "patch"
 
   # cloudflared. No LTS channel. The tag is the stable release, not FIPS.
+  # Dependabot's docker ecosystem rejects wildcard `versions` globs in `ignore`
+  # and natively tracks matching stable semver tags when pinned to a stable tag.
   - package-ecosystem: "docker"
     directory: "/.infrastructure/searxng/cloudflared"
     schedule:
@@ -74,13 +76,6 @@ updates:
       - "infrastructure"
     commit-message:
       prefix: "chore(searxng)"
-    ignore:
-      - dependency-name: "cloudflare/cloudflared"
-        versions:
-          - "*fips*"
-          - "*rc*"
-          - "*alpha*"
-          - "*beta*"
 
   # SearXNG. The tag is `latest` plus the digest of 2026.10.2-19ffbcd30.
   # Commit-suffixed tags are not comparable, so Dependabot tracks `latest`.
@@ -143,6 +138,8 @@ updates:
           - "minor"
           - "patch"
 
+  # Home Assistant. Dependabot's docker ecosystem rejects wildcard `versions`
+  # globs in `ignore` and natively skips pre-releases when pinned to a stable tag.
   - package-ecosystem: "docker"
     directory: "/.infrastructure/images/homeassistant"
     schedule:
@@ -161,13 +158,6 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    ignore:
-      # beta, dev, and rc tags are not stable. Home Assistant has no LTS.
-      - dependency-name: "ghcr.io/home-assistant/home-assistant"
-        versions:
-          - "*beta*"
-          - "*dev*"
-          - "*rc*"
 
   - package-ecosystem: "docker"
     directory: "/.infrastructure/images/vaultwarden"
@@ -188,6 +178,9 @@ updates:
           - "minor"
           - "patch"
 
+  # n8n. Dependabot's docker ecosystem rejects wildcard `versions` globs in
+  # `ignore` and natively skips pre-releases when pinned to a stable tag.
+  # apply.sh also rejects non-stable tags at runtime.
   - package-ecosystem: "docker"
     directory: "/.infrastructure/images/n8n"
     schedule:
@@ -206,11 +199,3 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    ignore:
-      - dependency-name: "n8nio/n8n"
-        versions:
-          - "*beta*"
-          - "*next*"
-          - "*dev*"
-          - "*rc*"
-          - "*alpha*"
