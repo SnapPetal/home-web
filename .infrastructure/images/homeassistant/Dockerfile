@@ -3,4 +3,4 @@
 # CDK copies it into homeassistant/images at synth time.
 # 2026.10.4 is the stable tag documented for that release, not the moving
 # `stable` tag.
-FROM ghcr.io/home-assistant/home-assistant:2026.10.4
+FROM ghcr.io/home-assistant/home-assistant:2026.12.4
