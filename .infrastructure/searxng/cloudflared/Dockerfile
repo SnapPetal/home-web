@@ -6,6 +6,6 @@
 # does not pass a launch command. TUNNEL_TOKEN is injected at deploy time.
 # Ingress is the remotely managed tunnel config, not a file in this image.
 # Index digest of cloudflare/cloudflared:2026.10.3.
-FROM cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39
+FROM cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
 
 ENTRYPOINT ["cloudflared", "--no-autoupdate", "tunnel", "run"]
