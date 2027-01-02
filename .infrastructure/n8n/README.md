@@ -53,6 +53,14 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
      - **3-pass enforcement**: `Changes requested` or CI failures clear `agent-dispatched` on passes 1–2 so `github-issue-triage.json` triggers the next pass, or escalate to `needs-human` on pass 3. `Human review required` escalates to `needs-human` immediately.
      - **Deterministic Auto-Merge**: When the latest `headSha` has `verdict=ready`, the linked issue is `agent-ready` + `risk:low` (no `needs-human`/`ai:hold`), no protected paths are touched (`user-access-stack.ts`, `personal-database-stack.ts`, `iam-stack.ts`, `github-deploy-access/`, `.github/workflows/`, `deployment.jsonc`), and all GitHub Actions workflow runs for `headSha` passed, n8n squash-merges the PR (triggering `Deploy` on `main`), deletes `agent/issue-<N>`, and closes issue `#<N>`.
 
+### Lane 3 — Data Broker Opt-Out (`data-broker-registry-sync.json`, `data-broker-optout-sender.json`, `data-broker-reply-watcher.json`)
+
+Automates recurring data-broker deletion/opt-out emails and reply tracking using native n8n Data Tables (`data_brokers` and `opt_out_profile`) on `/n8n-data` SQLite with zero PII in git and `saveDataSuccessExecution: "none"` on sender/watcher runs:
+
+1. **Registry Sync (`data-broker-registry-sync.json`)**: Runs monthly on the 1st at `09:00 America/Chicago` (plus manual trigger). Seeds 25 curated high-impact brokers and fetches the community opt-out list (`Big-Ass-Data-Broker-Opt-Out-List`) and CA CPPA registry page, deduplicating by email/name and inserting only new rows into `data_brokers` (never overwriting existing status/history).
+2. **Daily Drip Sender (`data-broker-optout-sender.json`)**: Runs daily at `10:00 America/Chicago` (outside the `02:00–04:45` maintenance window). Reads your personal details from the single row in `opt_out_profile`, selects up to 15 due brokers (`new`, 45-day non-response follow-up, or 90-day re-suppression), drafts jurisdiction-aware deletion requests, and sends via **AWS SES** (`AWS SES Privacy Opt-Out`) with a 20–45s Wait between sends. Defaults to `DRY_RUN = true` (sends 2 test emails to `from_email` without mutating `data_brokers`) until you flip `DRY_RUN = false`.
+3. **Reply Watcher & Daily Digest (`data-broker-reply-watcher.json`)**: Polls the dedicated privacy mailbox over **IMAP** (`Privacy Mailbox IMAP`) for `UNSEEN` replies, matches each reply to `data_brokers`, classifies with deterministic rules first (`bounced`, `needs_manual`, `confirmed`, `auto_ack`), falls back to **Bedrock Claude Haiku** (`AWS Bedrock Work Triage`, `us.anthropic.claude-haiku-5-5`) for ambiguous replies, and updates `data_brokers`. At `18:00 America/Chicago`, sends a single daily **AWS SES** digest to `thon.becker@gmail.com` listing only `needs_manual` items (confirmation links and web-form brokers); stays silent when nothing needs manual action.
+
 ### Label Reference
 
 | Label | Lane | Added By | Meaning |
@@ -162,3 +170,7 @@ Automates issue triage, coding dispatch, PR creation, 1M-context PR review, and 
   - `GitHubActionsCodingAgentBedrock`: GitHub OIDC role for
     `.github/workflows/agent-code.yml` across `SnapPetal/*` except `status`
     (Bedrock Claude invoke only; PR branch write only).
+- **Data Broker Opt-Out lane**:
+  - `n8n-ses-privacy` (`n8n/ses-privacy-credentials`): `ses:SendEmail` and
+    `ses:SendRawEmail` scoped strictly to `identity/thonbecker.biz` with
+    `ses:FromAddress = privacy@thonbecker.biz` (no other AWS permissions).

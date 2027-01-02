@@ -1,0 +1,311 @@
+{
+  "name": "Data Broker Registry Sync",
+  "nodes": [
+    {
+      "id": "be9d632d-3fc6-4219-bdb6-810fdd942360",
+      "name": "Monthly Sync (1st at 09:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "monthsInterval": 1,
+              "triggerAtDayOfMonth": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9124d7e6-aeb7-4501-a26f-b1140f252747",
+      "name": "Load Existing Brokers",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [272, 224],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QUFubWOmj4andCV9",
+          "cachedResultName": "data_brokers"
+        },
+        "returnAll": true
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "d1d082b5-857d-4500-9c6a-8545444acabf",
+      "name": "Manual Sync",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 192],
+      "parameters": {}
+    },
+    {
+      "id": "fdd21eae-aa85-47b5-a2cb-123ce3c25bc5",
+      "name": "Fetch Community Opt-Out List",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [496, 224],
+      "parameters": {
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/yaelwrites/Big-Ass-Data-Broker-Opt-Out-List/master/README.md",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "6920a522-9275-4c2f-ac68-08d1cc97e436",
+      "name": "Fetch CA CPPA Registry Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [720, 224],
+      "parameters": {
+        "method": "GET",
+        "url": "https://cppa.ca.gov/data_broker_registry/",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "executeOnce": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c4724ee5-3dc0-415d-96ab-096bb5c9008f",
+      "name": "Parse & Deduplicate New Brokers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [944, 224],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const existingRows = $('Load Existing Brokers').all()\n  .map((item) => item.json)\n  .filter((row) => row && (row.broker_name || row.opt_out_email || row.opt_out_url));\n\nconst existingEmails = new Set(\n  existingRows\n    .map((r) => String(r.opt_out_email || '').trim().toLowerCase())\n    .filter(Boolean)\n);\nconst existingNames = new Set(\n  existingRows\n    .map((r) => String(r.broker_name || '').trim().toLowerCase())\n    .filter(Boolean)\n);\n\nconst candidates = [];\nconst seenEmails = new Set();\nconst seenNames = new Set();\n\nfunction addCandidate(entry) {\n  const name = String(entry.broker_name || '').trim();\n  const email = String(entry.opt_out_email || '').trim().toLowerCase();\n  const url = String(entry.opt_out_url || '').trim();\n  if (!name || (!email && !url)) return;\n  if (email && (existingEmails.has(email) || seenEmails.has(email))) return;\n  const nameKey = name.toLowerCase();\n  if (!email && (existingNames.has(nameKey) || seenNames.has(nameKey))) return;\n\n  if (email) seenEmails.add(email);\n  seenNames.add(nameKey);\n\n  const method = email && url ? 'both' : email ? 'email' : 'web_form';\n  candidates.push({\n    json: {\n      broker_name: name.slice(0, 120),\n      registry_source: entry.registry_source || 'seed',\n      opt_out_email: email,\n      opt_out_url: url.slice(0, 500),\n      method,\n      status: method === 'web_form' ? 'needs_manual' : 'new',\n      attempts: 0,\n      last_sent_at: '',\n      next_followup_at: '',\n      last_reply_summary: '',\n      notes: entry.notes || '',\n    },\n  });\n}\n\n// 1. Curated high-impact seed list (major B2B brokers + top consumer people-search sites)\nconst curatedSeed = [\n  { broker_name: 'Acxiom', registry_source: 'seed', opt_out_email: 'usprivacy@acxiom.com', opt_out_url: 'https://isapps.acxiom.com/optout/optout.aspx' },\n  { broker_name: 'Epsilon', registry_source: 'seed', opt_out_email: 'optout@epsilon.com', opt_out_url: 'https://legal.epsilon.com/us/NA-privacy-policy' },\n  { broker_name: 'LiveRamp', registry_source: 'seed', opt_out_email: 'privacy@liveramp.com', opt_out_url: 'https://liveramp.com/opt_out/' },\n  { broker_name: 'Data Axle', registry_source: 'seed', opt_out_email: 'privacy@data-axle.com', opt_out_url: 'https://www.data-axle.com/do-not-sell-my-data/' },\n  { broker_name: 'LexisNexis', registry_source: 'seed', opt_out_email: 'privacy.information.mgr@lexisnexis.com', opt_out_url: 'https://optout.lexisnexis.com/' },\n  { broker_name: 'CoreLogic', registry_source: 'seed', opt_out_email: 'privacy@corelogic.com', opt_out_url: 'https://www.corelogic.com/privacy-center/' },\n  { broker_name: 'ZoomInfo', registry_source: 'seed', opt_out_email: 'privacy@zoominfo.com', opt_out_url: 'https://privacyrequest.zoominfo.com/remove/verify' },\n  { broker_name: 'Apollo.io', registry_source: 'seed', opt_out_email: 'privacy@apollo.io', opt_out_url: 'https://www.apollo.io/privacy-policy/remove' },\n  { broker_name: 'Lusha', registry_source: 'seed', opt_out_email: 'privacy@lusha.com', opt_out_url: 'https://www.lusha.com/privacy-center/' },\n  { broker_name: 'RocketReach', registry_source: 'seed', opt_out_email: 'privacy@rocketreach.co', opt_out_url: 'https://rocketreach.co/claim-profile' },\n  { broker_name: 'People Data Labs', registry_source: 'seed', opt_out_email: 'privacy@peopledatalabs.com', opt_out_url: 'https://www.peopledatalabs.com/opt-out-form' },\n  { broker_name: 'Equifax Marketing Services', registry_source: 'seed', opt_out_email: 'privacy@equifax.com', opt_out_url: 'https://www.equifax.com/personal/my-privacy/' },\n  { broker_name: 'Experian Marketing Services', registry_source: 'seed', opt_out_email: 'optout@experian.com', opt_out_url: 'https://www.experian.com/privacy/your-privacy-choices' },\n  { broker_name: 'TransUnion Data Solutions', registry_source: 'seed', opt_out_email: 'privacy@transunion.com', opt_out_url: 'https://www.transunion.com/consumer-privacy' },\n  { broker_name: 'Whitepages', registry_source: 'seed', opt_out_email: '', opt_out_url: 'https://www.whitepages.com/suppression-requests', notes: 'Web form + phone/email verification' },\n  { broker_name: 'Spokeo', registry_source: 'seed', opt_out_email: 'privacy@spokeo.com', opt_out_url: 'https://www.spokeo.com/optout' },\n  { broker_name: 'BeenVerified', registry_source: 'seed', opt_out_email: 'privacy@beenverified.com', opt_out_url: 'https://www.beenverified.com/app/optout/search' },\n  { broker_name: 'FastPeopleSearch', registry_source: 'seed', opt_out_email: '', opt_out_url: 'https://www.fastpeoplesearch.com/removal', notes: 'Web form only' },\n  { broker_name: 'TruePeopleSearch', registry_source: 'seed', opt_out_email: '', opt_out_url: 'https://www.truepeoplesearch.com/removal', notes: 'Web form only' },\n  { broker_name: 'Intelius', registry_source: 'seed', opt_out_email: 'privacy@intelius.com', opt_out_url: 'https://www.intelius.com/opt-out/' },\n  { broker_name: 'Radaris', registry_source: 'seed', opt_out_email: 'customer-service@radaris.com', opt_out_url: 'https://radaris.com/control/privacy' },\n  { broker_name: 'Nuwber', registry_source: 'seed', opt_out_email: 'support@nuwber.com', opt_out_url: 'https://nuwber.com/removal/link' },\n  { broker_name: 'PeopleFinders', registry_source: 'seed', opt_out_email: 'privacy@peoplefinders.com', opt_out_url: 'https://www.peoplefinders.com/opt-out' },\n  { broker_name: 'USPhonebook', registry_source: 'seed', opt_out_email: '', opt_out_url: 'https://www.usphonebook.com/opt-out', notes: 'Web form only' },\n  { broker_name: 'MyLife', registry_source: 'seed', opt_out_email: 'privacy@mylife.com', opt_out_url: 'https://www.mylife.com/privacy-policy' },\n];\nfor (const item of curatedSeed) addCandidate(item);\n\n// 2. Parse community markdown list (yaelwrites/Big-Ass-Data-Broker-Opt-Out-List)\nconst communityRaw = $('Fetch Community Opt-Out List').first()?.json?.data;\nif (typeof communityRaw === 'string' && communityRaw.length > 500) {\n  const sections = communityRaw.split(/\\n(?=###\\s+)/);\n  for (const sec of sections) {\n    const titleMatch = sec.match(/^###\\s+(.+?)\\s*$/m);\n    if (!titleMatch) continue;\n    const rawName = titleMatch[1].replace(/\\[([^\\]]+)\\]\\([^)]+\\)/g, '$1').replace(/[*_~\\x60]/g, '').trim();\n    if (!rawName || rawName.length > 100) continue;\n    const emailMatch = sec.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/);\n    const urlMatch = sec.match(/https?:\\/\\/[^\\s)>\\]]+/);\n    if (emailMatch || urlMatch) {\n      addCandidate({\n        broker_name: rawName,\n        registry_source: 'community',\n        opt_out_email: emailMatch ? emailMatch[0] : '',\n        opt_out_url: urlMatch ? urlMatch[0].replace(/[.,;]+$/, '') : '',\n      });\n    }\n  }\n}\n\n// 3. Extract any privacy emails listed directly in CA CPPA registry HTML/CSV response\nconst cppaRaw = $('Fetch CA CPPA Registry Page').first()?.json?.data;\nif (typeof cppaRaw === 'string' && cppaRaw.length > 500) {\n  const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g;\n  const found = cppaRaw.match(emailRegex) || [];\n  for (const rawEmail of found) {\n    const email = rawEmail.toLowerCase();\n    if (email.endsWith('.ca.gov') || email.includes('example.com')) continue;\n    const domain = email.split('@')[1] || '';\n    const inferredName = domain.split('.')[0] || domain;\n    addCandidate({\n      broker_name: inferredName.charAt(0).toUpperCase() + inferredName.slice(1),\n      registry_source: 'CA',\n      opt_out_email: email,\n      opt_out_url: 'https://cppa.ca.gov/data_broker_registry/',\n    });\n  }\n}\n\nreturn candidates;"
+      }
+    },
+    {
+      "id": "c871cca0-e3a6-47d8-892d-3f418ccbf360",
+      "name": "Insert New Brokers",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1168, 224],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QUFubWOmj4andCV9",
+          "cachedResultName": "data_brokers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "broker_name": "={{ $json.broker_name }}",
+            "registry_source": "={{ $json.registry_source }}",
+            "opt_out_email": "={{ $json.opt_out_email }}",
+            "opt_out_url": "={{ $json.opt_out_url }}",
+            "method": "={{ $json.method }}",
+            "status": "={{ $json.status }}",
+            "attempts": "={{ $json.attempts }}",
+            "last_sent_at": "={{ $json.last_sent_at }}",
+            "next_followup_at": "={{ $json.next_followup_at }}",
+            "last_reply_summary": "={{ $json.last_reply_summary }}",
+            "notes": "={{ $json.notes }}"
+          },
+          "schema": [
+            {
+              "id": "broker_name",
+              "displayName": "broker_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "registry_source",
+              "displayName": "registry_source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "opt_out_email",
+              "displayName": "opt_out_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "opt_out_url",
+              "displayName": "opt_out_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "method",
+              "displayName": "method",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "attempts",
+              "displayName": "attempts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_sent_at",
+              "displayName": "last_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "next_followup_at",
+              "displayName": "next_followup_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "last_reply_summary",
+              "displayName": "last_reply_summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "optimizeBulk": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Monthly Sync (1st at 09:00)": {
+      "main": [
+        [
+          {
+            "node": "Load Existing Brokers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Existing Brokers": {
+      "main": [
+        [
+          {
+            "node": "Fetch Community Opt-Out List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Sync": {
+      "main": [
+        [
+          {
+            "node": "Load Existing Brokers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Community Opt-Out List": {
+      "main": [
+        [
+          {
+            "node": "Fetch CA CPPA Registry Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch CA CPPA Registry Page": {
+      "main": [
+        [
+          {
+            "node": "Parse & Deduplicate New Brokers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Deduplicate New Brokers": {
+      "main": [
+        [
+          {
+            "node": "Insert New Brokers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "timezone": "America/Chicago",
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

@@ -300,6 +300,9 @@ export const CONFIG = {
     opsBedrockSecretName: "n8n/ops-bedrock-credentials",
     recoveryUserName: "n8n-recovery",
     recoverySecretName: "n8n/recovery-credentials",
+    sesPrivacyUserName: "n8n-ses-privacy",
+    sesPrivacySecretName: "n8n/ses-privacy-credentials",
+    sesPrivacyFromAddress: "privacy@thonbecker.biz",
     diagnosticsDocumentName: "Homeweb-CollectDiagnostics",
     monitoredVmInstances: [
       "personal-web",

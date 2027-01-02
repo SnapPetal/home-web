@@ -50,6 +50,10 @@ function bedrockClaudeAndNovaInvokeResources(): string[] {
  * - `n8n-triage-bedrock`: Amazon Bedrock invocation only for the Repo Work Triage
  *   and 1M PR Review agents in `github-issue-triage.json` and
  *   `pr-lifecycle-review.json` (all SnapPetal repos except `status`).
+ * - `n8n-ses-privacy`: Amazon SES send-only identity scoped strictly to
+ *   `privacy@thonbecker.biz` on `identity/thonbecker.biz` for the Data Broker
+ *   Opt-Out workflows (`data-broker-optout-sender.json` and
+ *   `data-broker-reply-watcher.json`).
  * - `GitHubActionsCodingAgentBedrock`: GitHub OIDC role for `.github/workflows/agent-code.yml`
  *   (Bedrock invoke only, PR branch write only).
  */
@@ -441,6 +445,60 @@ export class N8nStack extends Stack {
       },
     );
 
+    // Scoped SES-only IAM user for Data Broker Opt-Out workflows
+    // (data-broker-optout-sender.json and data-broker-reply-watcher.json).
+    // Restricted strictly to sending from `privacy@thonbecker.biz` on the
+    // verified `thonbecker.biz` SES domain identity.
+    const sesPrivacyUser = new iam.User(this, "SesPrivacyUser", {
+      userName: CONFIG.n8n.sesPrivacyUserName,
+    });
+    sesPrivacyUser.addToPolicy(
+      new iam.PolicyStatement({
+        sid: "SendPrivacyOptOutEmailsViaSes",
+        actions: ["ses:SendEmail", "ses:SendRawEmail"],
+        resources: [
+          `arn:aws:ses:${CONFIG.region}:${CONFIG.account}:identity/${CONFIG.personalSite.apexDomainName}`,
+        ],
+        conditions: {
+          StringEquals: {
+            "ses:FromAddress": CONFIG.n8n.sesPrivacyFromAddress,
+          },
+        },
+      }),
+    );
+    sesPrivacyUser.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const sesPrivacyAccessKey = new iam.CfnAccessKey(
+      this,
+      "SesPrivacyUserKey",
+      {
+        userName: sesPrivacyUser.userName,
+      },
+    );
+    sesPrivacyAccessKey.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const sesPrivacyCredentialsSecret = new secretsmanager.Secret(
+      this,
+      "SesPrivacyCredentialsSecret",
+      {
+        secretName: CONFIG.n8n.sesPrivacySecretName,
+        description:
+          "Scoped Amazon SES send-only IAM credentials for n8n Data Broker Opt-Out workflows (privacy@thonbecker.biz only).",
+        secretObjectValue: {
+          service: SecretValue.unsafePlainText("n8n-ses-privacy"),
+          accessKeyId: SecretValue.resourceAttribute(sesPrivacyAccessKey.ref),
+          secretAccessKey: SecretValue.resourceAttribute(
+            sesPrivacyAccessKey.attrSecretAccessKey,
+          ),
+          region: SecretValue.unsafePlainText(CONFIG.region),
+          fromAddress: SecretValue.unsafePlainText(
+            CONFIG.n8n.sesPrivacyFromAddress,
+          ),
+        },
+        removalPolicy: RemovalPolicy.RETAIN,
+      },
+    );
+
     // GitHub OIDC role for `.github/workflows/agent-code.yml` across SnapPetal
     // repositories (excluding SnapPetal/status). Bedrock invocation only; no
     // deploy, Lightsail, SSM, or Secrets Manager access.
@@ -643,6 +701,9 @@ export class N8nStack extends Stack {
     });
     new CfnOutput(this, "RecoveryCredentialsSecretName", {
       value: recoveryCredentialsSecret.secretName,
+    });
+    new CfnOutput(this, "SesPrivacyCredentialsSecretName", {
+      value: sesPrivacyCredentialsSecret.secretName,
     });
     new CfnOutput(this, "DiagnosticsDocumentName", {
       value: CONFIG.n8n.diagnosticsDocumentName,
