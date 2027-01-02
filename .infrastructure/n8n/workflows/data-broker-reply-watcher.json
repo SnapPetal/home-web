@@ -8,13 +8,18 @@
       "typeVersion": 2.2,
       "position": [0, 96],
       "parameters": {
-        "mailbox": "INBOX",
+        "mailbox": "DataBrokers",
         "postProcessAction": "read",
         "format": "simple",
         "downloadAttachments": false,
         "options": {
           "customEmailConfig": "[\"UNSEEN\"]",
           "trackLastMessageId": true
+        }
+      },
+      "credentials": {
+        "imap": {
+          "name": "Privacy Mailbox IMAP"
         }
       }
     },
